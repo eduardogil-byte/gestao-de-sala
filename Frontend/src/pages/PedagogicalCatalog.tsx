@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
 import { post, put, read } from "../lib/api";
-import { useData } from "../lib/data";
 import {
-  canEditCatalog, catalogErrorMessage, catalogPath, formatHours, parseHours, parseOrder,
-  shiftHours, workloadText,
+  canEditCatalog, catalogErrorMessage, catalogPath, formatHours, parseHours,
+  workloadText,
 } from "../lib/pedagogicalCatalog";
 import { Badge, Busy, Card, Empty, Field, MetricCard, Modal, Notice, SectionHeading, SubmitButton, Title } from "../components/UI";
 import { CapabilityRequirements } from "../components/CapabilityRequirements";
@@ -18,13 +17,12 @@ type FormValues = {
   code: string;
   name: string;
   active: boolean;
-  order: string;
   description: string;
   contents: string;
   requiredHours: string;
 };
 const blankForm: FormValues = {
-  code: "", name: "", active: true, order: "", description: "", contents: "", requiredHours: "",
+  code: "", name: "", active: true, description: "", contents: "", requiredHours: "",
 };
 const levelNames: Record<Level, string> = {
   course: "curso", module: "módulo", unit: "unidade curricular", capability: "capacidade",
@@ -32,7 +30,6 @@ const levelNames: Record<Level, string> = {
 
 export function PedagogicalCatalog({ user }: { user: User }) {
   const admin = canEditCatalog(user.roles);
-  const { data } = useData();
   const [courses, setCourses] = useState<Course[]>([]);
   const [modules, setModules] = useState<CourseModule[]>([]);
   const [units, setUnits] = useState<CurricularUnit[]>([]);
@@ -47,8 +44,6 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   const [summary, setSummary] = useState<WorkloadSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
-  const [shiftId, setShiftId] = useState("");
-  const [hoursPerShift, setHoursPerShift] = useState("");
   const [plannedHours, setPlannedHours] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
@@ -68,14 +63,6 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   const unitPath = courseId !== null && moduleId !== null && unitId !== null
     ? catalogPath(courseId, moduleId, unitId) : "";
 
-  useEffect(() => {
-    const first = data.shifts.map((item) => ({ id: item.id, hours: shiftHours(item) }))
-      .find((item) => item.hours !== null);
-    if (first) {
-      setShiftId((current) => current || String(first.id));
-      setHoursPerShift((current) => current || first.hours || "");
-    }
-  }, [data.shifts]);
 
   useEffect(() => {
     let current = true;
@@ -112,27 +99,17 @@ export function PedagogicalCatalog({ user }: { user: User }) {
 
   useEffect(() => {
     if (!unitPath) { setSummary(null); setSummaryLoading(false); return; }
-    let duration: number | null;
-    try {
-      duration = parseHours(hoursPerShift, false, 24);
-    } catch {
-      setSummary(null);
-      setSummaryLoading(false);
-      setSummaryError("");
-      return;
-    }
-    if (duration === null) return;
     let current = true;
     setSummaryLoading(true);
     setSummaryError("");
-    read<WorkloadSummary>(`${unitPath}/workload-summary?hoursPerShift=${duration}`)
+    read<WorkloadSummary>(`${unitPath}/workload-summary`)
       .then((result) => { if (current) setSummary(result); })
       .catch((cause) => {
         if (current) { setSummary(null); setSummaryError(catalogErrorMessage(cause)); }
       })
       .finally(() => { if (current) setSummaryLoading(false); });
     return () => { current = false; };
-  }, [unitPath, hoursPerShift, revision]);
+  }, [unitPath, revision]);
 
   const closeForm = () => { setFormOpen(false); setEditId(null); setError(""); };
   const goCourses = () => {
@@ -170,18 +147,18 @@ export function PedagogicalCatalog({ user }: { user: User }) {
       } else if (level === "module" && courseId !== null) {
         if (!form.name.trim()) throw new Error("Informe o nome do módulo.");
         path = catalogPath(courseId);
-        payload = { name: form.name.trim(), order: parseOrder(form.order) };
+        payload = { name: form.name.trim() };
       } else if (level === "unit" && courseId !== null && moduleId !== null) {
         if (!form.code.trim() || !form.name.trim()) throw new Error("Informe código e nome da UC.");
         path = catalogPath(courseId, moduleId);
         payload = { code: form.code.trim(), name: form.name.trim() };
       } else if (unitPath) {
-        if (!form.description.trim() || !form.contents.trim())
-          throw new Error("Informe descrição e conteúdos da capacidade.");
+        if (!form.description.trim())
+          throw new Error("Informe a descrição da capacidade.");
         path = `${unitPath}/capabilities`;
         payload = {
           description: form.description.trim(), contents: form.contents.trim(),
-          requiredHours: parseHours(form.requiredHours), order: parseOrder(form.order),
+          requiredHours: parseHours(form.requiredHours),
         };
       } else return;
       if (editId === null) await post(path, payload);
@@ -226,11 +203,50 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   const visibleCapabilities = capabilities.filter((item) => `${item.description} ${item.contents}`.toLocaleLowerCase("pt-BR").includes(query));
   const visibleCount = level === "course" ? visibleCourses.length : level === "module" ? visibleModules.length :
     level === "unit" ? visibleUnits.length : visibleCapabilities.length;
+  const entryForm = (
+        <form onSubmit={(event) => void saveEntry(event)} className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            {(level === "course" || level === "unit") && <Field label="Código">
+              <input className="field" required maxLength={30} value={form.code}
+                onChange={(event) => setForm({ ...form, code: event.target.value })} />
+            </Field>}
+            {level !== "capability" && <Field label="Nome">
+              <input className="field" required maxLength={level === "module" ? 120 : 160}
+                value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+            </Field>}
+            {level === "course" && <Field label="Situação">
+              <select className="field" value={form.active ? "active" : "inactive"}
+                onChange={(event) => setForm({ ...form, active: event.target.value === "active" })}>
+                <option value="active">Ativo</option><option value="inactive">Inativo</option>
+              </select>
+            </Field>}
+            {level === "capability" && <>
+              <Field label="Descrição">
+                <input className="field" required maxLength={300} value={form.description}
+                  onChange={(event) => setForm({ ...form, description: event.target.value })} />
+              </Field>
+              <Field label="Carga horária necessária">
+                <input className="field" required inputMode="decimal" placeholder="Ex.: 12"
+                  value={form.requiredHours}
+                  onChange={(event) => setForm({ ...form, requiredHours: event.target.value })} />
+              </Field>
+              <Field label="Conteúdos relacionados (opcional)" className="md:col-span-2">
+                <textarea className="field min-h-28" maxLength={4000} value={form.contents}
+                  onChange={(event) => setForm({ ...form, contents: event.target.value })} />
+              </Field>
+            </>}
+          </div>
+          <div className="flex flex-wrap gap-2 justify-end">
+            <button type="button" className="btn-secondary" onClick={closeForm} disabled={busy !== ""}>Cancelar</button>
+            <SubmitButton busy={busy !== ""}>Salvar {levelNames[level]}</SubmitButton>
+          </div>
+        </form>
+  );
   return (
     <>
       <Title title="Catálogo Pedagógico"
         action={admin ? <button className="btn-primary" onClick={() => beginForm()} disabled={busy !== ""}>
-          <Plus size={16} /> Novo {levelNames[level]}
+          <Plus size={16} /> {level === "unit" || level === "capability" ? "Nova" : "Novo"} {levelNames[level]}
         </button> : undefined} />
 
       {courseId !== null && <nav aria-label="Caminho no catálogo" className="card flex flex-wrap items-center gap-2 p-3 text-sm mb-5">
@@ -249,99 +265,35 @@ export function PedagogicalCatalog({ user }: { user: User }) {
           level === "unit" ? goModules(courseId!) : goUnits(moduleId!)}>
         <ArrowLeft size={16} /> Voltar
       </button>}
-      {error && <div className="mb-4"><Notice message={error} onClose={() => setError("")} /></div>}
+      {error && !formOpen && <div className="mb-4"><Notice message={error} onClose={() => setError("")} /></div>}
       {success && <div className="mb-4"><Notice type="success" message={success}
         onClose={() => setSuccess("")} /></div>}
       {loadError && <div className="mb-4"><Notice message={loadError} /></div>}
 
-      {formOpen && admin && <Card className="p-5 mb-5">
-        <SectionHeading title={`${editId === null ? "Cadastrar" : "Editar"} ${levelNames[level]}`} subtitle="Os dados permanecem vinculados ao nível pedagógico exibido no caminho acima." />
-        <form onSubmit={(event) => void saveEntry(event)} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            {(level === "course" || level === "unit") && <Field label="Código">
-              <input className="field" required maxLength={30} value={form.code}
-                onChange={(event) => setForm({ ...form, code: event.target.value })} />
-            </Field>}
-            {level !== "capability" && <Field label="Nome">
-              <input className="field" required maxLength={level === "module" ? 120 : 160}
-                value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-            </Field>}
-            {level === "course" && <Field label="Situação">
-              <select className="field" value={form.active ? "active" : "inactive"}
-                onChange={(event) => setForm({ ...form, active: event.target.value === "active" })}>
-                <option value="active">Ativo</option><option value="inactive">Inativo</option>
-              </select>
-            </Field>}
-            {(level === "module" || level === "capability") && <Field label="Ordem">
-              <input className="field" type="number" required min="1" step="1" value={form.order}
-                onChange={(event) => setForm({ ...form, order: event.target.value })} />
-            </Field>}
-            {level === "capability" && <>
-              <Field label="Descrição">
-                <input className="field" required maxLength={300} value={form.description}
-                  onChange={(event) => setForm({ ...form, description: event.target.value })} />
-              </Field>
-              <Field label="Carga horária necessária">
-                <input className="field" required inputMode="decimal" placeholder="Ex.: 12,5"
-                  value={form.requiredHours}
-                  onChange={(event) => setForm({ ...form, requiredHours: event.target.value })} />
-              </Field>
-              <Field label="Conteúdos relacionados" className="md:col-span-2">
-                <textarea className="field min-h-28" required maxLength={4000} value={form.contents}
-                  onChange={(event) => setForm({ ...form, contents: event.target.value })} />
-              </Field>
-            </>}
-          </div>
-          <div className="flex flex-wrap gap-2 justify-end">
-            <button type="button" className="btn-secondary" onClick={closeForm} disabled={busy !== ""}>Cancelar</button>
-            <SubmitButton busy={busy !== ""}>Salvar {levelNames[level]}</SubmitButton>
-          </div>
-        </form>
-      </Card>}
+      {formOpen && admin && <Modal title={`${editId === null ? "Cadastrar" : "Editar"} ${levelNames[level]}`} onClose={() => { if (!busy) closeForm(); }}>
+        {error && <div className="mb-4"><Notice message={error} onClose={() => setError("")} /></div>}
+        {entryForm}
+      </Modal>}
 
       {level === "capability" && <Card className="p-5 mb-5">
-        <SectionHeading title="Carga horária da UC" subtitle="Compare a carga prevista com a soma das capacidades e a duração do turno." />
+        <SectionHeading title="Carga horária da UC" subtitle="Compare a carga prevista com a soma das capacidades." />
         {admin && <form onSubmit={(event) => void saveWorkload(event)} className="flex flex-wrap items-end gap-3 mb-5">
           <Field label="CH prevista (horas; vazio = indefinida)" className="w-full sm:w-64">
-            <input className="field" inputMode="decimal" placeholder="Ex.: 40,5"
+            <input className="field" inputMode="decimal" placeholder="Ex.: 40"
               value={plannedHours} onChange={(event) => setPlannedHours(event.target.value)} />
           </Field>
           <SubmitButton busy={busy !== ""}>Salvar CH</SubmitButton>
         </form>}
-        <div className="grid gap-3 sm:grid-cols-2 mb-4">
-          {data.shifts.length > 0 && <Field label="Turno cadastrado">
-            <select className="field" value={shiftId} onChange={(event) => {
-              const chosen = data.shifts.find((item) => item.id === Number(event.target.value));
-              setShiftId(event.target.value);
-              setHoursPerShift(chosen ? shiftHours(chosen) || "" : "");
-            }}>
-              <option value="">Duração manual</option>
-              {data.shifts.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-            </select>
-          </Field>}
-          <Field label="Horas por turno para estimar encontros">
-            <input className="field" inputMode="decimal" value={hoursPerShift}
-              placeholder="Informe a duração" onChange={(event) => {
-                setShiftId(""); setHoursPerShift(event.target.value);
-              }} />
-          </Field>
-        </div>
-        {!hoursPerShift && <Notice type="info" message="Informe as horas por turno para consultar o resumo." />}
-        {hoursPerShift && (() => {
-          try { parseHours(hoursPerShift, false, 24); return null; }
-          catch { return <Notice message="Horas por turno devem ser positivas, ter até duas casas decimais e não exceder 24." />; }
-        })()}
         {summaryError && <Notice message={summaryError} />}
         {summaryLoading && <Busy />}
         {!summaryLoading && summary && <div aria-label="Resumo da carga horária"
-          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5 text-sm">
+          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 text-sm">
           <MetricCard label="CH prevista" value={summary.plannedHours === null ? "Indefinida" : `${formatHours(summary.plannedHours)} h`} tone="blue" />
           <MetricCard label="Soma das capacidades" value={`${formatHours(summary.capabilityHours)} h`} tone="violet" />
           <MetricCard label="Diferença" value={summary.status === "Undefined" ? "Indefinida" : summary.status === "MissingHours"
             ? `${formatHours(summary.missingHours)} h faltantes` : summary.status === "ExcessHours"
               ? `${formatHours(summary.excessHours)} h excedentes` : "0 h"} tone={summary.status === "Balanced" ? "emerald" : "amber"} />
           <MetricCard label="Situação" value={workloadText(summary)} tone={summary.status === "Balanced" ? "emerald" : "amber"} />
-          <MetricCard label="Encontros estimados" value={summary.requiredMeetings === null ? "Indefinidos" : summary.requiredMeetings} tone="slate" />
         </div>}
       </Card>}
 
@@ -379,7 +331,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
               <p className="text-xs text-muted-ink mt-1">Ordem {item.order}</p></div>
             <div className="flex flex-wrap gap-2">
               {admin && <button className="btn-secondary" onClick={() => beginForm(item.id,
-                { name: item.name, order: String(item.order) })}>Editar</button>}
+                { name: item.name })}>Editar</button>}
               <button className="btn-primary" onClick={() => goUnits(item.id)}>Ver UCs <ChevronRight size={16} /></button>
             </div>
           </div>)}
@@ -397,13 +349,13 @@ export function PedagogicalCatalog({ user }: { user: User }) {
           {level === "capability" && visibleCapabilities.map((item) => <div key={item.id}
             className="p-4 md:px-5 border-b border-line last:border-0 flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0"><p className="font-semibold text-ink">{item.description}</p>
-              <p className="text-sm text-muted-ink whitespace-pre-wrap mt-1">{item.contents}</p>
+              {item.contents && <p className="text-sm text-muted-ink whitespace-pre-wrap mt-1">{item.contents}</p>}
               <p className="text-xs text-muted-ink mt-2">Ordem {item.order} · CH necessária {formatHours(item.requiredHours)} h</p></div>
             <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary" onClick={() => setRequirementsCapability(item)}>Requisitos técnicos</button>
             {admin && <button className="btn-secondary" onClick={() => beginForm(item.id, {
               description: item.description, contents: item.contents,
-              requiredHours: String(item.requiredHours), order: String(item.order),
+              requiredHours: String(item.requiredHours),
             })}>Editar</button>}
             </div>
           </div>)}

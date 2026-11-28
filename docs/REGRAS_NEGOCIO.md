@@ -4,7 +4,7 @@
 **Estado:** regras confirmadas nas conversas e requisitos do escopo SENAI 1.0. Se houver conflito, consulte `DECISOES.md` e não resolva uma decisão institucional por conta própria.
 
 ## Conceitos
-- **Curso → Módulo → Unidade Curricular (UC) → Capacidade:** hierarquia pedagógica. Capacidade tem descrição, conteúdos e carga horária; requisitos de ambiente serão vinculados em tarefas posteriores.
+- **Curso → Módulo → Unidade Curricular (UC) → Capacidade:** hierarquia pedagógica. Capacidade tem descrição, conteúdos opcionais e carga horária; requisitos de ambiente serão vinculados em tarefas posteriores.
 - **Habilitação docente:** o professor pode ministrar um curso/UC/capacidade (SG-10). **Atribuição:** o professor foi designado para uma UC de determinada turma e período (SG-11). Não são sinônimos.
 - **Reserva/alocação:** ocupação de um ambiente em datas e turnos, sempre conferindo conflitos antes de confirmar.
 - **Turno:** unidade de ocupação cotidiana acordada para o MVP, com duração configurável; não codificar quatro horas como constante universal.
@@ -26,6 +26,8 @@
 4. Não apagar a ocupação original, não gerar dupla ocupação e registrar os envolvidos e alterações.
 
 ## Regras pedagógicas — escopo SENAI
+No catálogo, a ordem de novos módulos e capacidades é gerada pelo servidor, começando em 1 dentro de cada curso/UC e seguindo a maior ordem existente. A edição sem ordem explícita preserva a posição atual. O catálogo compara CH sem exigir turno; turnos pertencem às turmas. A estimativa de encontros usa duração parametrizada quando solicitada no contexto apropriado.
+
 1. Uma UC possui CH prevista; capacidades possuem CH necessárias positivas. Mostrar `Balanced`, `MissingHours`, `ExcessHours` ou `Undefined` conforme o contrato existente. A regra de bloquear **publicação** com horas inconsistentes ainda depende da política institucional.
 2. Dias/encontros estimados = teto(CH da capacidade ÷ horas por turno), utilizando a duração configurada. Distinguir CH pedagógica de horas físicas ocupadas por turnos arredondados; metodologia de indicadores ainda está em aberto.
 3. Checar se o professor está habilitado para a UC da atribuição e **alertar** quando não estiver cadastrada no perfil. Ausência de habilitação não é prova de incapacidade; não atribuir habilitação automaticamente.

@@ -36,7 +36,7 @@ export type WorkloadSummary = {
   status: "Undefined" | "Balanced" | "MissingHours" | "ExcessHours";
   missingHours: number;
   excessHours: number;
-  hoursPerShift: number;
+  hoursPerShift: number | null;
   requiredMeetings: number | null;
 };
 export type Software = { id: number; name: string };

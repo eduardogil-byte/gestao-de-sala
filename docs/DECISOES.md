@@ -80,6 +80,15 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - A gravação conjunta é transacional, exige confirmação de currículo e de turno, revalida a prévia dos vínculos e registra auditoria. Reservas, atribuições, ocupações, planejamentos e ofertas anteriores mantêm seus dados e horários.
 - Complementa DC-11 e DC-12: o fluxo que altera somente o turno continua dedicado e não salva nome ou código. Nenhuma migration é necessária.
 
+## DC-15 — Simplificação do catálogo pedagógico (2026-11-27)
+
+- **Situação:** confirmada por pedido explícito do responsável pelo projeto.
+- Cadastros e edições do catálogo abrem em modal. Conteúdos relacionados das capacidades são opcionais no frontend e no backend; descrição e CH positiva continuam obrigatórias.
+- A interface não solicita ordem: novas entradas recebem a maior ordem do curso/UC mais 1, começando em 1. Edições preservam a ordem atual. Para compatibilidade, clientes anteriores que enviam ordem explícita continuam sujeitos às validações e índices únicos existentes.
+- O catálogo mostra a comparação de CH sem selecionar turno nem simular encontros. O turno permanece na turma. O endpoint de resumo aceita ausência de duração, retornando `hoursPerShift` e `requiredMeetings` nulos; consultas antigas com duração mantêm a estimativa parametrizada.
+- O PDF do coordenador, página 4, seção 3.3, define 4 h como padrão configurável, não constante universal; RN-04, página 6, usa teto(CH ÷ horas por turno). Essa parametrização é preservada.
+- Exemplos de entrada usam números inteiros (12 e 40), sem restringir nem arredondar CH fracionárias válidas já suportadas. Não há migration nem alteração de reservas, turnos cadastrados, vínculos ou permissões.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**

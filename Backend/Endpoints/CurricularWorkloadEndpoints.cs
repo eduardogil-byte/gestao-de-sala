@@ -27,9 +27,9 @@ public static partial class ApiEndpoints
         }).RequireAuthorization("Admin");
 
         units.MapGet("/workload-summary", async (int courseId, int moduleId, int unitId,
-            decimal hoursPerShift, AppDbContext db) =>
+            decimal? hoursPerShift, AppDbContext db) =>
         {
-            if (!PedagogicalCatalogRules.ValidHoursPerShift(hoursPerShift))
+            if (hoursPerShift is not null && !PedagogicalCatalogRules.ValidHoursPerShift(hoursPerShift.Value))
                 return Error("Horas por turno devem ser positivas, ter até duas casas decimais e não exceder 24");
             var unit = await db.CurricularUnits.AsNoTracking()
                 .Where(x => x.Id == unitId && x.CourseModuleId == moduleId && x.CourseModule.CourseId == courseId)
@@ -70,18 +70,19 @@ public static partial class ApiEndpoints
             if (!await db.CurricularUnits.AnyAsync(x => x.Id == unitId &&
                 x.CourseModuleId == moduleId && x.CourseModule.CourseId == courseId))
                 return Results.NotFound();
+            var order = input.Order ?? ((await db.CurricularCapabilities.Where(x => x.CurricularUnitId == unitId).MaxAsync(x => (int?)x.Order) ?? 0) + 1);
             var error = PedagogicalCatalogRules.ValidateCapability(
-                input.Description, input.Contents, input.RequiredHours, input.Order);
+                input.Description, input.Contents, input.RequiredHours, order);
             if (error is not null) return Error(error);
             var description = input.Description.Trim();
             var key = PedagogicalCatalogRules.NormalizeKey(description);
             if (await db.CurricularCapabilities.AnyAsync(x => x.CurricularUnitId == unitId &&
-                (x.NormalizedDescription == key || x.Order == input.Order)))
+                (x.NormalizedDescription == key || x.Order == order)))
                 return CatalogConflict("Capacidade com descrição ou ordem já cadastrada nesta unidade curricular");
             var item = new CurricularCapability
             {
                 CurricularUnitId = unitId, Description = description, NormalizedDescription = key,
-                Contents = input.Contents.Trim(), RequiredHours = input.RequiredHours, Order = input.Order
+                Contents = input.Contents?.Trim() ?? "", RequiredHours = input.RequiredHours, Order = order
             };
             db.CurricularCapabilities.Add(item);
             try { await db.SaveChangesAsync(); }
@@ -99,17 +100,18 @@ public static partial class ApiEndpoints
                 x.CurricularUnitId == unitId && x.CurricularUnit.CourseModuleId == moduleId &&
                 x.CurricularUnit.CourseModule.CourseId == courseId);
             if (item is null) return Results.NotFound();
+            var order = input.Order ?? item.Order;
             var error = PedagogicalCatalogRules.ValidateCapability(
-                input.Description, input.Contents, input.RequiredHours, input.Order);
+                input.Description, input.Contents, input.RequiredHours, order);
             if (error is not null) return Error(error);
             var description = input.Description.Trim();
             var key = PedagogicalCatalogRules.NormalizeKey(description);
             if (await db.CurricularCapabilities.AnyAsync(x => x.CurricularUnitId == unitId &&
-                x.Id != capabilityId && (x.NormalizedDescription == key || x.Order == input.Order)))
+                x.Id != capabilityId && (x.NormalizedDescription == key || x.Order == order)))
                 return CatalogConflict("Capacidade com descrição ou ordem já cadastrada nesta unidade curricular");
             item.Description = description; item.NormalizedDescription = key;
-            item.Contents = input.Contents.Trim(); item.RequiredHours = input.RequiredHours;
-            item.Order = input.Order;
+            item.Contents = input.Contents?.Trim() ?? ""; item.RequiredHours = input.RequiredHours;
+            item.Order = order;
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             { return CatalogConflict("Capacidade com descrição ou ordem já cadastrada nesta unidade curricular"); }

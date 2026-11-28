@@ -92,6 +92,8 @@ const api = {
       },
       "/api/courses/1/modules/2/curricular-units/3/workload-summary?hoursPerShift=4": { curricularUnitId: 3, plannedHours: 8, capabilityHours: 8,
         status: "Balanced", missingHours: 0, excessHours: 0, hoursPerShift: 4, requiredMeetings: 2 },
+      "/api/courses/1/modules/2/curricular-units/3/workload-summary": { curricularUnitId: 3, plannedHours: 8, capabilityHours: 8,
+        status: "Balanced", missingHours: 0, excessHours: 0, hoursPerShift: null, requiredMeetings: null },
       [requirementPath]: { registered: false },
     };
     Object.assign(api.catalog, catalogOverrides);

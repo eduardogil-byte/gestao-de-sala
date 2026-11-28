@@ -89,16 +89,17 @@ public static partial class ApiEndpoints
             CourseModuleInput input, AppDbContext db) =>
         {
             if (!await db.Courses.AnyAsync(x => x.Id == courseId)) return Results.NotFound();
-            var error = PedagogicalCatalogRules.ValidateModule(input.Name, input.Order);
+            var order = input.Order ?? ((await db.CourseModules.Where(x => x.CourseId == courseId).MaxAsync(x => (int?)x.Order) ?? 0) + 1);
+            var error = PedagogicalCatalogRules.ValidateModule(input.Name, order);
             if (error is not null) return Error(error);
             var name = input.Name.Trim();
             var nameKey = PedagogicalCatalogRules.NormalizeKey(name);
             if (await db.CourseModules.AnyAsync(x => x.CourseId == courseId &&
-                (x.NormalizedName == nameKey || x.Order == input.Order)))
+                (x.NormalizedName == nameKey || x.Order == order)))
                 return CatalogConflict("Módulo com nome ou ordem já cadastrado neste curso");
             var item = new CourseModule
             {
-                CourseId = courseId, Name = name, NormalizedName = nameKey, Order = input.Order
+                CourseId = courseId, Name = name, NormalizedName = nameKey, Order = order
             };
             db.CourseModules.Add(item);
             try { await db.SaveChangesAsync(); }
@@ -112,14 +113,15 @@ public static partial class ApiEndpoints
         {
             var item = await db.CourseModules.FirstOrDefaultAsync(x => x.Id == moduleId && x.CourseId == courseId);
             if (item is null) return Results.NotFound();
-            var error = PedagogicalCatalogRules.ValidateModule(input.Name, input.Order);
+            var order = input.Order ?? item.Order;
+            var error = PedagogicalCatalogRules.ValidateModule(input.Name, order);
             if (error is not null) return Error(error);
             var name = input.Name.Trim();
             var nameKey = PedagogicalCatalogRules.NormalizeKey(name);
             if (await db.CourseModules.AnyAsync(x => x.CourseId == courseId && x.Id != moduleId &&
-                (x.NormalizedName == nameKey || x.Order == input.Order)))
+                (x.NormalizedName == nameKey || x.Order == order)))
                 return CatalogConflict("Módulo com nome ou ordem já cadastrado neste curso");
-            item.Name = name; item.NormalizedName = nameKey; item.Order = input.Order;
+            item.Name = name; item.NormalizedName = nameKey; item.Order = order;
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             { return CatalogConflict("Módulo com nome ou ordem já cadastrado neste curso"); }
