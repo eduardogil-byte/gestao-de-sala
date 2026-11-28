@@ -8,16 +8,19 @@ function setup(role = "Admin") {
     curricularUnitName:"Desenvolvimento de aplicações web",curricularCapabilityId:null,startsAt:"2027-03-01T08:00:00",
     endsAt:"2027-03-01T12:00:00",students:30,recurrence:"Semanal",weekdaysMask:10,repeatUntil:"2027-03-31",version:"v1",
     needsProjector:true,needsTeacherComputer:true,needsStudentComputers:false,minTier:"Basico",minRamGb:0,
-    needsDedicatedGpu:false,softwareIds:[],studentsPerComputer:1 };
+    needsDedicatedGpu:false,softwareIds:[],studentsPerComputer:1,
+    resources:[{resourceCatalogItemId:9,name:"Máquina reta",category:"Costura",quantity:2}] };
   const options = [{classGroupId:20,className:"Desenvolvimento de Sistemas",students:30,curricularUnitId:40,
     unitName:"Desenvolvimento de aplicações web",weekday:null,preferredShiftId:1,qualificationWarning:false,capabilities:[]}];
   return `adminTest.reset('bookings',${JSON.stringify(role)},${JSON.stringify({
     "/api/classes":[{id:20,name:"Desenvolvimento de Sistemas",code:"DS-2027",students:30,semesterId:1,shiftId:1}],
+    "/api/resource-catalog":[{id:9,name:"Máquina reta",category:"Costura",active:true}],
     "/api/bookings":[booking,{...booking,id:8,teacherId:role === "Admin" ? "t1" : "t0"}, {...booking,id:9,status:"Aprovada",approvedRoomId:10}, {...booking,id:11,status:"Rejeitada"}],
     ...Object.fromEntries([7,9,11].map(id => [`/api/audit/Booking/${id}`, [{id,action:"Criada",actorName:"Docente 0",
       createdAtUtc:"2027-02-01T12:00:00Z",beforeJson:null,afterJson:JSON.stringify({ClassGroupId:20,Status:"Pendente"}),reason:null}]])),
     "/api/bookings/pedagogical-options":options,"/api/bookings/pedagogical-options?teacherId=t0":options,
     "/api/bookings/7/suggestions":[{id:10,name:"Laboratório de Informática",location:"Bloco A",seats:35,computers:30,compatible:true,
+      technicalFindings:[{requirement:"resource:Costura:Máquina reta",status:"Warning",detail:"Máquina reta: quantidade operacional não informada; necessárias 2"}],
       available:false,availableOccurrences:1,totalOccurrences:3,computerGroups:[],conflicts:[]}],
     "/api/bookings/7/availability?roomId=10":{roomId:10,total:3,available:1,unavailable:2,days:[
       {start:"2027-03-01T08:00:00",end:"2027-03-01T12:00:00",available:true,conflicts:[]},
@@ -180,6 +183,13 @@ test("criação e edição protegem rascunho ao fechar e durante envio", options
     await waitFor("!!document.querySelector('[role=dialog] h2')");
     await evaluate("adminTest.click('Editar')");
     await waitFor("!!document.querySelector('form')");
+    assert.equal(await evaluate("document.querySelector('form').innerText.includes('Esta aula não precisa')"),false);
+    await evaluate("adminTest.click('Adicionar recurso')");
+    await waitFor("document.querySelector('button[aria-controls=\"booking-resources\"]').getAttribute('aria-expanded')==='true'");
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Quantidade de Máquina reta')).querySelector('input').value"),"2");
+    await evaluate("document.querySelector('button[aria-label=\"Remover Máquina reta\"]').click()");
+    await evaluate("adminTest.select('Equipamento ou recurso','9')");
+    await waitFor("!!document.querySelector('button[aria-label=\"Remover Máquina reta\"]')");
     await evaluate("const i=document.querySelector('input[type=url]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'https://example.test/plano');i.dispatchEvent(new Event('input',{bubbles:true}))");
     await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).parentElement.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))");
     await waitFor("document.querySelectorAll('[role=dialog]').length===3");
@@ -191,7 +201,7 @@ test("criação e edição protegem rascunho ao fechar e durante envio", options
     await evaluate("adminTest.click('Nova reserva')"); await waitFor("!!document.querySelector('form')");
     await waitFor("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Unidade curricular').querySelector('select').value==='40'");
     assert.equal(await evaluate("[...document.querySelectorAll('label')].some(l=>l.querySelector('span')?.textContent==='Instrutor responsável')"),false);
-    await evaluate("document.querySelector('form details').open=true");
+    await evaluate("adminTest.click('Adicionar recurso')");
     await captureViews(browser,'Professor-form-resources');
   } finally {await close();}
 });
@@ -206,11 +216,14 @@ test("escolha de sala preserva erros, confirma datas e não reutiliza sugestões
     await waitFor("!!document.querySelector('[aria-label=\"Ambientes sugeridos para a reserva\"] button:not([disabled])')");
     await evaluate("document.querySelector('[aria-label=\"Ambientes sugeridos para a reserva\"] button').click()");
     await waitFor("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('3 datas solicitadas')");
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('Você pode confirmar a reserva com estes avisos.')"),true);
     await captureViews(browser,'Admin-room');
     assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('Substituir alocações de Docente 0 nesta mesma turma')"),true);
     await evaluate("[...document.querySelectorAll('[role=dialog] label')].find(label=>label.textContent.includes('Substituir aloca'))?.querySelector('input').click()");
     await lastButton('Revisar 2 datas'); await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     const review=await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText");
+    assert.match(review,/Avisos de recursos/);
+    assert.match(review,/Máquina reta/);
     assert.match(review,/Laboratório de Informática/); assert.match(review,/04\/03\/2027/); assert.match(review,/01\/03\/2027, 03\/03\/2027/);
     await captureViews(browser,'Admin-partial-confirm');
     assert.equal(await evaluate("adminTest.pending.length"),0);

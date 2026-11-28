@@ -448,6 +448,27 @@ namespace SalaGest.Api.Migrations
                     b.ToTable("Bookings");
                 });
 
+            modelBuilder.Entity("SalaGest.Api.Models.BookingResourceRequirement", b =>
+                {
+                    b.Property<int>("BookingRequestId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ResourceCatalogItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.HasKey("BookingRequestId", "ResourceCatalogItemId");
+
+                    b.HasIndex("ResourceCatalogItemId");
+
+                    b.ToTable("BookingResourceRequirement", t =>
+                        {
+                            t.HasCheckConstraint("CK_BookingResourceRequirement_Quantity", "[Quantity] > 0 AND [Quantity] <= 100000");
+                        });
+                });
+
             modelBuilder.Entity("SalaGest.Api.Models.BookingSoftware", b =>
                 {
                     b.Property<int>("BookingRequestId")
@@ -1999,6 +2020,25 @@ namespace SalaGest.Api.Migrations
                     b.Navigation("Teacher");
                 });
 
+            modelBuilder.Entity("SalaGest.Api.Models.BookingResourceRequirement", b =>
+                {
+                    b.HasOne("SalaGest.Api.Models.BookingRequest", "Booking")
+                        .WithMany("Resources")
+                        .HasForeignKey("BookingRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SalaGest.Api.Models.ResourceCatalogItem", "ResourceCatalogItem")
+                        .WithMany()
+                        .HasForeignKey("ResourceCatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+
+                    b.Navigation("ResourceCatalogItem");
+                });
+
             modelBuilder.Entity("SalaGest.Api.Models.BookingSoftware", b =>
                 {
                     b.HasOne("SalaGest.Api.Models.BookingRequest", "Booking")
@@ -2571,6 +2611,8 @@ namespace SalaGest.Api.Migrations
 
             modelBuilder.Entity("SalaGest.Api.Models.BookingRequest", b =>
                 {
+                    b.Navigation("Resources");
+
                     b.Navigation("Software");
                 });
 

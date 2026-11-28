@@ -9,7 +9,8 @@ public static class EnvironmentCompatibility
         Room room, int? students, DateOnly today, bool oneComputerPerStudent = false,
         IReadOnlyList<CurricularUnitResourceRequirement>? unitResources = null,
         RoomNeed? additional = null, bool requireConfiguredCriteria = true,
-        IReadOnlyDictionary<int, string>? additionalSoftwareNames = null)
+        IReadOnlyDictionary<int, string>? additionalSoftwareNames = null,
+        IReadOnlyList<BookingResourceRequirement>? bookingResources = null)
     {
         var findings = new List<RequirementFinding>();
         if (requireConfiguredCriteria && (unitResources is null || unitResources.Count == 0) && !HasCriteria(requirement))
@@ -39,11 +40,17 @@ public static class EnvironmentCompatibility
                 string.Join(' ', required.ResourceCatalogItem.Category.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant(),
                 required.ResourceCatalogItem.Name, required.ResourceCatalogItem.Category,
                 required.Quantity, true);
+        foreach (var required in bookingResources ?? [])
+            AddResourceFinding(findings, room, required.ResourceCatalogItemId,
+                required.ResourceCatalogItem.NormalizedName,
+                string.Join(' ', required.ResourceCatalogItem.Category.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant(),
+                required.ResourceCatalogItem.Name, required.ResourceCatalogItem.Category,
+                required.Quantity, false, warningOnly: true);
         if (students is int count)
             findings.Add(new("seats", room.Seats >= count ? "Met" : "UnmetCritical",
                 $"Lugares: {room.Seats}; alunos: {count}"));
         var classification = findings.Any(x => x.Status == "UnmetCritical") ? "Incompatible" :
-            findings.All(x => x.Status == "Met") ? "Compatible" : "Partial";
+            findings.All(x => x.Status is "Met" or "Warning") ? "Compatible" : "Partial";
         return new(room.Id, room.Name, classification, findings);
     }
 
@@ -66,7 +73,8 @@ public static class EnvironmentCompatibility
     }
 
     private static void AddResourceFinding(List<RequirementFinding> findings, Room room, int? catalogId,
-        string normalizedName, string normalizedType, string name, string type, int quantity, bool critical)
+        string normalizedName, string normalizedType, string name, string type, int quantity, bool critical,
+        bool warningOnly = false)
     {
         var resource = room.Resources.FirstOrDefault(r => catalogId is int id && r.ResourceCatalogItemId == id)
             ?? room.Resources.FirstOrDefault(r => (catalogId is null || r.ResourceCatalogItemId is null) &&
@@ -75,6 +83,7 @@ public static class EnvironmentCompatibility
         var total = resource?.Quantity ?? 0;
         var status = resource is null || total < quantity || available < quantity
             ? critical ? "UnmetCritical" : "Partial" : available is null ? "Unknown" : "Met";
+        if (warningOnly && status != "Met") status = "Warning";
         var detail = resource is null ? $"{name}: não cadastrado; necessários {quantity}" :
             total < quantity ? $"{name}: {total} cadastrados; necessários {quantity}" :
             available is null ? $"{name}: {total} cadastrados, quantidade disponível desconhecida; necessários {quantity}" :

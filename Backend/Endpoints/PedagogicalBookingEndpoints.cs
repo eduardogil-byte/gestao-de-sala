@@ -49,7 +49,7 @@ public static partial class ApiEndpoints
     {
         return EnvironmentCompatibility.Evaluate(requirement, room, booking.Students, date,
             unitResources: resources, additional: need, additionalSoftwareNames: softwareNames,
-            requireConfiguredCriteria: booking.CurricularCapabilityId is not null && !booking.NoSpecialRequirements);
+            requireConfiguredCriteria: false, bookingResources: booking.Resources);
     }
 
     private static async Task<Dictionary<int, string>> BookingSoftwareNames(AppDbContext db, RoomNeed need) =>

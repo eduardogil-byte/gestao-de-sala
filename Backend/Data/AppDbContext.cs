@@ -180,6 +180,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             .HasForeignKey(x => x.CurricularCapabilityId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<AssignmentSoftware>().HasKey(x => new { x.TeachingAssignmentId, x.SoftwareId });
         b.Entity<BookingSoftware>().HasKey(x => new { x.BookingRequestId, x.SoftwareId });
+        b.Entity<BookingResourceRequirement>().HasKey(x => new { x.BookingRequestId, x.ResourceCatalogItemId });
+        b.Entity<BookingResourceRequirement>().HasOne(x => x.Booking).WithMany(x => x.Resources)
+            .HasForeignKey(x => x.BookingRequestId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<BookingResourceRequirement>().HasOne(x => x.ResourceCatalogItem).WithMany()
+            .HasForeignKey(x => x.ResourceCatalogItemId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<BookingResourceRequirement>().ToTable(t => t.HasCheckConstraint(
+            "CK_BookingResourceRequirement_Quantity", "[Quantity] > 0 AND [Quantity] <= 100000"));
         b.Entity<TeacherAvailability>().HasIndex(x => new { x.TeacherId, x.Weekday, x.ShiftId }).IsUnique();
         b.Entity<RoomOccupation>().HasIndex(x => new { x.RoomId, x.StartsAt, x.EndsAt });
         b.Entity<RoomOccupation>().HasOne(x => x.ScheduleUnitMeeting).WithMany()

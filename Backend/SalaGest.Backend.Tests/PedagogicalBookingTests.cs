@@ -508,8 +508,10 @@ public sealed class PedagogicalBookingTests
             .AnyAsync(x => x.BookingRequestId == id));
     }
 
-    [Fact]
-    public async Task EmptyCatalogRequiresDeclarationAndDraftDatesMustStayInSemester()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EmptyCatalogAllowsBookingAndDraftDatesMustStayInSemester(bool withCapability)
     {
         await using var host = await Host.CreateAsync();
         host.AsTeacher();
@@ -520,17 +522,15 @@ public sealed class PedagogicalBookingTests
             await db.SaveChangesAsync();
         }
         var single = host.Request() with { Recurrence = BookingRecurrence.Nenhuma,
-            RepeatUntil = null, WeekdaysMask = 0 };
+            RepeatUntil = null, WeekdaysMask = 0,
+            CurricularCapabilityId = withCapability ? host.CapabilityId : null };
         var created = await host.Client.PostAsJsonAsync("/api/bookings", single);
         var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
         var suggestions = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(
             $"/api/bookings/{id}/suggestions");
-        Assert.All(suggestions!, x => Assert.NotEqual("Compatible",
-            x.GetProperty("technicalClassification").GetString()));
+        Assert.Equal("Compatible", suggestions!.Single(x => x.GetProperty("id").GetInt32() == host.CompatibleRoomId)
+            .GetProperty("technicalClassification").GetString());
         var confirm = new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]);
-        var missing = await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm);
-        Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
-        Assert.Contains("Cadastre os requisitos", await missing.Content.ReadAsStringAsync());
         var list = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/bookings");
         var version = Assert.Single(list!).GetProperty("version").GetString()!;
         var outside = single with { StartsAt = new DateTime(2027, 4, 5, 8, 0, 0),
@@ -541,19 +541,19 @@ public sealed class PedagogicalBookingTests
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
             new BookingUpdate(outside, version))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
-            new BookingUpdate(single with { NoSpecialRequirements = true }, version))).StatusCode);
+            new BookingUpdate(single, version))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm)).StatusCode);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DeclarationCannotOverrideAdditionalOrCatalogRequirements(bool withCapability)
+    public async Task BookingChecksAdditionalAndCatalogRequirements(bool withCapability)
     {
         await using var host = await Host.CreateAsync();
         host.AsTeacher();
         var input = host.Request() with { CurricularCapabilityId = withCapability ? host.CapabilityId : null,
-            Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0, NoSpecialRequirements = true };
+            Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0 };
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -587,6 +587,156 @@ public sealed class PedagogicalBookingTests
         var mismatch = await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm);
         Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
         Assert.Contains("Computador do instrutor", await mismatch.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BookingCatalogResourcesPersistWithInventoryWarnings(bool withCapability)
+    {
+        await using var host = await Host.CreateAsync();
+        host.AsTeacher();
+        int resourceId;
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var item = new ResourceCatalogItem { Name = "Máquina reta", NormalizedName = "MÁQUINA RETA", Category = "Costura" };
+            db.RoomResources.Add(new RoomResource { RoomId = host.CompatibleRoomId, ResourceCatalogItem = item,
+                Name = item.Name, NormalizedName = item.NormalizedName, Type = item.Category, NormalizedType = "COSTURA",
+                Quantity = 4, OperationalQuantity = null });
+            await db.SaveChangesAsync();
+            resourceId = item.Id;
+        }
+        var request = host.Request() with { CurricularCapabilityId = withCapability ? host.CapabilityId : null,
+            Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0,
+            Resources = [new(resourceId, 2)] };
+        foreach (var invalid in new List<BookingResourceInput>[] {
+            [null!], [new(resourceId, 0)], [new(resourceId, 100001)], [new(int.MaxValue, 1)],
+            [new(resourceId, 1), new(resourceId, 2)] })
+            Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings",
+                request with { Resources = invalid })).StatusCode);
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        var listed = Assert.Single((await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/bookings"))!);
+        Assert.Equal("Máquina reta", Assert.Single(listed.GetProperty("resources").EnumerateArray()).GetProperty("name").GetString());
+        var version = listed.GetProperty("version").GetString()!;
+        host.AsOtherTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(request, version))).StatusCode);
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(request with { Resources = [new(resourceId, -1)] }, version))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(request with { Resources = [new(resourceId, 3)] }, version))).StatusCode);
+        var confirm = new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]);
+        var unknown = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>($"/api/bookings/{id}/suggestions");
+        var unknownRoom = unknown!.Single(x => x.GetProperty("id").GetInt32() == host.CompatibleRoomId);
+        Assert.True(unknownRoom.GetProperty("compatible").GetBoolean());
+        Assert.Contains(unknownRoom.GetProperty("technicalFindings").EnumerateArray(),
+            finding => finding.GetProperty("status").GetString() == "Warning" &&
+                finding.GetProperty("detail").GetString()!.Contains("desconhecida"));
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.RoomResources.SingleAsync()).OperationalQuantity = 2;
+            await db.SaveChangesAsync();
+        }
+        var suggestions = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>($"/api/bookings/{id}/suggestions");
+        var insufficient = suggestions!.Single(x => x.GetProperty("id").GetInt32() == host.CompatibleRoomId);
+        Assert.True(insufficient.GetProperty("compatible").GetBoolean());
+        Assert.Contains(insufficient.GetProperty("technicalFindings").EnumerateArray(),
+            finding => finding.GetProperty("status").GetString() == "Warning" &&
+                finding.GetProperty("detail").GetString()!.Contains("Máquina reta"));
+        listed = Assert.Single((await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/bookings"))!);
+        Assert.Equal(3, Assert.Single(listed.GetProperty("resources").EnumerateArray()).GetProperty("quantity").GetInt32());
+        version = listed.GetProperty("version").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(request with { Resources = null }, version))).StatusCode);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(3, (await db.Bookings.Include(b => b.Resources).SingleAsync(b => b.Id == id)).Resources.Single().Quantity);
+            (await db.RoomResources.SingleAsync()).OperationalQuantity = 3;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, -1)]
+    [InlineData(true, -1)]
+    public async Task BookingResourcesWarnAndAllowConfirmation(bool withCapability, int? operational)
+    {
+        await using var host = await Host.CreateAsync();
+        host.AsTeacher();
+        int resourceId;
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var item = new ResourceCatalogItem { Name = "Máquina reta", NormalizedName = "MÁQUINA RETA", Category = "Costura" };
+            db.ResourceCatalog.Add(item);
+            if (operational != -1)
+                db.RoomResources.Add(new RoomResource { RoomId = host.CompatibleRoomId, ResourceCatalogItem = item,
+                    Name = item.Name, NormalizedName = item.NormalizedName, Type = item.Category, NormalizedType = "COSTURA",
+                    Quantity = 2, OperationalQuantity = operational });
+            await db.SaveChangesAsync(); resourceId = item.Id;
+        }
+        var request = host.Request() with { CurricularCapabilityId = withCapability ? host.CapabilityId : null,
+            Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0, Resources = [new(resourceId, 2)] };
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        var confirm = new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]);
+        host.AsOtherTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm)).StatusCode);
+        host.AsTeacher();
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var smallRoom = await db.Rooms.SingleAsync(r => r.Seats == 20);
+            Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm",
+                confirm with { RoomId = smallRoom.Id })).StatusCode);
+        }
+        var confirmed = await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm);
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        var result = (await confirmed.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>());
+        Assert.Contains("Máquina reta", Assert.Single(result.GetProperty("technicalWarnings").EnumerateArray()).GetString());
+        using var check = host.App.Services.CreateScope();
+        var context = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var audit = await context.AuditEntries.SingleAsync(a => a.EntityType == "Booking" && a.EntityId == id.ToString() && a.Action == "Confirmada");
+        Assert.Contains("TechnicalWarnings", audit.AfterJson);
+        Assert.Single(await context.Occupations.Where(o => o.BookingRequestId == id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task BookingCatalogResourceCanBeRemovedWithoutDeletingInventory()
+    {
+        await using var host = await Host.CreateAsync();
+        host.AsTeacher();
+        int resourceId;
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var item = new ResourceCatalogItem { Name = "Máquina reta", NormalizedName = "MÁQUINA RETA", Category = "Costura" };
+            db.ResourceCatalog.Add(item); await db.SaveChangesAsync(); resourceId = item.Id;
+        }
+        var request = host.Request() with { Resources = [new(resourceId, 1)] };
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var listed = Assert.Single((await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/bookings"))!);
+        var id = listed.GetProperty("id").GetInt32();
+        var version = listed.GetProperty("version").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(request with { Resources = [] }, version))).StatusCode);
+        using var check = host.App.Services.CreateScope();
+        var context = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Empty((await context.Bookings.Include(b => b.Resources).SingleAsync(b => b.Id == id)).Resources);
+        Assert.True(await context.ResourceCatalog.AnyAsync(r => r.Id == resourceId));
     }
 
     private sealed class Host : IAsyncDisposable

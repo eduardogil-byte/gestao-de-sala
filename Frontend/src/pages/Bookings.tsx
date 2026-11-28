@@ -35,7 +35,7 @@ import type {
 
 function compatibilityLabel(room: Suggestion) {
   if (room.active === false) return "Inativo";
-  if (room.compatible) return "Compatível";
+  if (room.compatible) return room.technicalFindings?.some(item => item.status === "Warning") ? "Compatível com avisos" : "Compatível";
   const findings = room.technicalFindings ?? [];
   if (findings.some(item => item.status === "UnmetCritical" || item.status === "Partial")) return "Requisitos não atendidos";
   if (findings.some(item => item.requirement === "requirements" && item.status === "Unknown")) return "Requisitos não cadastrados";
@@ -186,8 +186,10 @@ export function Bookings({
     if (!chosen) return;
     const missing = availability.total - acceptedDates.length;
     const excludedDates = availability.days.filter((day) => !acceptedDates.includes(day.start.slice(0, 10)));
+    const resourceWarnings = (chosen.technicalFindings ?? []).filter(item => item.status === "Warning");
     const explanation = `Sala: ${chosen.name}\nTurma: ${turma(booking.classGroupId)}\n${admin ? `Instrutor: ${teacher(booking.teacherId)}\n` : ""}Horário: ${booking.startsAt.slice(11, 16)}–${booking.endsAt.slice(11, 16)}\n\n${acceptedDates.length} data(s) para confirmar:\n${acceptedDates.map(dateBR).join(", ")}${missing ? `\n\n${missing} data(s) ficarão de fora:\n${excludedDates.map((day) => dateBR(day.start)).join(", ")}` : ""}${replace ? "\n\nAs alocações elegíveis deste instrutor e desta turma serão substituídas nas datas selecionadas." : ""}`;
-    if (!await ask({ title: "Confirmar reserva", message: explanation, confirmLabel: `Confirmar ${acceptedDates.length} ${acceptedDates.length === 1 ? "data" : "datas"}` })) return;
+    const warningsSummary = resourceWarnings.length ? `\n\nAvisos de recursos:\n${resourceWarnings.map(item => item.detail).join("\n")}` : "";
+    if (!await ask({ title: "Confirmar reserva", message: explanation + warningsSummary, confirmLabel: `Confirmar ${acceptedDates.length} ${acceptedDates.length === 1 ? "data" : "datas"}` })) return;
     setConfirming(true);
     setBusy(true);
     setError("");
@@ -196,6 +198,7 @@ export function Bookings({
         reservedCount: number;
         unavailableDates: unknown[];
         replacedOccupationIds: number[];
+        technicalWarnings?: string[];
       }>(`/bookings/${booking.id}/confirm`, {
         acceptedTechnicalReasons,
         roomId: Number(selectedRoom),
@@ -224,6 +227,7 @@ export function Bookings({
           result.reservedCount === 1 ? "1 data confirmada." : `${result.reservedCount} datas confirmadas.`,
           result.unavailableDates.length > 0 && `Ficaram de fora: ${result.unavailableDates.length}.`,
           result.replacedOccupationIds.length > 0 && `Alocações substituídas: ${result.replacedOccupationIds.length}.`,
+          ...(result.technicalWarnings ?? []).map(warning => `Aviso: ${warning}`),
         ].filter(Boolean).join(" "),
       );
     } catch (e) {
@@ -274,7 +278,8 @@ export function Bookings({
   const detailResources = detail ? [detail.needsProjector && "Projetor", detail.needsTeacherComputer && "Computador do instrutor",
     detail.needsStudentComputers && "Computadores para alunos", detail.needsDedicatedGpu && "GPU dedicada",
     (detail.needsStudentComputers || detail.softwareIds.length > 0) && detail.minRamGb > 0 && `${detail.minRamGb} GB RAM`,
-    ...detail.softwareIds.map(id => data.software.find(item => item.id === id)?.name ?? "Software registrado")].filter(Boolean) : [];
+    ...detail.softwareIds.map(id => data.software.find(item => item.id === id)?.name ?? "Software registrado"),
+    ...(detail.resources ?? []).map(item => `${item.quantity} × ${item.name} · ${item.category}`)].filter(Boolean) : [];
   const replaceable = availability?.days.some((day) => booking?.classGroupId != null && !day.calendarReason &&
     !day.availabilityReason && day.conflicts.length === 1 && day.conflicts[0].teacherId === booking.teacherId &&
     day.conflicts[0].classGroupId === booking.classGroupId) ?? false;
@@ -374,7 +379,6 @@ export function Bookings({
           </dl>
           <section aria-label="Recursos solicitados" className="space-y-2 text-sm">
             <h3 className="font-semibold text-ink">Recursos solicitados</h3>
-            {detail.noSpecialRequirements && <p className="muted">Aula sem outros requisitos especiais.</p>}
             <p className="break-words text-muted-ink">{detailResources.join(", ") || "Nenhum recurso adicional solicitado."}</p>
             {(detail.needsStudentComputers || detail.softwareIds.length > 0) && <p className="text-muted-ink">Potência mínima: {detail.minTier === "Alto" ? "Alta" : detail.minTier === "Intermediario" ? "Intermediária" : "Básica"}. {detail.studentsPerComputer} aluno(s) por computador.</p>}
             {detail.lessonPlanLink && /^https?:\/\//i.test(detail.lessonPlanLink) && <a href={detail.lessonPlanLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded font-medium text-ink underline">Abrir plano de ensino</a>}
@@ -444,10 +448,13 @@ export function Bookings({
               <h3 className="break-words font-semibold text-ink">{selected.name}</h3>
               <button type="button" className="btn-secondary" onClick={() => setRoomDetails(true)}>Ver requisitos e inventário</button>
             </div>
-            {technicalBlocked && <Notice type="info" message={compatibilityLabel(selected) === "Requisitos não cadastrados"
-              ? "Edite a solicitação para declarar que a capacidade dispensa outros recursos ou peça ao Admin para cadastrar os requisitos."
-              : "Consulte os detalhes, escolha outro ambiente ou peça ao Admin para atualizar o inventário."} />}
+            {technicalBlocked && <Notice type="info" message="Consulte os detalhes, escolha outro ambiente ou peça ao Admin para atualizar o inventário." />}
             {technicalBlocked && <button type="button" className="btn-secondary" onClick={() => { closeChoice(); setReturnToRoomChoice(true); setEditing(booking); }}>Editar solicitação</button>}
+            {selected.technicalFindings?.some(item => item.status === "Warning") && <div role="status" className="space-y-2 rounded-panel border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              <h4 className="flex items-center gap-2 font-semibold"><AlertTriangle size={17} aria-hidden="true" />Avisos de recursos</h4>
+              <ul className="list-disc space-y-1 pl-5">{selected.technicalFindings.filter(item => item.status === "Warning").map((item, index) => <li key={index}>{item.detail}</li>)}</ul>
+              <p>Você pode confirmar a reserva com estes avisos.</p>
+            </div>}
             {availability && <div className="space-y-3 rounded-panel border border-line bg-canvas p-4">
               <p role="status" className="font-semibold text-ink">{availability.total} {availability.total === 1 ? "data solicitada" : "datas solicitadas"} · {acceptedDates.length} para confirmar{unavailableDays.length > 0 && ` · ${unavailableDays.length} ${unavailableDays.length === 1 ? "indisponível" : "indisponíveis"}`}</p>
               {replace && acceptedDates.length > availability.available && <p className="text-sm text-ink">{acceptedDates.length - availability.available} data(s) incluem a substituição de alocações do instrutor desta turma.</p>}
@@ -477,7 +484,7 @@ export function Bookings({
             <h3 className="font-semibold text-ink">{compatibilityLabel(selected)}</h3>
             {selected.technicalFindings?.length ? <ul className="mt-2 space-y-1 text-muted-ink">
               {selected.technicalFindings.map((finding, index) => <li key={`${finding.requirement}-${index}`}>
-                {finding.status === "Met" ? "Atendido" : finding.status === "Unknown" ? "Não comprovado" : "Não atendido"}: {finding.detail}
+                {finding.status === "Met" ? "Atendido" : finding.status === "Warning" ? "Aviso" : finding.status === "Unknown" ? "Não comprovado" : "Não atendido"}: {finding.detail}
               </li>)}
             </ul> : selected.incompatibility && <p className="muted">{selected.incompatibility}</p>}
           </section>

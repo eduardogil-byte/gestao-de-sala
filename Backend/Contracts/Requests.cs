@@ -42,7 +42,9 @@ public record BookingCreate(int? ClassGroupId, DateTime StartsAt, DateTime EndsA
     int MinRamGb = 0, bool NeedsDedicatedGpu = false, int WeekdaysMask = 0,
     int StudentsPerComputer = 1, int? RecurringEadWeekday = null,
     int? CurricularUnitId = null, int? CurricularCapabilityId = null, string? TeacherId = null,
-    bool TurnExceptionConfirmed = false, bool? NoSpecialRequirements = null);
+    bool TurnExceptionConfirmed = false, bool? NoSpecialRequirements = null,
+    List<BookingResourceInput>? Resources = null);
+public record BookingResourceInput(int ResourceCatalogItemId, int Quantity);
 public record BookingUpdate(BookingCreate Booking, string Version);
 public record ConfirmBooking(int RoomId, bool ConfirmPartial = false, bool ReplaceOwnClassBooking = false,
     List<DateOnly>? ExpectedAvailableDates = null, List<string>? AcceptedTechnicalReasons = null);

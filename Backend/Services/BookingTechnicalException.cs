@@ -22,7 +22,7 @@ public static class BookingTechnicalException
         EnvironmentCompatibilityResponse evaluation, RoomNeed? additional = null)
     {
         if (!room.Active || requirement is null) return null;
-        var unmet = evaluation.Findings.Where(f => f.Status != "Met").ToArray();
+        var unmet = evaluation.Findings.Where(f => f.Status is not ("Met" or "Warning")).ToArray();
         if (unmet.Any(f => f.Status == "Unknown" ||
             (f.Requirement is not ("projector" or "teacherComputer" or "computers")))) return null;
         var additionalComputers = additional is not null && (additional.StudentComputers || additional.MinRamGb > 0 ||

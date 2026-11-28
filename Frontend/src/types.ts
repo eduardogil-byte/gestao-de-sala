@@ -272,6 +272,7 @@ export type Booking = {
   lessonPlanLink: string | null;
   approvedRoomId: number | null;
   softwareIds: number[];
+  resources?: { resourceCatalogItemId: number; name: string; category: string; quantity: number }[];
 };
 export type ConflictInfo = {
   id: number;

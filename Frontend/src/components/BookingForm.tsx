@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { localDate, nextDate, resultMessage, dateBR, roomKind } from "../lib/utils";
 import { useData } from "../lib/data";
 import { NeedFields, defaultNeed } from "./NeedFields";
 import { WeeklyCalendar, RepeatUntilCalendar, recurrenceLimit, weekStart } from "./BookingCalendars";
 import { Checkbox, Field, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
-import type { Booking, Need, Shift, User } from "../types";
+import type { Booking, Need, ResourceCatalogItem, Shift, User } from "../types";
 
 type Resource = { name: string; quantity: number };
 type CapabilityRequirements = {
@@ -76,7 +77,18 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const [optionsBusy, setOptionsBusy] = useState(false);
   const [lessonPlanLink, setLessonPlanLink] = useState(editing?.lessonPlanLink ?? "");
   const [need, setNeed] = useState<Need>(editing ? { needsProjector: editing.needsProjector, needsTeacherComputer: editing.needsTeacherComputer, needsStudentComputers: editing.needsStudentComputers, minTier: editing.minTier, minRamGb: editing.minRamGb, needsDedicatedGpu: editing.needsDedicatedGpu, softwareIds: editing.softwareIds } : { ...defaultNeed, needsProjector: false, needsTeacherComputer: false });
-  const [noSpecialRequirements, setNoSpecialRequirements] = useState(editing?.noSpecialRequirements ?? false);
+  const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [resources, setResources] = useState<NonNullable<Booking["resources"]>>(editing?.resources ?? []);
+  const [resourceCatalog, setResourceCatalog] = useState<ResourceCatalogItem[]>([]);
+  const [resourceCatalogError, setResourceCatalogError] = useState("");
+  const [resourceCatalogBusy, setResourceCatalogBusy] = useState(false);
+  async function loadResourceCatalog() {
+    setResourceCatalogBusy(true); setResourceCatalogError("");
+    try { setResourceCatalog(await read<ResourceCatalogItem[]>("/resource-catalog")); }
+    catch (error) { setResourceCatalogError(resultMessage(error)); }
+    finally { setResourceCatalogBusy(false); }
+  }
+  useEffect(() => { void loadResourceCatalog(); }, []);
   const [exceptionConfirmed, setExceptionConfirmed] = useState(editing?.turnExceptionConfirmed ?? false);
   const selectedClass = data.classes.find((group) => group.id === Number(classGroupId));
   const semester = data.semesters.find((item) => item.id === selectedClass?.semesterId);
@@ -215,7 +227,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         reason,
         lessonPlanLink: lessonPlanLink || null,
         turnExceptionConfirmed: exceptionConfirmed,
-        noSpecialRequirements,
+        resources: resources.map(({ resourceCatalogItemId, quantity }) => ({ resourceCatalogItemId, quantity })),
         ...(!need.needsStudentComputers && need.softwareIds.length === 0
             ? { ...need, minRamGb: 0, minTier: "Basico", needsDedicatedGpu: false }
             : need),
@@ -261,7 +273,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         disabled={!!editing}
         onChange={(value) => {
           setTeacherId(value); setOptions([]); setClassGroupId(""); setUnitId(""); setCapabilityId(""); setExceptionConfirmed(false); setShiftId("");
-          setNoSpecialRequirements(false);
         }} />}
       {pedagogical && optionsBusy && <p className="text-sm text-slate-500">Carregando atribuições...</p>}
       {pedagogical && optionsError && <Notice message={optionsError} />}
@@ -276,7 +287,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           onChange={(value) => {
               setClassGroupId(value);
               setUnitId(""); setCapabilityId("");
-              setNoSpecialRequirements(false);
               applyClassShift(value);
               const c = data.classes.find(
                 (c) => String(c.id) === value,
@@ -289,14 +299,13 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         {pedagogical && <Field label="Unidade curricular">
           <select className="field" required value={unitId} disabled={!classGroupId || optionsBusy || !!optionsError} onChange={(e) => {
             setUnitId(e.target.value); setCapabilityId("");
-            setNoSpecialRequirements(false);
           }}>
             <option value="">Selecione uma UC</option>
             {units.map((x) => <option key={x.curricularUnitId} value={x.curricularUnitId}>{x.unitName}</option>)}
           </select>
         </Field>}
         {pedagogical && <Field label="Capacidade (opcional)">
-          <select className="field" value={capabilityId} disabled={!selectedUnit} onChange={(e) => { setCapabilityId(e.target.value); setNoSpecialRequirements(false); }}>
+          <select className="field" value={capabilityId} disabled={!selectedUnit} onChange={(e) => setCapabilityId(e.target.value)}>
             <option value="">Sem capacidade específica</option>
             {selectedUnit?.capabilities.map((x) => <option key={x.id} value={x.id}>{x.description}</option>)}
           </select>
@@ -390,12 +399,32 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <section aria-label="Equipamentos, recursos e softwares" className="space-y-2">
       <h3 className="font-semibold text-ink">Equipamentos, recursos e softwares</h3>
       {inheritedSummary.length > 0 && <p className="break-words text-sm text-muted-ink"><strong className="text-ink">Da UC, capacidade ou atribuição:</strong> {[...new Set(inheritedSummary)].join(", ")}</p>}
-      <p className="break-words text-sm text-muted-ink">{resourceSummary ? `Nesta reserva: ${resourceSummary}` : "Nenhum recurso adicional selecionado."}</p>
-      {selectedUnit && !inherited && !(selectedUnit.resources?.length) && <div className="space-y-1">
-        {capability && <p className="text-sm text-muted-ink">A capacidade selecionada não tem requisitos cadastrados.</p>}
-        <Checkbox label={resourceSummary || inheritedSummary.length ? "Esta aula não precisa de outros recursos" : "Esta aula não precisa de recursos especiais"} checked={noSpecialRequirements} onChange={setNoSpecialRequirements} />
-      </div>}
-      <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-ink">Editar recursos</summary><div className="border-t border-line pt-4 space-y-3">
+      {(resourceSummary || resources.length === 0) && <p className="break-words text-sm text-muted-ink">{resourceSummary ? `Nesta reserva: ${resourceSummary}` : "Nenhum recurso adicional selecionado."}</p>}
+      {resources.map(resource => <div key={resource.resourceCatalogItemId} className="grid gap-3 rounded-panel border border-line p-3 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
+        <p className="min-w-0 break-words font-medium text-ink">{resource.name} <span className="text-sm font-normal text-muted-ink">· {resource.category}</span></p>
+        <Field label={`Quantidade de ${resource.name}`}><input className="field" type="number" required min={1} max={100000} step={1} value={resource.quantity || ""}
+          onChange={event => setResources(current => current.map(item => item.resourceCatalogItemId === resource.resourceCatalogItemId
+            ? { ...item, quantity: Number(event.target.value) } : item))} /></Field>
+        <button type="button" className="btn-quiet min-h-11 text-[var(--color-remove-ink)]" aria-label={`Remover ${resource.name}`}
+          onClick={() => { setDirty(true); setResources(current => current.filter(item => item.resourceCatalogItemId !== resource.resourceCatalogItemId)); }}>Remover</button>
+      </div>)}
+      <button type="button" className="btn-secondary min-h-11" aria-expanded={resourcesOpen} aria-controls="booking-resources"
+        onClick={() => setResourcesOpen(open => !open)}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>
+      <div id="booking-resources" hidden={!resourcesOpen} className="border-t border-line pt-4 space-y-3">
+        {resourceCatalogBusy ? <p role="status" className="muted">Carregando equipamentos e recursos…</p>
+          : resourceCatalogError ? <div className="space-y-2"><Notice message={resourceCatalogError} />
+            <button type="button" className="btn-secondary" onClick={() => void loadResourceCatalog()}>Tentar novamente</button></div>
+          : <SearchableSelect label="Equipamento ou recurso" value="" searchThreshold={0}
+            options={[{ value: "", label: "Selecione para adicionar" }, ...resourceCatalog.filter(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id))
+              .map(item => ({ value: String(item.id), label: `${item.name} · ${item.category}` }))]}
+            onChange={value => {
+              const item = resourceCatalog.find(item => String(item.id) === value);
+              if (item) { setDirty(true); setResources(current => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]); }
+            }} />}
+        {!resourceCatalogBusy && !resourceCatalogError && !resourceCatalog.some(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id)) &&
+          <p className="muted">Nenhum outro equipamento ou recurso disponível no catálogo.</p>}
+      </div>
+      <details><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-ink">Computadores, projetor e softwares</summary><div className="border-t border-line pt-4 space-y-3">
         <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker />
         {(need.needsStudentComputers || need.softwareIds.length > 0) && (
           <Field label="Alunos por computador (1, dupla ou grupo)">

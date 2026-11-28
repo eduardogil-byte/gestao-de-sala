@@ -298,6 +298,16 @@ public sealed class BookingRequest
     public BookingStatus Status { get; set; } = BookingStatus.Pendente;
     public int? ApprovedRoomId { get; set; }
     public List<BookingSoftware> Software { get; set; } = new();
+    public List<BookingResourceRequirement> Resources { get; set; } = new();
+}
+
+public sealed class BookingResourceRequirement
+{
+    public int BookingRequestId { get; set; }
+    public BookingRequest Booking { get; set; } = null!;
+    public int ResourceCatalogItemId { get; set; }
+    public ResourceCatalogItem ResourceCatalogItem { get; set; } = null!;
+    public int Quantity { get; set; }
 }
 
 public sealed class BookingSoftware
