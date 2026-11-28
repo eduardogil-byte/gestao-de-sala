@@ -77,7 +77,15 @@ const navIcons = {
 
 function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: () => void; onPasswordChanged: () => void; institutionalNotice?: string; institutionalError?: string }) {
   const { data, loading, error, reload } = useData();
-  const [page, setPage] = useState<Page>("dashboard");
+  const [page, setPage] = useState<Page>(() => new URLSearchParams(window.location.search).has("catalog") ? "pedagogical-catalog" : "dashboard");
+  useEffect(() => {
+    const restore = () => {
+      if (new URLSearchParams(window.location.search).has("catalog")) setPage("pedagogical-catalog");
+      else setPage((current) => current === "pedagogical-catalog" ? (window.history.state?.catalogReturnPage ?? "dashboard") : current);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const [related, setRelated] = useState<{ page: Page; id: number } | null>(null);
   const [agendaFocus, setAgendaFocus] = useState<{ date: string; roomId: number; occupationId: number } | null>(null);
   const [timelineFilter, setTimelineFilter] = useState<{ semesterId: number; roomId: number; anchor: string; shiftId?: number } | null>(null);
@@ -246,6 +254,16 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   }, [reloadAgenda]);
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   const open = (p: string) => {
+    if (p === "pedagogical-catalog" && page !== p) {
+      window.history.replaceState({ ...window.history.state, catalogReturnPage: page }, "");
+      const url = new URL(window.location.href);
+      url.searchParams.set("catalog", "");
+      window.history.pushState(null, "", url);
+    } else if (page === "pedagogical-catalog" && p !== page) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("catalog");
+      window.history.pushState({ catalogReturnPage: p }, "", url);
+    }
     if (page === "room-timeline" && timelineContext.current) timelineContext.current.scrollY = window.scrollY;
     setAccountOpen(false);
     setRelated(null);

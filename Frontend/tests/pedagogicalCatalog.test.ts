@@ -3,7 +3,20 @@ import test from "node:test";
 import {
   canEditCatalog, catalogErrorMessage, catalogPath, parseHours, parseOrder,
   shiftHours, workloadText,
+  readCatalogLocation, catalogLocationUrl,
 } from "../src/lib/pedagogicalCatalog.ts";
+
+test("links do catálogo preservam hierarquia, parâmetros externos e rejeitam IDs inválidos", () => {
+  const expected = { courseId: 2, moduleId: 5, unitId: 8 };
+  const url = catalogLocationUrl(expected, "https://example.test/app?outro=valor#main-content");
+  assert.deepEqual(readCatalogLocation(url.search), expected);
+  assert.equal(url.searchParams.get("outro"), "valor");
+  assert.equal(url.hash, "#main-content");
+  assert.deepEqual(readCatalogLocation("?catalog=2/5"), { courseId: 2, moduleId: 5, unitId: null });
+  for (const value of ["0", "-1", "1//2", "1/2/3/4", "1e3", "9007199254740992"]) {
+    assert.deepEqual(readCatalogLocation(`?catalog=${value}`), { courseId: null, moduleId: null, unitId: null });
+  }
+});
 
 test("caminhos mantêm curso, módulo e UC no contexto selecionado", () => {
   assert.equal(catalogPath(), "/courses");

@@ -2,6 +2,22 @@ import type { Shift, WorkloadSummary } from "../types";
 
 export const canEditCatalog = (roles: string[]) => roles.includes("Admin");
 
+export type CatalogLocation = { courseId: number | null; moduleId: number | null; unitId: number | null };
+
+export function readCatalogLocation(search: string): CatalogLocation {
+  const path = new URLSearchParams(search).get("catalog") ?? "";
+  const ids = path ? path.split("/") : [];
+  if (ids.length > 3 || ids.some((id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))))
+    return { courseId: null, moduleId: null, unitId: null };
+  return { courseId: ids[0] ? Number(ids[0]) : null, moduleId: ids[1] ? Number(ids[1]) : null, unitId: ids[2] ? Number(ids[2]) : null };
+}
+
+export function catalogLocationUrl(location: CatalogLocation, href: string): URL {
+  const url = new URL(href);
+  url.searchParams.set("catalog", [location.courseId, location.moduleId, location.unitId].filter((id) => id !== null).join("/"));
+  return url;
+}
+
 export function catalogPath(courseId?: number, moduleId?: number, unitId?: number) {
   let path = "/courses";
   if (courseId !== undefined) path += `/${courseId}/modules`;

@@ -83,7 +83,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
     await t.test("requisitos são cadastrados e critérios removidos por PUT, sem DELETE", async () => {
       await reset("requirements"); await waitFor("document.body.innerText.includes('Computadores necessários')");
       await evaluate("adminTest.select('Tipo de ambiente exigido', 'Laboratorio'); adminTest.input('Computadores necessários (opcional)', '20'); adminTest.input('RAM mínima por computador (GB, opcional)', '16')");
-      await evaluate("adminTest.click('Adicionar requisito de recurso')");
+      await evaluate("adminTest.select('Adicionar recurso do catálogo', '9')");
       await waitFor("document.body.innerText.includes('Recurso do catálogo')");
       await evaluate("adminTest.select('Recurso do catálogo', '9'); adminTest.select('Adicionar software exigido', '1')");
       await waitFor("document.body.innerText.includes('Licenças necessárias')");
@@ -97,7 +97,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       assert.equal(await evaluate(`adminTest.pending.find(r => r.path === ${JSON.stringify(requirement)}).method`), "POST");
       await reply(requirement, { registered: true }, 201);
       await waitFor("document.body.innerText.includes('Requisitos técnicos salvos')");
-      await evaluate("adminTest.click('Remover requisito de recurso 1'); adminTest.click('Remover requisito de software CAD')");
+      await evaluate("document.querySelector('button[aria-label=\"Remover requisito de recurso 1\"]').click(); document.querySelector('button[aria-label=\"Remover requisito de software CAD\"]').click()");
       await evaluate("adminTest.click('Salvar requisitos técnicos')");
       await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(requirement)})`);
       const update = await evaluate<any>(`adminTest.pending.find(r => r.path === ${JSON.stringify(requirement)})`);
@@ -121,8 +121,8 @@ test("integrações administrativas usam contratos existentes e preservam estado
       assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true);
       await capture("catalogo-capacidades-mobile");
       await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-      await evaluate("adminTest.click('Requisitos técnicos')");
-      await waitFor("document.body.innerText.includes('Somente Admin')");
+      await evaluate("adminTest.click('Requisitos da capacidade')");
+      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Requisitos ainda não cadastrados')");
       assert.equal(await evaluate("!!document.querySelector('[role=dialog] input:not(:disabled)')"), false);
       assert.equal(await evaluate("document.body.innerText.includes('Salvar requisitos técnicos')"), false);
       assert.equal(await evaluate(`adminTest.calls.some(r => r.path === ${JSON.stringify(requirement)} && r.method === 'GET')`), true);
@@ -138,8 +138,8 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await evaluate("adminTest.click('Ver módulos')"); await waitFor("document.body.innerText.includes('Módulo sintético')");
       await evaluate("adminTest.click('Ver UCs')"); await waitFor("document.body.innerText.includes('UC sintética')");
       await evaluate("adminTest.click('Ver capacidades')");
-      await waitFor("document.body.innerText.includes('Recursos necessários da UC')");
-      await evaluate("adminTest.click('Recursos necessários da UC')");
+      await waitFor("document.body.innerText.includes('Recursos da UC')");
+      await evaluate("adminTest.click('Recursos da UC')");
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Nenhum recurso configurado')");
       assert.equal(await evaluate("document.querySelector('[role=dialog]')?.innerText.includes('Salvar recursos da UC')"), false);
       await reset("catalog", "Admin");
@@ -147,7 +147,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await evaluate("adminTest.click('Ver módulos')"); await waitFor("document.body.innerText.includes('Módulo sintético')");
       await evaluate("adminTest.click('Ver UCs')"); await waitFor("document.body.innerText.includes('UC sintética')");
       await evaluate("adminTest.click('Ver capacidades')");
-      await evaluate("adminTest.click('Recursos necessários da UC')");
+      await evaluate("adminTest.click('Recursos da UC')");
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Adicionar recurso do catálogo')");
       await evaluate("adminTest.select('Adicionar recurso do catálogo', '9'); adminTest.click('Salvar recursos da UC')");
       await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);

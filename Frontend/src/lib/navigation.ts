@@ -80,7 +80,7 @@ export function getNavigationSections(isAdmin: boolean): NavigationSection[] {
     };
     return [
       { title: "Visão geral", items: [item("dashboard")] },
-      { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog", "Cursos"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
+      { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
       { title: "Planejamento", icon: "planning", items: [item("semester-planning"), item("schedules")] },
       { title: "Agenda", icon: "calendar", items: [item("room-timeline"), item("instructor-agenda"), item("bookings"), item("loans")] },
       { title: "Gestão", icon: "opportunity", items: [item("opportunities"), item("imports"), item("exports")] },

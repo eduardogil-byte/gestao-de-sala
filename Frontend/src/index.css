@@ -9,6 +9,7 @@
   --color-muted-ink: #b5c5dc;
   --color-line: #344760;
   --color-focus: #69b5ff;
+  --color-action: #7dd3fc;
   --color-remove-ink: #fda4af;
   --color-remove-soft: #3d2536;
   --color-remove-line: #925264;
@@ -142,6 +143,11 @@ button:disabled {
   }
 }
 @layer components {
+  .catalog-link {
+    @apply inline-flex min-h-11 items-center rounded-control font-semibold hover:underline;
+    color: var(--color-action);
+    overflow-wrap: anywhere;
+  }
   .card {
     @apply bg-surface border border-line rounded-panel shadow-soft;
   }

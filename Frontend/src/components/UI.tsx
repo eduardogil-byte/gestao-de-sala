@@ -222,12 +222,14 @@ export function Modal({
   onClose,
   width = "max-w-2xl",
   descriptionId,
+  footer,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   width?: string;
   descriptionId?: string;
+  footer?: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -278,7 +280,7 @@ export function Modal({
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      if (previousFocus?.isConnected) previousFocus.focus();
+      queueMicrotask(() => { if (previousFocus?.isConnected) previousFocus.focus(); });
     };
   }, []);
 
@@ -310,6 +312,7 @@ export function Modal({
           </button>
         </div>
         <div className="modal-scroll min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">{children}</div>
+        {footer && <div className="shrink-0 border-t border-line bg-surface rounded-b-panel p-4 sm:px-6 flex flex-wrap justify-end gap-2">{footer}</div>}
       </div>
     </div>
   );
@@ -355,17 +358,37 @@ export function useConfirmation() {
   if (!confirm) throw new Error("useConfirmation requer ConfirmationProvider");
   return confirm;
 }
+
+export function useUnsavedChanges(dirty: boolean, busy: boolean, onClose?: () => void) {
+  const confirm = useConfirmation();
+  const confirming = useRef(false);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  return async () => {
+    if (busy || confirming.current) return;
+    confirming.current = true;
+    try {
+      if (!dirty || await confirm({ title: "Descartar alterações?", message: "As alterações ainda não foram salvas.", confirmLabel: "Descartar alterações", danger: true })) onClose?.();
+    } finally { confirming.current = false; }
+  };
+}
 export function SubmitButton({
   busy,
   disabled = false,
   children,
+  form,
 }: {
   busy: boolean;
   disabled?: boolean;
   children: ReactNode;
+  form?: string;
 }) {
   return (
-    <button type="submit" className="btn-primary" disabled={busy || disabled} aria-busy={busy}>
+    <button type="submit" form={form} className="btn-primary" disabled={busy || disabled} aria-busy={busy}>
       {busy && <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />}
       {children}
     </button>

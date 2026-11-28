@@ -55,6 +55,9 @@ const api = {
   pending: [] as { path: string; method: string; body: unknown; resolve: (response: Response) => void }[],
   catalog: {} as Record<string, unknown>, deferred: [] as string[], report, occupation,
   reset(mode = "dashboard", role = "Admin", catalogOverrides: Record<string, unknown> = {}) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("catalog");
+    window.history.replaceState(null, "", url);
     api.calls = []; api.pending = []; api.deferred = [];
     api.catalog = {
       "/api/rooms": mode === "opportunities" ? [{ ...room, code: "LAB-10" },
