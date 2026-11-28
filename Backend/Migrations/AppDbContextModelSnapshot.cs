@@ -393,6 +393,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<bool>("NeedsTeacherComputer")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("NoSpecialRequirements")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");

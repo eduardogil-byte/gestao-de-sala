@@ -62,6 +62,7 @@ public static partial class ApiEndpoints
             {
                 TeacherId = responsibleId,
                 TurnExceptionConfirmed = input.TurnExceptionConfirmed,
+                NoSpecialRequirements = input.NoSpecialRequirements == true,
                 ClassGroupId = input.ClassGroupId,
                 CurricularUnitId = input.CurricularUnitId,
                 CurricularCapabilityId = input.CurricularCapabilityId,
@@ -86,7 +87,8 @@ public static partial class ApiEndpoints
             if (input.ClassGroupId is null || input.CurricularUnitId is null)
                 return Error("Selecione turma e UC");
             var qualificationWarning = false;
-            var classGroup = await db.Classes.FirstAsync(x => x.Id == input.ClassGroupId);
+            var classGroup = await db.Classes.Include(x => x.Semester).FirstAsync(x => x.Id == input.ClassGroupId);
+            if (BookingSemesterError(classGroup.Semester, input) is string dateError) return Error(dateError);
             booking.Students = classGroup.Students;
             if (!await db.CurricularUnits.AnyAsync(x => x.Id == input.CurricularUnitId &&
                 x.CourseModule.CourseId == classGroup.CourseId))
@@ -107,7 +109,7 @@ public static partial class ApiEndpoints
             AuditTrail.Add(db, "Booking", booking.Id.ToString(), "Criada", UserId(current), null,
                 new { booking.TeacherId, booking.ClassGroupId, booking.CurricularUnitId,
                     booking.CurricularCapabilityId, booking.StartsAt, booking.EndsAt,
-                    booking.Recurrence, booking.RepeatUntil, booking.Status, booking.TurnExceptionConfirmed });
+                    booking.Recurrence, booking.RepeatUntil, booking.Status, booking.TurnExceptionConfirmed, booking.NoSpecialRequirements });
             await db.SaveChangesAsync();
             await createTx.CommitAsync();
             return Results.Created($"/api/bookings/{booking.Id}", new
@@ -135,6 +137,7 @@ public static partial class ApiEndpoints
                 b.Id,
                 Version = b.Revision.ToString("D"),
                 b.TurnExceptionConfirmed,
+                b.NoSpecialRequirements,
                 b.TeacherId,
                 b.ClassGroupId,
                 b.CurricularUnitId,
@@ -198,7 +201,8 @@ public static partial class ApiEndpoints
             if (turnError is not null) return turnError;
             if (input.ClassGroupId is null || input.CurricularUnitId is null)
                 return Error("Selecione turma e UC");
-            var group = await db.Classes.FirstAsync(c => c.Id == input.ClassGroupId);
+            var group = await db.Classes.Include(x => x.Semester).FirstAsync(c => c.Id == input.ClassGroupId);
+            if (BookingSemesterError(group.Semester, input) is string dateError) return Error(dateError);
             if (!await db.CurricularUnits.AnyAsync(u => u.Id == input.CurricularUnitId && u.CourseModule.CourseId == group.CourseId) ||
                 (input.CurricularCapabilityId is not null && !await db.CurricularCapabilities.AnyAsync(c => c.Id == input.CurricularCapabilityId && c.CurricularUnitId == input.CurricularUnitId)))
                 return Error("UC ou capacidade não pertence à turma");
@@ -210,7 +214,10 @@ public static partial class ApiEndpoints
             if (!await PedagogicalAssignmentValid(db, candidate, shift.Id))
                 return Error("Dia e turno não correspondem à atribuição ativa");
             var before = new { booking.ClassGroupId, booking.StartsAt, booking.EndsAt, booking.Recurrence,
-                booking.RepeatUntil, booking.TurnExceptionConfirmed };
+                booking.RepeatUntil, booking.TurnExceptionConfirmed, booking.NoSpecialRequirements };
+            var sameActivity = booking.ClassGroupId == input.ClassGroupId &&
+                booking.CurricularUnitId == input.CurricularUnitId &&
+                booking.CurricularCapabilityId == input.CurricularCapabilityId;
             booking.ClassGroupId = input.ClassGroupId;
             booking.CurricularUnitId = input.CurricularUnitId;
             booking.CurricularCapabilityId = input.CurricularCapabilityId;
@@ -223,6 +230,7 @@ public static partial class ApiEndpoints
             booking.MinRamGb = input.MinRamGb; booking.NeedsDedicatedGpu = input.NeedsDedicatedGpu;
             booking.Reason = string.IsNullOrWhiteSpace(input.Reason) ? "Aula" : input.Reason.Trim(); booking.LessonPlanLink = input.LessonPlanLink;
             booking.TurnExceptionConfirmed = input.TurnExceptionConfirmed; booking.ApprovedRoomId = null;
+            booking.NoSpecialRequirements = input.NoSpecialRequirements ?? (sameActivity && booking.NoSpecialRequirements);
             booking.Revision = Guid.NewGuid();
             var requestedSoftware = input.SoftwareIds.ToHashSet();
             db.BookingSoftware.RemoveRange(booking.Software.Where(s => !requestedSoftware.Contains(s.SoftwareId)));
@@ -231,7 +239,7 @@ public static partial class ApiEndpoints
                 booking.Software.Add(new BookingSoftware { SoftwareId = softwareId });
             AuditTrail.Add(db, "Booking", id.ToString(), "Alterada", UserId(current), before,
                 new { booking.ClassGroupId, booking.StartsAt, booking.EndsAt, booking.Recurrence,
-                    booking.RepeatUntil, booking.TurnExceptionConfirmed });
+                    booking.RepeatUntil, booking.TurnExceptionConfirmed, booking.NoSpecialRequirements });
             await ApplyAssignmentNeeds(db, booking);
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new ApiError("A solicitação mudou. Recarregue antes de salvar.")); }
@@ -250,6 +258,8 @@ public static partial class ApiEndpoints
             if (booking.CurricularUnitId is not null)
             {
                 await ApplyAssignmentNeeds(db, booking);
+                var bookingNeed = Need(booking);
+                var softwareNames = await BookingSoftwareNames(db, bookingNeed);
                 var calendar = await CalendarForBooking(db, booking);
                 var requirement = await RequirementQuery(db).FirstOrDefaultAsync(x => x.CurricularCapabilityId == booking.CurricularCapabilityId);
                 var unitResources = booking.CurricularUnitId is int unitId
@@ -257,6 +267,7 @@ public static partial class ApiEndpoints
                 var technicalRooms = await RoomQuery(db).ToListAsync();
                 var fromDate = periods.Min(p => p.Start);
                 var toDate = periods.Max(p => p.End);
+                var technicalDate = DateOnly.FromDateTime(periods.Max(p => p.Start));
                 var occupied = await db.Occupations.AsNoTracking().Where(o => o.CancelledAtUtc == null &&
                     o.StartsAt < toDate && o.EndsAt > fromDate).ToListAsync();
                 var occupiedIds = occupied.Select(o => o.Id).ToArray();
@@ -265,8 +276,7 @@ public static partial class ApiEndpoints
                     .ToListAsync();
                 var choices = technicalRooms.Select(room =>
                 {
-                    var technical = BookingEnvironment(booking, requirement, room,
-                        DateOnly.FromDateTime(periods.Max(p => p.Start)), unitResources);
+                    var technical = BookingEnvironment(booking, requirement, room, technicalDate, bookingNeed, unitResources, softwareNames);
                     bool Blocks(RoomOccupation o, (DateTime Start, DateTime End) p)
                     {
                         if (!ScheduleGenerator.Overlap(o.StartsAt, o.EndsAt, p.Start, p.End)) return false;
@@ -286,6 +296,10 @@ public static partial class ApiEndpoints
                     {
                         room.Id, room.Name, room.Location, room.Purpose, room.Kind, room.Seats,
                         room.Active, Computers = room.ComputerGroups.Sum(g => g.Quantity),
+                        room.HasProjector, room.HasTeacherComputer,
+                        Resources = room.Resources.Select(r => new { r.Name, r.Quantity, r.OperationalQuantity }),
+                        TechnicalExceptionAvailable = technical.Classification != "Compatible" &&
+                            BookingTechnicalException.Pedagogical(requirement, room, technical, bookingNeed) is not null,
                         Compatible = technical.Classification == "Compatible",
                         Incompatibility = string.Join("; ", technical.Findings.Where(x => x.Status != "Met")
                             .Select(x => x.Detail)),
@@ -298,13 +312,13 @@ public static partial class ApiEndpoints
                         Conflicts = conflicts,
                         ComputerGroups = room.ComputerGroups.Select(g => new
                         {
-                            g.Quantity, g.RamGb, g.Tier,
+                            g.Quantity, g.OperationalQuantity, g.RamGb, g.Tier,
                             Software = g.Software.Select(s => new { s.Software.Name, s.InstalledQuantity })
                         })
                     };
                 }).OrderBy(x => x.TechnicalClassification switch
                 { "Compatible" => 0, "Partial" => 1, _ => 2 })
-                    .ThenBy(x => x.Name).ThenBy(x => x.Id).ToList();
+                    .ThenByDescending(x => x.AvailableOccurrences).ThenBy(x => x.Name).ThenBy(x => x.Id).ToList();
                 return Results.Ok(choices);
             }
             var rooms = await AllRooms(db);
@@ -477,13 +491,15 @@ public static partial class ApiEndpoints
                     var unitResources = booking.CurricularUnitId is int unitId
                         ? await UnitResourcesQuery(db, unitId).ToListAsync() : [];
                     await ApplyAssignmentNeeds(db, booking);
+                    var need = Need(booking);
+                    var softwareNames = await BookingSoftwareNames(db, need);
                     var technical = BookingEnvironment(booking, requirement, room,
-                        DateOnly.FromDateTime(BookingPeriods.Expand(booking).Max(p => p.Start)), unitResources);
+                        DateOnly.FromDateTime(BookingPeriods.Expand(booking).Max(p => p.Start)), need, unitResources, softwareNames);
                     if (technical.Classification != "Compatible")
                     {
-                        technicalReasons = BookingTechnicalException.Pedagogical(requirement, room, technical);
+                        technicalReasons = BookingTechnicalException.Pedagogical(requirement, room, technical, need);
                         if (technicalReasons is null)
-                            return Results.Conflict(new { Error = "Compatibilidade técnica não comprovada",
+                            return Results.Conflict(new { Error = BookingCompatibilityError(technical),
                                 technical.Classification, technical.Findings });
                     }
                     calendar = await CalendarForBooking(db, booking);
@@ -639,6 +655,15 @@ public static partial class ApiEndpoints
             await db.SaveChangesAsync();
             return Results.Ok(new { booking.Id, booking.Status });
         });
+    }
+
+    private static string BookingCompatibilityError(EnvironmentCompatibilityResponse result)
+    {
+        if (result.Findings.Any(x => x.Status is "UnmetCritical" or "Partial"))
+            return "O ambiente não atende a todos os requisitos. Confira os detalhes ou escolha outra sala.";
+        if (result.Findings.Any(x => x.Requirement == "requirements" && x.Status == "Unknown"))
+            return "Cadastre os requisitos da capacidade ou indique na reserva que a aula não precisa de recursos especiais.";
+        return "Faltam dados para comprovar a compatibilidade. Confira os detalhes ou peça ao Admin para atualizar o inventário.";
     }
 
     private static async Task<IResult?> ValidateBookingTurn(AppDbContext db, BookingCreate input, int shiftId)

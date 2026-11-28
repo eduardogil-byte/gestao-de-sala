@@ -17,7 +17,6 @@ export function NeedFields({ value, onChange, software, resourcePicker = false }
   value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean;
 }) {
   const [adding, setAdding] = useState(false);
-  const [softwareId, setSoftwareId] = useState("");
   const set = <K extends keyof Need>(key: K, next: Need[K]) => onChange({ ...value, [key]: next });
   const available = software.filter((item) => !value.softwareIds.includes(item.id));
   return <div className="space-y-4">
@@ -45,12 +44,9 @@ export function NeedFields({ value, onChange, software, resourcePicker = false }
       })}</ul> : <p className="muted">Nenhum software selecionado.</p>}
       <button type="button" className="btn-secondary" aria-expanded={adding} onClick={() => setAdding((open) => !open)}><Plus size={16} aria-hidden="true" /> Adicionar software</button>
       {adding && <div className="rounded-panel border border-line p-3 space-y-2">
-        {available.length ? <><SearchableSelect label="Software do catálogo" options={[{ value: "", label: "Selecione um software" }, ...available.map((item) => ({ value: String(item.id), label: item.name }))]} value={softwareId} onChange={setSoftwareId} searchThreshold={0} />
-          <button type="button" className="btn-primary" disabled={!softwareId} onClick={() => {
-            const id = Number(softwareId);
-            if (available.some((item) => item.id === id)) set("softwareIds", [...value.softwareIds, id]);
-            setSoftwareId("");
-          }}>Incluir software</button></> : <p className="muted">Nenhum software disponível no catálogo.</p>}
+        {available.length ? <SearchableSelect label="Software do catálogo" options={[{ value: "", label: "Selecione para adicionar" }, ...available.map((item) => ({ value: String(item.id), label: item.name }))]} value="" onChange={(id) => {
+          if (id && available.some(item => item.id === Number(id))) set("softwareIds", [...value.softwareIds, Number(id)]);
+        }} searchThreshold={0} /> : <p className="muted">Nenhum software disponível no catálogo.</p>}
       </div>}
       <p className="text-xs text-muted-ink">Softwares exigem computadores compatíveis para os alunos, mesmo sem marcar a opção acima.</p>
     </div> : software.length > 0 && <div>

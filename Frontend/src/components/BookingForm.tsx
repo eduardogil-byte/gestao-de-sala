@@ -1,17 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { post, put, read } from "../lib/api";
-import { localDate, nextDate, resultMessage, dateBR } from "../lib/utils";
+import { localDate, nextDate, resultMessage, dateBR, roomKind } from "../lib/utils";
 import { useData } from "../lib/data";
 import { NeedFields, defaultNeed } from "./NeedFields";
 import { WeeklyCalendar, RepeatUntilCalendar, recurrenceLimit, weekStart } from "./BookingCalendars";
 import { Checkbox, Field, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
 import type { Booking, Need, Shift, User } from "../types";
 
+type Resource = { name: string; quantity: number };
+type CapabilityRequirements = {
+  roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null; minRamGb: number | null;
+  resources: Resource[]; software: { name: string; requiredLicenses: number | null }[];
+};
 type PedagogicalOption = {
   classGroupId: number; className: string; students: number;
   curricularUnitId: number; unitName: string; weekday: number | null;
   preferredShiftId: number | null; qualificationWarning: boolean;
-  capabilities: { id: number; description: string }[];
+  resources?: Resource[];
+  capabilities: { id: number; description: string; requirements?: CapabilityRequirements | null }[];
 };
 
 const names = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -51,6 +57,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     ? actualDates(editing.startsAt.slice(0, 10), editing.repeatUntil, [0,1,2,3,4,5,6].filter(d => (editing.weekdaysMask & (1 << d)) !== 0))
     : [editing?.startsAt.slice(0, 10) ?? today]);
   const [shiftId, setShiftId] = useState("");
+  const [changeShift, setChangeShift] = useState(false);
   const reason = editing?.reason ?? "Aula";
   const [students, setStudents] = useState(editing?.students ?? 25);
   const [recurring, setRecurring] = useState(editing?.recurrence === "Semanal");
@@ -63,13 +70,19 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const pedagogical = true;
   const [unitId, setUnitId] = useState(editing?.curricularUnitId == null ? "" : String(editing.curricularUnitId));
   const [capabilityId, setCapabilityId] = useState(editing?.curricularCapabilityId == null ? "" : String(editing.curricularCapabilityId));
+  const filledActivity = useRef(editing ? `${editing.classGroupId}:${editing.curricularUnitId}` : "");
   const [options, setOptions] = useState<PedagogicalOption[]>([]);
   const [optionsError, setOptionsError] = useState("");
   const [optionsBusy, setOptionsBusy] = useState(false);
   const [lessonPlanLink, setLessonPlanLink] = useState(editing?.lessonPlanLink ?? "");
-  const [need, setNeed] = useState<Need>(editing ? { needsProjector: editing.needsProjector, needsTeacherComputer: editing.needsTeacherComputer, needsStudentComputers: editing.needsStudentComputers, minTier: editing.minTier, minRamGb: editing.minRamGb, needsDedicatedGpu: editing.needsDedicatedGpu, softwareIds: editing.softwareIds } : { ...defaultNeed, minRamGb: 8 });
+  const [need, setNeed] = useState<Need>(editing ? { needsProjector: editing.needsProjector, needsTeacherComputer: editing.needsTeacherComputer, needsStudentComputers: editing.needsStudentComputers, minTier: editing.minTier, minRamGb: editing.minRamGb, needsDedicatedGpu: editing.needsDedicatedGpu, softwareIds: editing.softwareIds } : { ...defaultNeed, needsProjector: false, needsTeacherComputer: false });
+  const [noSpecialRequirements, setNoSpecialRequirements] = useState(editing?.noSpecialRequirements ?? false);
   const [exceptionConfirmed, setExceptionConfirmed] = useState(editing?.turnExceptionConfirmed ?? false);
-  const officialShift = data.classes.find((group) => group.id === Number(classGroupId))?.shiftId;
+  const selectedClass = data.classes.find((group) => group.id === Number(classGroupId));
+  const semester = data.semesters.find((item) => item.id === selectedClass?.semesterId);
+  const earliest = semester && semester.startDate > today ? semester.startDate : today;
+  const latest = semester?.endDate;
+  const officialShift = selectedClass?.shiftId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -103,6 +116,8 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     }
     else setExceptionConfirmed(false);
     setShiftId(next);
+    setChangeShift(false);
+    setError("");
   }
   useEffect(() => {
     if (!pedagogical || (admin && !teacherId)) { setOptions([]); setOptionsBusy(false); return; }
@@ -118,10 +133,11 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const units = classOptions.filter((x, i, all) =>
     all.findIndex((a) => a.curricularUnitId === x.curricularUnitId) === i);
   const selectedUnit = classOptions.find((x) => String(x.curricularUnitId) === unitId);
+  const capability = selectedUnit?.capabilities.find((item) => String(item.id) === capabilityId);
+  const inherited = capability?.requirements;
   const unitAssignments = classOptions.filter((x) => String(x.curricularUnitId) === unitId);
   const selectedUnitDay = uniqueShift(unitAssignments.map((x) => x.weekday));
   useEffect(() => {
-    if (editing) return;
     const classes = [...new Set(options.map((item) => item.classGroupId))];
     if (!classGroupId && classes.length === 1) setClassGroupId(String(classes[0]));
     if (classGroupId) {
@@ -129,15 +145,19 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       if (group) setStudents(group.students);
       if (!unitId && units.length === 1) setUnitId(String(units[0].curricularUnitId));
     }
-    if (selectedUnit) {
+    const activity = `${classGroupId}:${unitId}`;
+    if (selectedUnit && filledActivity.current !== activity) {
+      filledActivity.current = activity;
       applyClassShift(classGroupId, unitId);
-      if (selectedUnitDay != null) {
-        const assignedDate = firstSelected(date, [selectedUnitDay]);
-        setDate(assignedDate); setSelectedDates([assignedDate]); setWeekdays([selectedUnitDay]);
-        if (repeatUntil < assignedDate) setRepeatUntil(assignedDate);
-      }
+      const baseDate = date < earliest || (latest && date > latest) ? earliest : date;
+      const assignedDate = selectedUnitDay == null ? baseDate : firstSelected(baseDate, [selectedUnitDay]);
+      setDate(latest && assignedDate > latest ? baseDate : assignedDate);
+      setSelectedDates(latest && assignedDate > latest ? [] : [assignedDate]);
+      setWeekdays(selectedUnitDay == null ? [asDay(assignedDate)] : [selectedUnitDay]);
+      const end = nextDate(assignedDate, 28);
+      setRepeatUntil(latest && end > latest ? latest : end);
     }
-  }, [options, classGroupId, unitId]);
+  }, [options, classGroupId, unitId, earliest, latest]);
   const start =
     recurring && weekdays.length ? firstSelected(date, weekdays) : selectedDates[0] ?? date;
   const dates = useMemo(
@@ -156,8 +176,11 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     e.preventDefault();
     setError("");
     if (!dates.length || dates.some(d => d < today)) { setError("Selecione datas válidas a partir de hoje."); return; }
+    if (semester && (dates.some((day) => day < semester.startDate || day > semester.endDate) || (recurring && repeatUntil > semester.endDate))) {
+      setError(`Selecione datas do semestre ${semester.name}, de ${dateBR(semester.startDate)} a ${dateBR(semester.endDate)}.`); return;
+    }
     if (!shift) {
-      setError("Cadastre ao menos um turno para criar reservas.");
+      setError("Selecione um turno. Se a turma estiver sem turno, peça ao Admin para configurar a oferta.");
       return;
     }
     if (admin && !teacherId) { setError("Selecione o instrutor responsável."); return; }
@@ -192,6 +215,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         reason,
         lessonPlanLink: lessonPlanLink || null,
         turnExceptionConfirmed: exceptionConfirmed,
+        noSpecialRequirements,
         ...(!need.needsStudentComputers && need.softwareIds.length === 0
             ? { ...need, minRamGb: 0, minTier: "Basico", needsDedicatedGpu: false }
             : need),
@@ -213,6 +237,19 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     (need.needsStudentComputers || need.softwareIds.length > 0) && need.minRamGb > 0 && `${need.minRamGb} GB RAM`,
     (need.needsStudentComputers || need.softwareIds.length > 0) && need.needsDedicatedGpu && "GPU dedicada",
     ...need.softwareIds.map(id => data.software.find(item => item.id === id)?.name ?? "Software selecionado")].filter(Boolean).join(", ");
+  const inheritedSummary = [inherited?.roomKind && roomKind(inherited.roomKind), inherited?.requiresProjector && "Projetor",
+    inherited?.requiredComputers && `${inherited.requiredComputers} computadores`, inherited?.minRamGb && `${inherited.minRamGb} GB RAM`,
+    ...(selectedUnit?.resources ?? []).map(item => `${item.quantity} × ${item.name}`),
+    ...(inherited?.resources ?? []).map(item => `${item.quantity} × ${item.name}`),
+    ...(inherited?.software ?? []).map(item => item.requiredLicenses ? `${item.name} (${item.requiredLicenses} licenças)` : item.name),
+    classAssignments.some(item => item.needsProjector) && "Projetor",
+    classAssignments.some(item => item.needsTeacherComputer) && "Computador do instrutor",
+    classAssignments.some(item => item.needsStudentComputers) && "Computadores para alunos",
+    classAssignments.some(item => item.needsDedicatedGpu) && "GPU dedicada",
+    ...classAssignments.filter(item => item.minRamGb > 0).map(item => `${item.minRamGb} GB RAM`),
+    ...classAssignments.filter(item => item.minTier !== "Basico" && item.minTier).map(item => `Desempenho ${item.minTier.toLocaleLowerCase("pt-BR")}`),
+    ...classAssignments.flatMap(item => (item.softwareIds ?? []).map(id => data.software.find(software => software.id === id)?.name ?? `Software #${id}`))
+  ].filter(Boolean);
   return (
     <form onSubmit={submit} onChange={(event) => { if ((event.target as HTMLInputElement).type !== "search") setDirty(true); }} className="space-y-5 [&_input]:scroll-mb-32 [&_select]:scroll-mb-32 [&_summary]:scroll-mb-32 [&_button]:scroll-mb-32">
       {error && <Notice message={error} />}
@@ -221,8 +258,10 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <h3 className="font-semibold text-ink">Turma e atividade</h3>
       {admin && <SearchableSelect label="Instrutor responsável" required value={teacherId}
         options={[{ value: "", label: "Selecione um instrutor" }, ...data.teachers.map((teacher) => ({ value: teacher.id, label: teacher.displayName }))]}
+        disabled={!!editing}
         onChange={(value) => {
           setTeacherId(value); setOptions([]); setClassGroupId(""); setUnitId(""); setCapabilityId(""); setExceptionConfirmed(false); setShiftId("");
+          setNoSpecialRequirements(false);
         }} />}
       {pedagogical && optionsBusy && <p className="text-sm text-slate-500">Carregando atribuições...</p>}
       {pedagogical && optionsError && <Notice message={optionsError} />}
@@ -237,6 +276,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           onChange={(value) => {
               setClassGroupId(value);
               setUnitId(""); setCapabilityId("");
+              setNoSpecialRequirements(false);
               applyClassShift(value);
               const c = data.classes.find(
                 (c) => String(c.id) === value,
@@ -249,24 +289,14 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         {pedagogical && <Field label="Unidade curricular">
           <select className="field" required value={unitId} disabled={!classGroupId || optionsBusy || !!optionsError} onChange={(e) => {
             setUnitId(e.target.value); setCapabilityId("");
-            applyClassShift(classGroupId, e.target.value);
-            const assignments = classOptions.filter((x) => String(x.curricularUnitId) === e.target.value);
-            const assignedShift = uniqueShift(assignments.map((x) => x.preferredShiftId));
-            const assignedDay = uniqueShift(assignments.map((x) => x.weekday));
-            if (officialShift == null && assignedShift != null && (!shiftId || shiftId === String(identifiedShift))) setShiftId(String(assignedShift));
-            if (assignedDay != null) {
-              const assignedDate = firstSelected(date, [assignedDay]);
-              setDate(assignedDate); setSelectedDates([assignedDate]);
-              setWeekdays([assignedDay]);
-              if (repeatUntil < assignedDate) setRepeatUntil(assignedDate);
-            }
+            setNoSpecialRequirements(false);
           }}>
             <option value="">Selecione uma UC</option>
             {units.map((x) => <option key={x.curricularUnitId} value={x.curricularUnitId}>{x.unitName}</option>)}
           </select>
         </Field>}
         {pedagogical && <Field label="Capacidade (opcional)">
-          <select className="field" value={capabilityId} disabled={!selectedUnit} onChange={(e) => setCapabilityId(e.target.value)}>
+          <select className="field" value={capabilityId} disabled={!selectedUnit} onChange={(e) => { setCapabilityId(e.target.value); setNoSpecialRequirements(false); }}>
             <option value="">Sem capacidade específica</option>
             {selectedUnit?.capabilities.map((x) => <option key={x.id} value={x.id}>{x.description}</option>)}
           </select>
@@ -278,7 +308,10 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       </section>
       <section aria-label="Datas e turno" className="space-y-3">
         <h3 className="font-semibold text-ink">Datas e turno</h3>
-        <Field label="Turno completo">
+        {shift && !changeShift ? <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-ink"><strong>{shift.name}</strong> · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}{exceptionConfirmed ? " · Exceção" : ""}</p>
+          {data.shifts.length > 1 && <button type="button" className="btn-quiet" onClick={() => setChangeShift(true)}>Alterar turno</button>}
+        </div> : <Field label="Turno completo">
           <select
             className="field"
             value={shiftId}
@@ -292,12 +325,12 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
               </option>
             ))}
           </select>
-        </Field>
-        {classGroupId && <p className="text-xs text-muted-ink sm:col-span-2">{officialShift == null ? "Turno oficial não cadastrado para esta turma. Solicite regularização à administração." : `Turno oficial da turma: ${data.shifts.find((item) => item.id === officialShift)?.name ?? "não identificado"}.`}{exceptionConfirmed ? " Exceção confirmada somente para esta data." : ""}</p>}
+        </Field>}
+        {semester && <p className="text-sm text-muted-ink">{semester.name}: {dateBR(semester.startDate)} a {dateBR(semester.endDate)}</p>}
         {selectedUnit && <p className="text-sm text-muted-ink">{selectedUnitDay == null
           ? unitAssignments.every((item) => item.weekday == null) ? "Selecione as datas da reserva." : "Há mais de um dia atribuído; selecione as datas correspondentes."
           : `Dia atribuído: ${names[selectedUnitDay]}.`}</p>}
-        <WeeklyCalendar selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} onSelect={async (selected) => {
+        <WeeklyCalendar selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} earliest={earliest} latest={latest} onSelect={async (selected) => {
           if (!recurring && selectedDates.length > 0 && weekStart(selectedDates[0]) !== weekStart(selected) &&
             !await confirm({ title: "Substituir as datas selecionadas?", message: "As datas avulsas são selecionadas em uma semana por vez. Ao escolher esta data, a seleção da semana anterior será substituída.", confirmLabel: "Substituir datas" })) return;
           setDirty(true);
@@ -316,8 +349,9 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           }
           if (repeatUntil < selected) setRepeatUntil(selected);
           if (repeatUntil > recurrenceLimit(selected)) setRepeatUntil(recurrenceLimit(selected));
+          setError("");
         }} />
-      {!recurring && <p className="text-sm text-muted-ink" role="status">Datas selecionadas: {selectedDates.length ? selectedDates.map(dateBR).join(", ") : "Nenhuma"}. Ao selecionar uma data em outra semana, a seleção anterior é substituída.</p>}
+      {!recurring && <p className="text-sm text-muted-ink" role="status">Datas selecionadas: {selectedDates.length ? selectedDates.map(dateBR).join(", ") : "Nenhuma"}.</p>}
       <Checkbox
         label="Repetir semanalmente"
         checked={recurring}
@@ -328,7 +362,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           <button type="button" className="field text-left" aria-label="Repetir até" aria-haspopup="dialog" onClick={() => setUntilOpen(true)}>
             <span className="field-label !mb-0">Repetir até</span>{dateBR(repeatUntil)}
           </button>
-          <Field label="Dia com EAD semanal (opcional)">
+          <details open={eadDay !== "" || undefined}><summary className="cursor-pointer py-2 text-sm text-muted-ink">Configurar dia EAD</summary><Field label="Dia com EAD semanal (opcional)">
             <select
               className="field"
               value={eadDay}
@@ -341,7 +375,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
                 </option>
               ))}
             </select>
-          </Field>
+          </Field></details>
           <p className="text-xs text-muted-ink" role="status">
             {dates.length} data(s) solicitada(s). A disponibilidade será verificada após escolher a sala. {" "}
             {dates.length > 0
@@ -350,13 +384,18 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           </p>
         </div>
       )}
-      {untilOpen && <RepeatUntilCalendar start={start} value={repeatUntil} weekdays={weekdays} today={today}
+      {untilOpen && <RepeatUntilCalendar start={start} value={repeatUntil} weekdays={weekdays} today={today} latest={latest}
         onClose={() => setUntilOpen(false)} onConfirm={(selected) => { setDirty(true); setRepeatUntil(selected); setUntilOpen(false); }} />}
       </section>
-      <section aria-label="Recursos e plano de ensino" className="space-y-2">
-      <h3 className="font-semibold text-ink">Recursos necessários</h3>
-      <p className="text-sm text-muted-ink">{resourceSummary || "Nenhum recurso adicional selecionado."}</p>
-      <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-ink">Editar recursos e plano de ensino</summary><div className="border-t border-line pt-4 space-y-3">
+      <section aria-label="Equipamentos, recursos e softwares" className="space-y-2">
+      <h3 className="font-semibold text-ink">Equipamentos, recursos e softwares</h3>
+      {inheritedSummary.length > 0 && <p className="break-words text-sm text-muted-ink"><strong className="text-ink">Da UC, capacidade ou atribuição:</strong> {[...new Set(inheritedSummary)].join(", ")}</p>}
+      <p className="break-words text-sm text-muted-ink">{resourceSummary ? `Nesta reserva: ${resourceSummary}` : "Nenhum recurso adicional selecionado."}</p>
+      {selectedUnit && !inherited && !(selectedUnit.resources?.length) && <div className="space-y-1">
+        {capability && <p className="text-sm text-muted-ink">A capacidade selecionada não tem requisitos cadastrados.</p>}
+        <Checkbox label={resourceSummary || inheritedSummary.length ? "Esta aula não precisa de outros recursos" : "Esta aula não precisa de recursos especiais"} checked={noSpecialRequirements} onChange={setNoSpecialRequirements} />
+      </div>}
+      <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-ink">Editar recursos</summary><div className="border-t border-line pt-4 space-y-3">
         <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker />
         {(need.needsStudentComputers || need.softwareIds.length > 0) && (
           <Field label="Alunos por computador (1, dupla ou grupo)">
@@ -371,6 +410,8 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           </Field>
         )}
       </div>
+      </details>
+      <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-muted-ink">Informações adicionais</summary>
       <Field label="Link do plano de ensino (opcional)">
         <input
           type="url"
@@ -382,7 +423,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       </Field>
       </details>
       </section>
-      <p className="text-xs text-muted-ink">{editing ? "Ao salvar, consulte novamente a disponibilidade antes de confirmar a sala." : "Após criar a solicitação, escolha uma sala e confira as datas elegíveis antes de confirmar."}</p>
       <div className={`sticky bottom-0 z-10 gap-2 border-t border-line bg-surface py-3 ${onCancel ? "grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:justify-end" : "flex justify-end"}`}>
         {onCancel && <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Cancelar</button>}
         <SubmitButton busy={busy}>{editing ? "Salvar alterações" : "Continuar para escolha da sala"}</SubmitButton>

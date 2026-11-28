@@ -246,6 +246,7 @@ export type Booking = {
   id: number;
   version: string;
   turnExceptionConfirmed: boolean;
+  noSpecialRequirements?: boolean;
   teacherId: string;
   classGroupId: number | null;
   curricularUnitId?: number | null;
@@ -291,6 +292,12 @@ export type Suggestion = {
   compatible: boolean;
   incompatibility: string | null;
   technicalClassification?: "Compatible" | "Partial" | "Incompatible";
+  technicalExceptionAvailable?: boolean;
+  active?: boolean;
+  kind?: Room["kind"];
+  hasProjector?: boolean;
+  hasTeacherComputer?: boolean;
+  resources?: { name: string; quantity: number; operationalQuantity: number | null }[];
   technicalFindings?: { requirement: string; status: string; detail: string }[];
   calendarBlockedCount?: number;
   availabilityReason?: string | null;
@@ -300,6 +307,7 @@ export type Suggestion = {
   conflicts: ConflictInfo[];
   computerGroups: {
     quantity: number;
+    operationalQuantity?: number | null;
     ramGb: number;
     tier: string;
     software: { name: string; installedQuantity: number }[];

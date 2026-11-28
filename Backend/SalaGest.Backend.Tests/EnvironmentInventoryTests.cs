@@ -452,23 +452,34 @@ public sealed class EnvironmentInventoryTests
         await using var host = await InventoryHost.CreateAsync();
         host.AsAdmin();
         var groupId = await AddTechnicalGroup(host, operational: null);
+        BookingCreate booking;
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.Users.Add(new AppUser { Id = "inventory-test", UserName = "synthetic", DisplayName = "Docente sintético" });
-            db.Shifts.Add(new SchoolShift { Name = "Manhã", StartsAt = new TimeOnly(8, 0), EndsAt = new TimeOnly(12, 0) });
+            var shift = new SchoolShift { Name = "Manhã", StartsAt = new(8, 0), EndsAt = new(12, 0) };
+            var semester = new Semester { Name = "2027.1", StartDate = new(2027, 2, 1), EndDate = new(2027, 6, 30) };
+            var course = new Course { Code = "T", NormalizedCode = "T", Name = "Teste", NormalizedName = "TESTE" };
+            var module = new CourseModule { Course = course, Name = "Módulo", NormalizedName = "MÓDULO", Order = 1 };
+            var unit = new CurricularUnit { CourseModule = module, Code = "U", NormalizedCode = "U", Name = "UC", NormalizedName = "UC" };
+            var group = new ClassGroup { Name = "Turma", Semester = semester, Course = course, CourseModule = module, Shift = shift, Students = 8 };
+            db.ClassUnitOfferings.Add(new ClassUnitOffering { ClassGroup = group, CurricularUnit = unit, TeacherId = "inventory-test", DeliveryMode = UnitDeliveryMode.Presencial });
             await db.SaveChangesAsync();
+            booking = new(group.Id, new(2027, 3, 1, 8, 0, 0), new(2027, 3, 1, 12, 0, 0), 8,
+                false, false, true, HardwareTier.Basico, [host.SolidWorksId], "Aula sintética", null, CurricularUnitId: unit.Id);
         }
         host.AsTeacher();
-        var bookingResponse = await host.Client.PostAsJsonAsync("/api/bookings", new BookingCreate(null,
-            new DateTime(2027, 3, 1, 8, 0, 0), new DateTime(2027, 3, 1, 12, 0, 0), 8,
-            false, false, true, HardwareTier.Basico, [host.SolidWorksId], "Aula sintética", null));
+        var bookingResponse = await host.Client.PostAsJsonAsync("/api/bookings", booking);
         Assert.Equal(HttpStatusCode.Created, bookingResponse.StatusCode);
         var bookingId = (await bookingResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
         var before = await host.Client.GetFromJsonAsync<JsonElement>($"/api/bookings/{bookingId}/suggestions");
-        Assert.False(Assert.Single(before.EnumerateArray()).GetProperty("compatible").GetBoolean());
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/bookings/{bookingId}/confirm",
-            new ConfirmBooking(host.RoomId))).StatusCode);
+        var blockedRoom = Assert.Single(before.EnumerateArray());
+        Assert.False(blockedRoom.GetProperty("compatible").GetBoolean());
+        Assert.Contains(blockedRoom.GetProperty("technicalFindings").EnumerateArray(),
+            finding => finding.GetProperty("requirement").GetString() == "computers" &&
+                finding.GetProperty("status").GetString() == "Unknown");
+        var confirm = new ConfirmBooking(host.RoomId, ExpectedAvailableDates: [new(2027, 3, 1)]);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"/api/bookings/{bookingId}/confirm", confirm)).StatusCode);
         host.AsAdmin();
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync($"/api/rooms/{host.RoomId}",
             RoomUpdate(new([new(groupId, Technical())])))).StatusCode);
@@ -476,7 +487,7 @@ public sealed class EnvironmentInventoryTests
         var after = await host.Client.GetFromJsonAsync<JsonElement>($"/api/bookings/{bookingId}/suggestions");
         Assert.True(Assert.Single(after.EnumerateArray()).GetProperty("compatible").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/bookings/{bookingId}/confirm",
-            new ConfirmBooking(host.RoomId))).StatusCode);
+            confirm)).StatusCode);
         using var check = host.App.Services.CreateScope();
         var checkDb = check.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(BookingStatus.Aprovada, (await checkDb.Bookings.SingleAsync()).Status);

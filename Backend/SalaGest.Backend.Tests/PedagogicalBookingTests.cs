@@ -216,6 +216,8 @@ public sealed class PedagogicalBookingTests
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var group = await db.ComputerGroups.FirstAsync(g => g.RoomId == host.CompatibleRoomId);
+            group.Quantity = 25;
+            group.OperationalQuantity = 25;
             group.RamGb = 8;
             group.Tier = HardwareTier.Basico;
             await db.SaveChangesAsync();
@@ -264,6 +266,10 @@ public sealed class PedagogicalBookingTests
             db.Shifts.Add(afternoon);
             var software = new Software { Name = "Editor de teste" };
             db.SoftwareCatalog.Add(software);
+            var computers = await db.ComputerGroups.SingleAsync(g => g.RoomId == host.CompatibleRoomId);
+            computers.Quantity = 25;
+            computers.OperationalQuantity = 25;
+            computers.Software.Add(new GroupSoftware { Software = software, InstalledQuantity = 25, LicenseQuantity = 25 });
             var group = await db.Classes.FindAsync(host.ClassId);
             group!.ShiftId = await db.Shifts.Where(s => s.Name == "Manhã").Select(s => s.Id).SingleAsync();
             await db.SaveChangesAsync();
@@ -503,7 +509,7 @@ public sealed class PedagogicalBookingTests
     }
 
     [Fact]
-    public async Task MissingRequirementsAndDatesOutsideSemesterCannotBeConfirmed()
+    public async Task EmptyCatalogRequiresDeclarationAndDraftDatesMustStayInSemester()
     {
         await using var host = await Host.CreateAsync();
         host.AsTeacher();
@@ -521,29 +527,66 @@ public sealed class PedagogicalBookingTests
             $"/api/bookings/{id}/suggestions");
         Assert.All(suggestions!, x => Assert.NotEqual("Compatible",
             x.GetProperty("technicalClassification").GetString()));
-        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync(
-            $"/api/bookings/{id}/confirm", new ConfirmBooking(host.CompatibleRoomId,
-                ExpectedAvailableDates: new List<DateOnly> { new(2027, 3, 1) }))).StatusCode);
+        var confirm = new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]);
+        var missing = await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm);
+        Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
+        Assert.Contains("Cadastre os requisitos", await missing.Content.ReadAsStringAsync());
+        var list = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/bookings");
+        var version = Assert.Single(list!).GetProperty("version").GetString()!;
+        var outside = single with { StartsAt = new DateTime(2027, 4, 5, 8, 0, 0),
+            EndsAt = new DateTime(2027, 4, 5, 12, 0, 0) };
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings", outside)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings",
+            host.Request() with { RepeatUntil = new DateOnly(2027, 4, 1) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(outside, version))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(single with { NoSpecialRequirements = true }, version))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm)).StatusCode);
+    }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeclarationCannotOverrideAdditionalOrCatalogRequirements(bool withCapability)
+    {
+        await using var host = await Host.CreateAsync();
+        host.AsTeacher();
+        var input = host.Request() with { CurricularCapabilityId = withCapability ? host.CapabilityId : null,
+            Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0, NoSpecialRequirements = true };
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.CapabilityEnvironmentRequirements.Add(new CapabilityEnvironmentRequirement
-            { CurricularCapabilityId = host.CapabilityId, RoomKind = RoomKind.Laboratorio,
-                RequiredComputers = 20, MinRamGb = 16 });
+            var catalog = new ResourceCatalogItem { Name = "Kit têxtil", NormalizedName = "KIT TÊXTIL", Category = "Equipamento" };
+            db.CurricularUnitResourceRequirements.Add(new CurricularUnitResourceRequirement
+            { CurricularUnitId = host.UnitId, ResourceCatalogItem = catalog, Quantity = 1 });
+            db.RoomResources.Add(new RoomResource { RoomId = host.CompatibleRoomId, ResourceCatalogItem = catalog,
+                Name = catalog.Name, NormalizedName = catalog.NormalizedName, Type = catalog.Category,
+                NormalizedType = "EQUIPAMENTO", Quantity = 1, OperationalQuantity = null });
+            (await db.Assignments.SingleAsync()).NeedsTeacherComputer = true;
+            (await db.Rooms.FindAsync(host.CompatibleRoomId))!.HasTeacherComputer = true;
             await db.SaveChangesAsync();
         }
-        var outside = single with { StartsAt = new DateTime(2027, 4, 5, 8, 0, 0),
-            EndsAt = new DateTime(2027, 4, 5, 12, 0, 0) };
-        created = await host.Client.PostAsJsonAsync("/api/bookings", outside);
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", input);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
-        var availability = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
-            $"/api/bookings/{id}/availability?roomId={host.CompatibleRoomId}");
-        Assert.Equal(0, availability.GetProperty("available").GetInt32());
-        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync(
-            $"/api/bookings/{id}/confirm", new ConfirmBooking(host.CompatibleRoomId, true,
-                ExpectedAvailableDates: new List<DateOnly>()))).StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        var confirm = new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]);
+        var suggestions = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>($"/api/bookings/{id}/suggestions");
+        var room = suggestions!.Single(x => x.GetProperty("id").GetInt32() == host.CompatibleRoomId);
+        Assert.Equal("Partial", room.GetProperty("technicalClassification").GetString());
+        var unknown = await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm);
+        Assert.Equal(HttpStatusCode.Conflict, unknown.StatusCode);
+        Assert.Contains("Faltam dados", await unknown.Content.ReadAsStringAsync());
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.RoomResources.SingleAsync()).OperationalQuantity = 1;
+            (await db.Rooms.FindAsync(host.CompatibleRoomId))!.HasTeacherComputer = false;
+            await db.SaveChangesAsync();
+        }
+        var mismatch = await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm);
+        Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
+        Assert.Contains("Computador do instrutor", await mismatch.Content.ReadAsStringAsync());
     }
 
     private sealed class Host : IAsyncDisposable

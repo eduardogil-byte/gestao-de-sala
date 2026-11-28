@@ -208,7 +208,7 @@ test("escolha de sala preserva erros, confirma datas e não reutiliza sugestões
     await waitFor("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('3 datas solicitadas')");
     await captureViews(browser,'Admin-room');
     assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('Substituir alocações de Docente 0 nesta mesma turma')"),true);
-    await evaluate("document.querySelector('[role=dialog] input[type=checkbox]').click()");
+    await evaluate("[...document.querySelectorAll('[role=dialog] label')].find(label=>label.textContent.includes('Substituir aloca'))?.querySelector('input').click()");
     await lastButton('Revisar 2 datas'); await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     const review=await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText");
     assert.match(review,/Laboratório de Informática/); assert.match(review,/04\/03\/2027/); assert.match(review,/01\/03\/2027, 03\/03\/2027/);
@@ -216,7 +216,7 @@ test("escolha de sala preserva erros, confirma datas e não reutiliza sugestões
     assert.equal(await evaluate("adminTest.pending.length"),0);
     await lastButton('Confirmar 2 datas');
     await waitFor("adminTest.pending.some(r=>r.path==='/api/bookings/7/confirm')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/bookings/7/confirm').body"),{roomId:10,confirmPartial:true,replaceOwnClassBooking:true});
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/bookings/7/confirm').body"),{roomId:10,confirmPartial:true,replaceOwnClassBooking:true,expectedAvailableDates:['2027-03-01','2027-03-03']});
     await evaluate("adminTest.reply('/api/bookings/7/confirm',{error:'A disponibilidade mudou. Consulte novamente.'},409)");
     await waitFor("!!document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Revisar 2'))?.disabled===false");
     assert.equal(await evaluate("document.querySelector('[role=alert]').textContent.includes('A disponibilidade mudou')"),true);

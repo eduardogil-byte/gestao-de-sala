@@ -33,6 +33,16 @@ import type {
   User,
 } from "../types";
 
+function compatibilityLabel(room: Suggestion) {
+  if (room.active === false) return "Inativo";
+  if (room.compatible) return "Compatível";
+  const findings = room.technicalFindings ?? [];
+  if (findings.some(item => item.status === "UnmetCritical" || item.status === "Partial")) return "Requisitos não atendidos";
+  if (findings.some(item => item.requirement === "requirements" && item.status === "Unknown")) return "Requisitos não cadastrados";
+  if (findings.some(item => item.status === "Unknown")) return "Compatibilidade não comprovada";
+  return "Requisitos não atendidos";
+}
+
 export function Bookings({
   user,
   reloadAgenda,
@@ -56,12 +66,17 @@ export function Bookings({
   const [form, setForm] = useState(false),
     [filter, setFilter] = useState("Todos");
   const [editing, setEditing] = useState<Booking | null>(null);
+  const [returnToRoomChoice, setReturnToRoomChoice] = useState(false);
   const [booking, setBooking] = useState<Booking | null>(null),
     [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [selectedRoom, setSelectedRoom] = useState(""),
     [availability, setAvailability] = useState<BookingAvailability | null>(
       null,
     );
+  const [roomSearch, setRoomSearch] = useState("");
+  const [roomType, setRoomType] = useState("");
+  const [onlyFreeRooms, setOnlyFreeRooms] = useState(false);
+  const [roomDetails, setRoomDetails] = useState(false);
   const [replace, setReplace] = useState(false),
     [busy, setBusy] = useState(false);
   const [error, setError] = useState(""),
@@ -88,12 +103,13 @@ export function Bookings({
     if (formState.current.dirty && !await ask({ title: "Descartar alterações?",
       message: "Os dados preenchidos ainda não foram salvos. Deseja descartar as alterações?",
       confirmLabel: "Descartar alterações", danger: true })) return;
-    setForm(false); setEditing(null); formState.current = { dirty: false, busy: false };
+    setForm(false); setEditing(null); setReturnToRoomChoice(false); formState.current = { dirty: false, busy: false };
   }
   function closeChoice() {
     if (confirming) return;
     suggestionsRequest.current++; availabilityRequest.current++;
     setBooking(null); setAvailability(null); setSuggestions([]); setSelectedRoom("");
+    setRoomDetails(false);
     setReplace(false); setBusy(false); setError("");
   }
   const acceptedDates =
@@ -132,6 +148,7 @@ export function Bookings({
     setError("");
     setAvailability(null);
     setSelectedRoom("");
+    setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false);
     setSuggestions([]);
     setReplace(false);
     try {
@@ -184,7 +201,7 @@ export function Bookings({
         roomId: Number(selectedRoom),
         confirmPartial: missing > 0,
         replaceOwnClassBooking: replace,
-        expectedAvailableDates: booking.curricularCapabilityId
+        expectedAvailableDates: booking.curricularUnitId != null || booking.curricularCapabilityId != null
           ? acceptedDates
           : undefined,
       });
@@ -203,10 +220,15 @@ export function Bookings({
       setBooking(null);
       setAvailability(null);
       setSuccess(
-        `${result.reservedCount} data(s) confirmadas. ${result.unavailableDates.length} indisponível(is). ${result.replacedOccupationIds.length} alocação(ões) substituída(s).`,
+        [
+          result.reservedCount === 1 ? "1 data confirmada." : `${result.reservedCount} datas confirmadas.`,
+          result.unavailableDates.length > 0 && `Ficaram de fora: ${result.unavailableDates.length}.`,
+          result.replacedOccupationIds.length > 0 && `Alocações substituídas: ${result.replacedOccupationIds.length}.`,
+        ].filter(Boolean).join(" "),
       );
     } catch (e) {
-      setError(resultMessage(e));
+      const technical = e instanceof ApiError ? (e.details as { findings?: Suggestion["technicalFindings"] })?.findings : undefined;
+      setError([resultMessage(e), ...(technical ?? []).filter(item => item.status !== "Met").map(item => item.detail)].join(" "));
       if (booking) await selectRoom(selectedRoom, true);
     } finally {
       setBusy(false);
@@ -240,6 +262,13 @@ export function Bookings({
   const selected = suggestions.find((s) => s.id === Number(selectedRoom));
   const possiblyAvailable = acceptedDates.length;
   const roomOptions = new Map(data.rooms.map((room) => [room.id, room]));
+  const kindOf = (room: Suggestion) => room.kind ?? roomOptions.get(room.id)?.kind ?? "";
+  const roomKinds = [...new Set(suggestions.map(kindOf).filter(Boolean))];
+  const normalizeRoomSearch = (value: string) => value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
+  const filteredRooms = suggestions.filter(room => normalizeRoomSearch(`${roomOptions.get(room.id)?.code ?? ""} ${room.name} ${room.location}`)
+    .includes(normalizeRoomSearch(roomSearch.trim())) && (!roomType || kindOf(room) === roomType) &&
+    (!onlyFreeRooms || room.availableOccurrences > 0));
+  const technicalBlocked = !!selected && !selected.compatible && selected.technicalExceptionAvailable === false;
   const detail = data.bookings.find((item) => item.id === detailId);
   const detailClass = data.classes.find((item) => item.id === detail?.classGroupId);
   const detailResources = detail ? [detail.needsProjector && "Projetor", detail.needsTeacherComputer && "Computador do instrutor",
@@ -345,6 +374,7 @@ export function Bookings({
           </dl>
           <section aria-label="Recursos solicitados" className="space-y-2 text-sm">
             <h3 className="font-semibold text-ink">Recursos solicitados</h3>
+            {detail.noSpecialRequirements && <p className="muted">Aula sem outros requisitos especiais.</p>}
             <p className="break-words text-muted-ink">{detailResources.join(", ") || "Nenhum recurso adicional solicitado."}</p>
             {(detail.needsStudentComputers || detail.softwareIds.length > 0) && <p className="text-muted-ink">Potência mínima: {detail.minTier === "Alto" ? "Alta" : detail.minTier === "Intermediario" ? "Intermediária" : "Básica"}. {detail.studentsPerComputer} aluno(s) por computador.</p>}
             {detail.lessonPlanLink && /^https?:\/\//i.test(detail.lessonPlanLink) && <a href={detail.lessonPlanLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded font-medium text-ink underline">Abrir plano de ensino</a>}
@@ -370,8 +400,10 @@ export function Bookings({
       </Modal>}
       {editing && <Modal title={`Editar solicitação #${editing.id}`} onClose={() => void closeForm()}>
         <BookingForm key={editing.id} user={user} editing={editing} onCancel={() => void closeForm()} onStateChange={(state) => { formState.current = state; }} onCreated={() => {}} onSaved={() => {
+          if (returnToRoomChoice) setCreatedId(editing.id);
           setEditing(null); formState.current = { dirty: false, busy: false }; setBooking(null); setAvailability(null); setSuggestions([]);
-          setSuccess("Solicitação atualizada. Consulte novamente a disponibilidade antes de escolher a sala.");
+          setReturnToRoomChoice(false);
+          setSuccess("Solicitação atualizada.");
         }} />
       </Modal>}
       {booking && <Modal title="Escolher sala" width="max-w-4xl" onClose={closeChoice}>
@@ -382,35 +414,42 @@ export function Bookings({
             <p className="text-muted-ink">{dateBR(booking.startsAt)}{booking.repeatUntil && ` a ${dateBR(booking.repeatUntil)}`} · {booking.startsAt.slice(11, 16)}–{booking.endsAt.slice(11, 16)} · {booking.students} alunos</p>
             {admin && <p className="text-muted-ink">Instrutor: {teacher(booking.teacherId)}</p>}
           </div>
-          <p className="text-sm text-muted-ink">Selecione uma sala para conferir as datas. As opções seguem a ordem de adequação.</p>
+          {suggestions.length > 0 && <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Buscar ambiente"><input type="search" className="field" placeholder="Nome, código ou localização" value={roomSearch} onChange={event => setRoomSearch(event.target.value)} /></Field>
+            <Field label="Tipo de ambiente"><select className="field" value={roomType} onChange={event => setRoomType(event.target.value)}>
+              <option value="">Todos os tipos</option>{roomKinds.map(kind => <option key={kind} value={kind}>{roomKind(kind)}</option>)}
+            </select></Field>
+            <Checkbox label="Com datas livres" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />
+          </div>}
           {error && <div className="space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() => selectedRoom ? void selectRoom(selectedRoom) : void choose(booking)}>Tentar novamente</button></div>}
           {busy && <p role="status" className="text-sm text-muted-ink">Consultando disponibilidade…</p>}
           <div className="grid gap-3 sm:grid-cols-2" aria-label="Ambientes sugeridos para a reserva">
-            {suggestions.map((s) => <button key={s.id} type="button" aria-pressed={selectedRoom === String(s.id)} disabled={busy || confirming}
+            {filteredRooms.map((s) => <button key={s.id} type="button" aria-pressed={selectedRoom === String(s.id)} disabled={busy || confirming}
               onClick={() => void selectRoom(String(s.id))}
               className={`min-w-0 space-y-2 rounded-panel border p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${selectedRoom === String(s.id) ? "border-skybrand-500 bg-canvas ring-1 ring-skybrand-500" : "border-line hover:border-skybrand-500"}`}>
               <p className="break-words font-semibold text-ink">{roomOptions.get(s.id)?.code && `${roomOptions.get(s.id)?.code} · `}{s.name}</p>
-              <p className="break-words text-sm text-muted-ink">{roomOptions.get(s.id) ? `${roomKind(roomOptions.get(s.id)!.kind)} · ` : ""}{s.location} · {s.seats} lugares</p>
-              <p className="text-sm text-ink">Requisitos: {s.technicalClassification === "Partial" ? "parcialmente atendidos" : s.compatible ? "atendidos" : "não atendidos"}</p>
-              <p className="text-sm font-medium text-ink">{s.available ? "Sem conflito indicado na prévia" : `${s.availableOccurrences} de ${s.totalOccurrences} datas livres na prévia`}</p>
+              <p className="break-words text-sm text-muted-ink">{[kindOf(s) && roomKind(kindOf(s)), s.location, `${s.seats} lugares`].filter(Boolean).join(" · ")}</p>
+              <p className="text-sm text-ink">{compatibilityLabel(s)}</p>
+              <p className="text-sm font-medium text-ink">{s.available ? "Todas as datas livres na prévia" : `${s.availableOccurrences} de ${s.totalOccurrences} datas livres na prévia`}</p>
               {selectedRoom === String(s.id) && <span className="block text-sm font-semibold text-ink">Sala selecionada</span>}
             </button>)}
           </div>
           {!suggestions.length && !busy && !error && <Empty title="Nenhuma sala cadastrada" />}
+          {suggestions.length > 0 && !filteredRooms.length && <div className="space-y-2">
+            <p role="status" className="muted">Nenhum ambiente corresponde aos filtros.</p>
+            <button type="button" className="btn-secondary" onClick={() => { setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false); }}>Limpar filtros de ambientes</button>
+          </div>}
           {selected && <section className="space-y-4 border-t border-line pt-4 [&_input]:scroll-mb-24 [&_summary]:scroll-mb-24" aria-label="Detalhes da sala selecionada">
-            <h3 className="break-words font-semibold text-ink">{selected.name}</h3>
-            <details className="rounded-panel border border-line p-3 text-sm">
-              <summary className="min-h-11 cursor-pointer py-3 font-medium text-ink">Ver requisitos e inventário</summary>
-              <div className="space-y-2 pt-2 text-muted-ink">
-                <p>{selected.purpose || "Finalidade não informada"}</p>
-                {selected.incompatibility && <p>Requisito não atendido: {selected.incompatibility}</p>}
-                {selected.availabilityReason && <p>{selected.availabilityReason}</p>}
-                {selected.technicalFindings?.map((finding) => <p key={finding.requirement}>{finding.status === "Met" ? "Atendido" : finding.status === "Unknown" ? "Verificar" : finding.status === "Partial" ? "Parcial" : "Não atendido"}: {finding.detail}</p>)}
-                <p className="break-words">{selected.computerGroups.map((g) => `${g.quantity} computadores · ${g.ramGb} GB RAM · ${g.tier} · ${g.software.map(s => s.name).join(", ") || "sem softwares cadastrados"}`).join("; ") || "Sala sem computadores cadastrados."}</p>
-              </div>
-            </details>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="break-words font-semibold text-ink">{selected.name}</h3>
+              <button type="button" className="btn-secondary" onClick={() => setRoomDetails(true)}>Ver requisitos e inventário</button>
+            </div>
+            {technicalBlocked && <Notice type="info" message={compatibilityLabel(selected) === "Requisitos não cadastrados"
+              ? "Edite a solicitação para declarar que a capacidade dispensa outros recursos ou peça ao Admin para cadastrar os requisitos."
+              : "Consulte os detalhes, escolha outro ambiente ou peça ao Admin para atualizar o inventário."} />}
+            {technicalBlocked && <button type="button" className="btn-secondary" onClick={() => { closeChoice(); setReturnToRoomChoice(true); setEditing(booking); }}>Editar solicitação</button>}
             {availability && <div className="space-y-3 rounded-panel border border-line bg-canvas p-4">
-              <p role="status" className="font-semibold text-ink">{availability.total} datas solicitadas · {acceptedDates.length} para confirmar · {unavailableDays.length} indisponíveis</p>
+              <p role="status" className="font-semibold text-ink">{availability.total} {availability.total === 1 ? "data solicitada" : "datas solicitadas"} · {acceptedDates.length} para confirmar{unavailableDays.length > 0 && ` · ${unavailableDays.length} ${unavailableDays.length === 1 ? "indisponível" : "indisponíveis"}`}</p>
               {replace && acceptedDates.length > availability.available && <p className="text-sm text-ink">{acceptedDates.length - availability.available} data(s) incluem a substituição de alocações do instrutor desta turma.</p>}
               {unavailableDays.length > 0 && <div className="space-y-2"><h4 className="flex items-center gap-2 text-sm font-semibold text-ink"><AlertTriangle size={17} aria-hidden="true" />Datas que ficarão de fora</h4>
                 <ul className="space-y-2 text-sm text-muted-ink">{unavailableDays.map((day) => <li key={day.start} className="break-words">{dateTimeBR(day.start)}: {day.calendarReason ? `${day.calendarReason}${day.conflicts.length ? `; Ocupada: ${conflicts(day.conflicts)}` : ""}` : day.availabilityReason || `Ocupada: ${conflicts(day.conflicts)}`}</li>)}</ul>
@@ -424,11 +463,37 @@ export function Bookings({
             {availability && possiblyAvailable === 0 && <p role="status" className="text-sm text-muted-ink">Nenhuma data pode ser confirmada nesta sala. Escolha outra opção ou revise as datas da solicitação.</p>}
             <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-line bg-surface py-3">
               <button type="button" className="btn-secondary" disabled={confirming} onClick={closeChoice}>Voltar à lista</button>
-              <button type="button" className="btn-primary" disabled={busy || confirming || !availability || possiblyAvailable === 0} onClick={() => void confirm()}>
+              <button type="button" className="btn-primary" disabled={busy || confirming || technicalBlocked || !availability || possiblyAvailable === 0} onClick={() => void confirm()}>
                 <Check size={17} aria-hidden="true" />Revisar {possiblyAvailable} {possiblyAvailable === 1 ? "data" : "datas"}
               </button>
             </div>
           </section>}
+        </div>
+      </Modal>}
+      {roomDetails && booking && selected && <Modal title={`Inventário · ${selected.name}`} onClose={() => setRoomDetails(false)} width="max-w-lg">
+        <div className="space-y-4 text-sm break-words">
+          <p className="text-muted-ink">{[selected.location, `${selected.seats} lugares`, selected.purpose].filter(Boolean).join(" · ")}</p>
+          <section>
+            <h3 className="font-semibold text-ink">{compatibilityLabel(selected)}</h3>
+            {selected.technicalFindings?.length ? <ul className="mt-2 space-y-1 text-muted-ink">
+              {selected.technicalFindings.map((finding, index) => <li key={`${finding.requirement}-${index}`}>
+                {finding.status === "Met" ? "Atendido" : finding.status === "Unknown" ? "Não comprovado" : "Não atendido"}: {finding.detail}
+              </li>)}
+            </ul> : selected.incompatibility && <p className="muted">{selected.incompatibility}</p>}
+          </section>
+          <section className="border-t border-line pt-3 space-y-2">
+            <h3 className="font-semibold text-ink">Equipamentos e recursos</h3>
+            {(selected.hasProjector || selected.hasTeacherComputer) && <p className="muted">{[selected.hasProjector && "Projetor", selected.hasTeacherComputer && "Computador do instrutor"].filter(Boolean).join(" · ")}</p>}
+            {selected.resources?.map((item, index) => <p className="muted" key={`${item.name}-${index}`}>{item.name}: {item.quantity} cadastrado(s) · {item.operationalQuantity == null ? "quantidade operacional não informada" : `${item.operationalQuantity} operacional(is)`}</p>)}
+            {!selected.resources?.length && !selected.hasProjector && !selected.hasTeacherComputer && <p className="muted">Nenhum recurso informado.</p>}
+          </section>
+          <section className="border-t border-line pt-3 space-y-2">
+            <h3 className="font-semibold text-ink">Computadores e softwares</h3>
+            {selected.computerGroups.length ? selected.computerGroups.map((group, index) => <p className="muted" key={index}>
+              {group.quantity} computadores · {group.operationalQuantity == null ? "operacionais não informados" : `${group.operationalQuantity} operacionais`} · {group.ramGb} GB RAM<br />
+              {group.software.map(software => `${software.name} (${software.installedQuantity})`).join(", ") || "Sem softwares cadastrados"}
+            </p>) : <p className="muted">Sem computadores cadastrados.</p>}
+          </section>
         </div>
       </Modal>}
     </>

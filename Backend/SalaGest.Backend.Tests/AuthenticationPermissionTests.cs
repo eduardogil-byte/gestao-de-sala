@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SalaGest.Api.Contracts;
 using SalaGest.Api.Data;
 using SalaGest.Api.Endpoints;
 using SalaGest.Api.Models;
@@ -70,38 +71,34 @@ public sealed class AuthenticationPermissionTests
     public async Task AdminBookingRequiresProfessorAndPreservesResponsibleTeacher()
     {
         await using var host = await Host.Create();
-        using (var scope = host.App.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.Shifts.Add(new SchoolShift { Name = "Manhã", StartsAt = new TimeOnly(8, 0), EndsAt = new TimeOnly(12, 0) });
-            await db.SaveChangesAsync();
-        }
-        var booking = new
-        {
-            startsAt = DateTime.Today.AddDays(7).AddHours(8).ToString("s"),
-            endsAt = DateTime.Today.AddDays(7).AddHours(12).ToString("s"),
-            students = 20, studentsPerComputer = 1, minTier = 1, softwareIds = Array.Empty<int>(),
-            reason = "Aula", needsProjector = false, needsTeacherComputer = false,
-            needsStudentComputers = false
-        };
-        await host.Login("admin");
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings", booking)).StatusCode);
+        var day = DateTime.Today.AddDays(7);
+        var startsAt = day.AddHours(8);
+        var endsAt = day.AddHours(12);
         string teacherId;
         string adminId;
+        BookingCreate booking;
         using (var scope = host.App.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
             teacherId = (await users.FindByEmailAsync("teacher@example.test"))!.Id;
             adminId = (await users.FindByEmailAsync("admin@example.test"))!.Id;
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var shift = new SchoolShift { Name = "Manhã", StartsAt = new(8, 0), EndsAt = new(12, 0) };
+            var semester = new Semester { Name = "Teste", StartDate = DateOnly.FromDateTime(day.AddDays(-7)), EndDate = DateOnly.FromDateTime(day.AddDays(7)) };
+            var course = new Course { Code = "T", NormalizedCode = "T", Name = "Teste", NormalizedName = "TESTE" };
+            var module = new CourseModule { Course = course, Name = "Módulo", NormalizedName = "MÓDULO", Order = 1 };
+            var unit = new CurricularUnit { CourseModule = module, Code = "U", NormalizedCode = "U", Name = "UC", NormalizedName = "UC" };
+            var group = new ClassGroup { Name = "Turma", Semester = semester, Course = course, CourseModule = module, Shift = shift, Students = 20 };
+            db.ClassUnitOfferings.Add(new ClassUnitOffering { ClassGroup = group, CurricularUnit = unit, TeacherId = teacherId, DeliveryMode = UnitDeliveryMode.Presencial });
+            await db.SaveChangesAsync();
+            booking = new(group.Id, startsAt, endsAt, 20, false, false, false, HardwareTier.Basico, [], "Aula", null, CurricularUnitId: unit.Id);
         }
+        await host.Login("admin");
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings", booking)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings",
-            new { booking.startsAt, booking.endsAt, booking.students, booking.studentsPerComputer,
-                booking.minTier, booking.softwareIds, booking.reason, booking.needsProjector,
-                booking.needsTeacherComputer, booking.needsStudentComputers, teacherId = adminId })).StatusCode);
+            booking with { TeacherId = adminId })).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync("/api/bookings",
-            new { booking.startsAt, booking.endsAt, booking.students, booking.studentsPerComputer,
-                booking.minTier, booking.softwareIds, booking.reason, booking.needsProjector,
-                booking.needsTeacherComputer, booking.needsStudentComputers, teacherId })).StatusCode);
+            booking with { TeacherId = teacherId })).StatusCode);
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -110,9 +107,7 @@ public sealed class AuthenticationPermissionTests
         }
         await host.Login("teacher");
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync("/api/bookings",
-            new { booking.startsAt, booking.endsAt, booking.students, booking.studentsPerComputer,
-                booking.minTier, booking.softwareIds, booking.reason, booking.needsProjector,
-                booking.needsTeacherComputer, booking.needsStudentComputers, teacherId = adminId })).StatusCode);
+            booking with { TeacherId = adminId })).StatusCode);
     }
     [Fact]
     public async Task DevelopmentBootstrapCreatesAdminButNeverPromotesExistingProfessor()

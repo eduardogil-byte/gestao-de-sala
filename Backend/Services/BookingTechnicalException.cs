@@ -19,15 +19,19 @@ public static class BookingTechnicalException
     }
 
     public static string[]? Pedagogical(CapabilityEnvironmentRequirement? requirement, Room room,
-        EnvironmentCompatibilityResponse evaluation)
+        EnvironmentCompatibilityResponse evaluation, RoomNeed? additional = null)
     {
         if (!room.Active || requirement is null) return null;
         var unmet = evaluation.Findings.Where(f => f.Status != "Met").ToArray();
         if (unmet.Any(f => f.Status == "Unknown" ||
-            (f.Requirement != "projector" && f.Requirement != "computers"))) return null;
+            (f.Requirement is not ("projector" or "teacherComputer" or "computers")))) return null;
+        var additionalComputers = additional is not null && (additional.StudentComputers || additional.MinRamGb > 0 ||
+            additional.MinTier != HardwareTier.Basico || additional.DedicatedGpu)
+            ? (int)Math.Ceiling((double)additional.Students / Math.Max(1, additional.StudentsPerComputer)) : 0;
         if (unmet.Any(f => f.Requirement == "computers") &&
-            (requirement.Software.Count > 0 || room.ComputerGroups.Sum(g => g.OperationalQuantity ?? 0) <
-                (requirement.RequiredComputers ?? 1))) return null;
+            (requirement.Software.Count > 0 || additional?.SoftwareIds.Count > 0 ||
+                room.ComputerGroups.Sum(g => g.OperationalQuantity ?? 0) <
+                Math.Max(requirement.RequiredComputers ?? 1, additionalComputers))) return null;
         var reasons = unmet.Select(f => f.Detail).ToList();
         if (unmet.Any(f => f.Requirement == "computers") && requirement.MinRamGb is int ram)
             reasons.Add($"RAM exigida: {ram} GB; maior RAM operacional disponível: " +

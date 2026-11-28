@@ -267,6 +267,7 @@ public sealed class WeeklyClass
 public sealed class BookingRequest
 {
     public int Id { get; set; }
+    public bool NoSpecialRequirements { get; set; }
     public Guid Revision { get; set; } = Guid.NewGuid();
     public bool TurnExceptionConfirmed { get; set; }
     public string TeacherId { get; set; } = "";

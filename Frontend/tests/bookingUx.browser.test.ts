@@ -39,6 +39,8 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
   try {
     await waitFor("document.querySelector('select')?.options.length > 1");
     await evaluate("adminTest.select('Turma', '20')");
+    await waitFor("document.body.innerText.includes('Alterar turno')");
+    await evaluate("adminTest.click('Alterar turno')");
     await waitFor("document.querySelector('label:has(select) span') && [...document.querySelectorAll('label')].find(x => x.querySelector('span')?.textContent === 'Turno completo')?.querySelector('select')?.value === '1'");
     await evaluate("adminTest.select('Turno completo', '2')");
     await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
@@ -48,9 +50,10 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     await evaluate("adminTest.select('Turno completo', '2')");
     await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     await evaluate("adminTest.click('Confirmar alteração')");
-    await waitFor("[...document.querySelectorAll('label')].find(x => x.querySelector('span')?.textContent === 'Turno completo')?.querySelector('select')?.value === '2'");
+    await waitFor("document.body.innerText.includes('13:00–17:00 · Exceção')");
+    await evaluate("adminTest.click('Alterar turno')");
     await evaluate("adminTest.select('Turno completo', '1')");
-    await waitFor("[...document.querySelectorAll('label')].find(x => x.querySelector('span')?.textContent === 'Turno completo')?.querySelector('select')?.value === '1'");
+    await waitFor("document.body.innerText.includes('08:00–12:00') && !document.body.innerText.includes('17:00 · Exceção')");
     assert.equal(await evaluate<number>("document.querySelectorAll('[aria-label^=\"Semana anterior\"]').length"), 1);
     const firstWeek = await evaluate<string>("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]')?.getAttribute('aria-label') ?? ''");
     await evaluate("document.querySelector('button[aria-label=\"Próxima semana\"]')?.click()");
@@ -73,14 +76,13 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('button:not([disabled])[aria-pressed=\"false\"]')?.click()");
     await evaluate("adminTest.click('Aplicar data')");
     assert.notEqual(await evaluate<string>("document.querySelector('button[aria-haspopup=dialog]')?.textContent ?? ''"), originalUntil);
-    await evaluate("document.querySelector('details').open = true");
+    await evaluate("[...document.querySelectorAll('summary')].find(item => item.textContent === 'Editar recursos').parentElement.open = true");
     await evaluate("adminTest.click('Adicionar software')");
     await evaluate("adminTest.select('Software do catálogo', '1')");
-    await evaluate("adminTest.click('Incluir software')");
     await waitFor("!!document.querySelector('button[aria-label=\"Remover CAD\"]')");
     await evaluate("document.querySelector('form')?.requestSubmit()");
     await waitFor("adminTest.requests.length === 1");
-    assert.deepEqual(await evaluate("({ ids: adminTest.requests[0].softwareIds, ram: adminTest.requests[0].minRamGb })"), { ids: [1], ram: 8 });
+    assert.deepEqual(await evaluate("({ ids: adminTest.requests[0].softwareIds, ram: adminTest.requests[0].minRamGb })"), { ids: [1], ram: 0 });
     await evaluate("document.querySelector('button[aria-label=\"Remover CAD\"]')?.click()");
     await evaluate("document.querySelector('form')?.requestSubmit()");
     await waitFor("adminTest.requests.length === 2");
@@ -108,6 +110,7 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     await evaluate("adminTest.select('Turma', '20')");
     await evaluate("adminTest.select('Unidade curricular', '40')");
     await evaluate("adminTest.select('Capacidade (opcional)', '50')");
+    await evaluate("adminTest.click('Alterar turno')");
     await waitFor("[...document.querySelectorAll('label')].find(x => x.querySelector('span')?.textContent === 'Turno completo')?.querySelector('select')?.value === '1'");
     await evaluate("adminTest.select('Turno completo', '2')");
     await waitFor("document.querySelector('[role=alert]')?.textContent.includes('Exceção de turno')");

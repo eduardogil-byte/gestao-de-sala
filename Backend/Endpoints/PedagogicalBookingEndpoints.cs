@@ -30,8 +30,9 @@ public static partial class ApiEndpoints
         var assignments = await db.Assignments.AsNoTracking().Include(a => a.Software)
             .Where(a => a.TeacherId == booking.TeacherId && a.ClassGroupId == booking.ClassGroupId &&
                 a.CurricularUnitId == booking.CurricularUnitId && a.EndedAtUtc == null).ToListAsync();
+        if (booking.ClassGroupId is int classId)
+            booking.Students = await db.Classes.Where(c => c.Id == classId).Select(c => c.Students).SingleAsync();
         if (assignments.Count == 0) return;
-        booking.Students = await db.Classes.Where(c => c.Id == booking.ClassGroupId).Select(c => c.Students).SingleAsync();
         booking.NeedsProjector |= assignments.Any(a => a.NeedsProjector);
         booking.NeedsTeacherComputer |= assignments.Any(a => a.NeedsTeacherComputer);
         booking.NeedsStudentComputers |= assignments.Any(a => a.NeedsStudentComputers);
@@ -43,18 +44,23 @@ public static partial class ApiEndpoints
     }
 
     private static EnvironmentCompatibilityResponse BookingEnvironment(BookingRequest booking,
-        CapabilityEnvironmentRequirement? requirement, Room room, DateOnly date,
-        IReadOnlyList<CurricularUnitResourceRequirement> resources)
+        CapabilityEnvironmentRequirement? requirement, Room room, DateOnly date, RoomNeed need,
+        IReadOnlyList<CurricularUnitResourceRequirement> resources, IReadOnlyDictionary<int, string> softwareNames)
     {
-        // Without a capability there is no type restriction; UC resources and assignment needs still apply.
-        var effective = requirement ?? (booking.CurricularCapabilityId is null
-            ? new CapabilityEnvironmentRequirement { RoomKind = room.Kind } : null);
-        var result = EnvironmentCompatibility.Evaluate(effective, room, booking.Students, date, unitResources: resources);
-        var mismatch = booking.CurricularCapabilityId is null
-            ? RoomCompatibility.Incompatibility(room, Need(booking), date) : null;
-        return mismatch is null ? result : result with { Classification = "Incompatible",
-            Findings = result.Findings.Append(new RequirementFinding("assignment", "UnmetCritical", mismatch)).ToArray() };
+        return EnvironmentCompatibility.Evaluate(requirement, room, booking.Students, date,
+            unitResources: resources, additional: need, additionalSoftwareNames: softwareNames,
+            requireConfiguredCriteria: booking.CurricularCapabilityId is not null && !booking.NoSpecialRequirements);
     }
+
+    private static async Task<Dictionary<int, string>> BookingSoftwareNames(AppDbContext db, RoomNeed need) =>
+        need.SoftwareIds.Count == 0 ? [] : await db.SoftwareCatalog.AsNoTracking()
+            .Where(x => need.SoftwareIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name);
+
+    private static string? BookingSemesterError(Semester semester, BookingCreate input) =>
+        DateOnly.FromDateTime(input.StartsAt) < semester.StartDate ||
+        (input.RepeatUntil ?? DateOnly.FromDateTime(input.StartsAt)) > semester.EndDate
+            ? $"Escolha datas dentro do semestre {semester.Name}, de {semester.StartDate:dd/MM/yyyy} a {semester.EndDate:dd/MM/yyyy}."
+            : null;
 
     private static void MapPedagogicalBookingOptions(IEndpointRouteBuilder app)
     {
@@ -83,6 +89,14 @@ public static partial class ApiEndpoints
             var unitIds = links.Select(x => x.CurricularUnitId!.Value).Distinct().ToArray();
             var capabilities = await db.CurricularCapabilities.AsNoTracking()
                 .Where(x => unitIds.Contains(x.CurricularUnitId)).OrderBy(x => x.Order).ToListAsync();
+            var capabilityIds = capabilities.Select(c => c.Id).ToArray();
+            var requirements = (await RequirementQuery(db).AsNoTracking()
+                .Where(x => capabilityIds.Contains(x.CurricularCapabilityId)).ToListAsync())
+                .ToDictionary(x => x.CurricularCapabilityId);
+            var resources = (await db.CurricularUnitResourceRequirements.AsNoTracking()
+                .Where(x => unitIds.Contains(x.CurricularUnitId))
+                .Select(x => new { x.CurricularUnitId, x.ResourceCatalogItem.Name, x.Quantity }).ToListAsync())
+                .ToLookup(x => x.CurricularUnitId);
             var qualifications = await db.TeacherUnitQualifications.AsNoTracking()
                 .Where(x => x.TeacherId == teacherId && unitIds.Contains(x.CurricularUnitId))
                 .Select(x => new { x.TeacherId, x.CurricularUnitId }).ToListAsync();
@@ -93,11 +107,20 @@ public static partial class ApiEndpoints
                 x.CurricularUnitId, x.UnitName,
                 x.Weekday, x.PreferredShiftId,
                 QualificationWarning = !qualified.Contains((teacherId, x.CurricularUnitId!.Value)),
+                Resources = resources[x.CurricularUnitId!.Value].Select(r => new { r.Name, r.Quantity }),
                 Capabilities = capabilities.Where(c => c.CurricularUnitId == x.CurricularUnitId)
-                    .Select(c => new { c.Id, c.Description })
+                    .Select(c => new { c.Id, c.Description, Requirements = BookingRequirementView(requirements.GetValueOrDefault(c.Id)) })
             }));
         }).RequireAuthorization(policy => policy.RequireRole("Admin", "Professor")).WithTags("Reservas por turno");
     }
+
+    private static object? BookingRequirementView(CapabilityEnvironmentRequirement? requirement) =>
+        !EnvironmentCompatibility.HasCriteria(requirement) || requirement is null ? null : new
+        {
+            requirement.RoomKind, requirement.RequiresProjector, requirement.RequiredComputers, requirement.MinRamGb,
+            Resources = requirement.Resources.Select(r => new { r.Name, r.Quantity }),
+            Software = requirement.Software.Select(s => new { s.Software.Name, s.RequiredLicenses })
+        };
 
     private static async Task<Dictionary<DateOnly, CalendarDateResult>> CalendarForBooking(
         AppDbContext db, BookingRequest booking)
