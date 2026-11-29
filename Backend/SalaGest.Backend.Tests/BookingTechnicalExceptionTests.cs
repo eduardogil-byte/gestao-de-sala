@@ -33,6 +33,9 @@ public class BookingTechnicalExceptionTests
     [InlineData("software:1")]
     [InlineData("licenses:1")]
     [InlineData("booking-software:1")]
+    [InlineData("roomKind")]
+    [InlineData("projector")]
+    [InlineData("teacherComputer")]
     public void PedagogicalShortagesRemainVisibleAndCanBeAcceptedWithoutCapability(string key)
     {
         var room = new Room { Active = true };
@@ -47,9 +50,7 @@ public class BookingTechnicalExceptionTests
     }
 
     [Theory]
-    [InlineData("roomKind", "UnmetCritical")]
     [InlineData("requirements", "Unknown")]
-    [InlineData("projector", "Unknown")]
     public void OtherTechnicalBlocksRemain(string key, string status)
     {
         var evaluation = new EnvironmentCompatibilityResponse(1, "Sala", "Incompatible",

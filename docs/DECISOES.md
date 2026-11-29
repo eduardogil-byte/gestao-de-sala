@@ -117,6 +117,11 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - A classificação de compatibilidade e os detalhes das insuficiências permanecem visíveis. O aceite usa a confirmação técnica existente e é registrado na auditoria; informações de quantidade não comprovadas nesses itens também exigem aceite.
 - Sala inativa, tipo de ambiente incompatível, conflitos de sala/instrutor/turma, calendário, datas e autorizações continuam sujeitos às validações existentes. A regra não altera a publicação do planejamento semestral nem o banco.
 
+## DC-19 — Avisos técnicos também no planejamento (2026-11-29)
+
+- Pedido explícito do responsável: reservas e planejamento permitem continuar após aceite dos avisos de recursos da UC/capacidade, lugares, computadores, configuração, softwares/licenças, tipo de ambiente e disponibilidade desconhecida de projetor/computador do instrutor.
+- Complementa DC-18. O planejamento exige aceite dos avisos atuais ao salvar/enviar e novamente ao publicar, com registro na auditoria. A classificação técnica continua orientando a escolha; conflito de horário, sala inativa, calendário e autorização permanecem bloqueantes. Sem alteração no banco.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**

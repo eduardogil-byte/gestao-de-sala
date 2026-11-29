@@ -16,13 +16,15 @@ public static partial class ApiEndpoints
     private sealed record ProposalInput(int AssignmentId, int? CurricularCapabilityId,
         int RoomId, int ShiftId, DateOnly StartDate, DateOnly EndDate);
     private sealed record ProposalDecision(string? Reason);
-    private sealed record PublishPlanInput(bool Confirm, int ExpectedRevision, string ExpectedSignature);
+    private sealed record PublishPlanInput(bool Confirm, int ExpectedRevision, string ExpectedSignature,
+        List<string>? AcceptedTechnicalReasons = null);
     private sealed record PlanCheck(int ProposalId, DateTime StartsAt, DateTime EndsAt,
         int? ExistingOccupationId, IReadOnlyList<string> Blocks, IReadOnlyList<string> Warnings,
         bool IsOnline = false, decimal? Hours = null);
     private sealed record PlanPreview(bool Allowed, int Revision, int ProposalCount, int Approved,
         int ToCreate, int Existing, IReadOnlyList<string> Blocks,
-        IReadOnlyList<string> Warnings, IReadOnlyList<PlanCheck> Checks, string Signature, int OnlineMeetings);
+        IReadOnlyList<string> Warnings, IReadOnlyList<PlanCheck> Checks, string Signature, int OnlineMeetings,
+        IReadOnlyList<string> TechnicalReasons);
 
     private static void MapSemesterPlanning(IEndpointRouteBuilder app)
     {
@@ -246,6 +248,9 @@ public static partial class ApiEndpoints
                 if (preview.Signature != input.ExpectedSignature)
                     return Results.Conflict(new ApiError("As ocupações mudaram desde a prévia"));
                 if (!preview.Allowed) return Results.Conflict(new { Error = "Publicação bloqueada", preview.Blocks, preview.Checks });
+                if (preview.TechnicalReasons.Count > 0 && (input.AcceptedTechnicalReasons is null ||
+                    !preview.TechnicalReasons.SequenceEqual(input.AcceptedTechnicalReasons)))
+                    return Results.Conflict(new { Error = "Confira novamente a prévia e aceite os avisos técnicos antes de publicar", preview.TechnicalReasons });
                 foreach (var check in preview.Checks.Where(c => c.ExistingOccupationId is null && !c.IsOnline))
                 {
                     var proposal = plan.Proposals.Single(p => p.Id == check.ProposalId);
@@ -276,6 +281,7 @@ public static partial class ApiEndpoints
                 AuditTrail.Add(db, "SemesterPlan", id.ToString(), "Publicada", UserId(current),
                     new { Published = false }, new { plan.Published, plan.PublishedAtUtc,
                         OccupationsCreated = preview.ToCreate, ExistingOccupations = preview.Existing,
+                        AcceptedTechnicalReasons = preview.TechnicalReasons,
                         Distribution = plan.Proposals.Select(p => new { p.Id, p.AssignmentId,
                             p.Assignment.TeacherId, p.Assignment.ClassGroupId,
                             p.Assignment.CurricularUnitId, p.CurricularCapabilityId,
@@ -377,6 +383,7 @@ public static partial class ApiEndpoints
         var blocks = new List<string>();
         var warnings = new List<string>();
         var checks = new List<PlanCheck>();
+        var technicalReasons = new List<string>();
         if (!plan.Proposals.Any(p => p.Status == PlanProposalStatus.Aprovada)) blocks.Add("Planejamento sem novas propostas aprovadas");
         if (plan.Proposals.Any(p => p.Status is not (PlanProposalStatus.Aprovada or PlanProposalStatus.Publicada or PlanProposalStatus.Retirada)))
             blocks.Add("Aprove ou retire as propostas pendentes antes de publicar o complemento");
@@ -431,8 +438,12 @@ public static partial class ApiEndpoints
                 var need = Need(booking);
                 var result = BookingEnvironment(booking, requirement, room, proposal.EndDate, need, unitResources,
                     await BookingSoftwareNames(db, need));
-                if (result.Classification != "Compatible")
+                var acceptedReasons = BookingTechnicalException.Pedagogical(requirement, room, result, need);
+                if (result.Classification != "Compatible" && acceptedReasons is null)
                     proposalBlocks.Add("Compatibilidade técnica insuficiente: " + string.Join("; ", result.Findings.Where(f => f.Status != "Met").Select(f => f.Detail)));
+                else
+                    technicalReasons.AddRange((acceptedReasons ?? []).Concat(result.Findings.Where(f => f.Status == "Warning").Select(f => f.Detail))
+                        .Select(r => $"Proposta {proposal.Id} — {room.Name}: {r}"));
             }
             var events = await EventsFor(db, plan.SemesterId, proposal.StartDate, proposal.EndDate);
             var exceptions = await ExceptionsFor(db, assignment.ClassGroupId,
@@ -500,6 +511,7 @@ public static partial class ApiEndpoints
             plan.Proposals.Count(p => p.Status == PlanProposalStatus.Aprovada),
             checks.Count(c => c.ExistingOccupationId is null && !c.IsOnline),
             checks.Count(c => c.ExistingOccupationId is not null), blocks, warnings.Distinct().ToArray(), checks, signature,
-            checks.Count(c => c.IsOnline) + plan.Proposals.Count(p => p.Status == PlanProposalStatus.Aprovada && p.FlexibleEad));
+            checks.Count(c => c.IsOnline) + plan.Proposals.Count(p => p.Status == PlanProposalStatus.Aprovada && p.FlexibleEad),
+            technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray());
     }
 }

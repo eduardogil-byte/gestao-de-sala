@@ -302,6 +302,9 @@ public sealed class PedagogicalBookingTests
     [InlineData("capability-resource", "Kit obrigatório")]
     [InlineData("software", "Editor técnico")]
     [InlineData("licenses", "Licenças")]
+    [InlineData("roomKind", "Tipo exigido")]
+    [InlineData("projector", "Projetor")]
+    [InlineData("teacherComputer", "Computador do instrutor")]
     public async Task TechnicalShortagesCanBeConfirmedAfterAcceptingCurrentWarnings(string shortage, string label)
     {
         await using var host = await Host.CreateAsync(); host.AsTeacher();
@@ -311,6 +314,14 @@ public sealed class PedagogicalBookingTests
             var room = (await db.Rooms.FindAsync(host.CompatibleRoomId))!;
             var computers = await db.ComputerGroups.SingleAsync(g => g.RoomId == room.Id);
             var requirement = await db.CapabilityEnvironmentRequirements.SingleAsync();
+            if (shortage == "roomKind") requirement.RoomKind = RoomKind.Comum;
+            if (shortage is "projector" or "teacherComputer")
+            {
+                requirement.RequiresProjector = shortage == "projector";
+                (await db.Assignments.SingleAsync()).NeedsTeacherComputer = shortage == "teacherComputer";
+                room.Resources.Add(new RoomResource { Name = shortage == "projector" ? "Projetor" : "Computador do instrutor",
+                    NormalizedName = shortage == "projector" ? "PROJETOR" : "PC DO INSTRUTOR", Type = "Equipamento", NormalizedType = "EQUIPAMENTO", Quantity = 1, OperationalQuantity = null });
+            }
             if (shortage == "seats") room.Seats = 1;
             if (shortage == "computers") computers.OperationalQuantity = 1;
             if (shortage == "unit-resource")

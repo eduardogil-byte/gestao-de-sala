@@ -4,7 +4,7 @@ using SalaGest.Api.Models;
 namespace SalaGest.Api.Services;
 
 // Reservations may proceed after explicit acceptance of technical warnings.
-// Inactive rooms and incompatible room types remain blocked.
+// Inactive rooms and unrecognized requirements remain blocked.
 public static class BookingTechnicalException
 {
     public static string[]? Common(Room room, RoomNeed need, DateOnly date)
@@ -22,12 +22,11 @@ public static class BookingTechnicalException
         if (!room.Active) return null;
         var unmet = evaluation.Findings.Where(f => f.Status is not ("Met" or "Warning")).ToArray();
         if (unmet.Any(f =>
-            f.Requirement is not ("projector" or "teacherComputer" or "computers" or "seats") &&
+            f.Requirement is not ("projector" or "teacherComputer" or "computers" or "seats" or "roomKind") &&
             !f.Requirement.StartsWith("resource:", StringComparison.Ordinal) &&
             !f.Requirement.StartsWith("software:", StringComparison.Ordinal) &&
             !f.Requirement.StartsWith("licenses:", StringComparison.Ordinal) &&
             !f.Requirement.StartsWith("booking-software:", StringComparison.Ordinal))) return null;
-        if (unmet.Any(f => f.Status == "Unknown" && f.Requirement is "projector" or "teacherComputer")) return null;
         var reasons = unmet.Select(f => f.Detail).ToList();
         if (unmet.Any(f => f.Requirement == "computers") && requirement?.MinRamGb is int ram)
             reasons.Add($"RAM exigida: {ram} GB; maior RAM operacional disponível: " +

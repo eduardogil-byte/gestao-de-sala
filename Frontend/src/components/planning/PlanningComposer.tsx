@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { post, read } from "../../lib/api";
+import { ApiError, post, read } from "../../lib/api";
+import { useConfirmation } from "../UI";
 import { dateLabel, formatNumber } from "./data";
 import { localDate, resultMessage } from "../../lib/utils";
 import type { Semester } from "../../types";
@@ -9,7 +10,8 @@ type Capability = { id: number; description: string; requiredHours: number; rema
 type Option = { id: number; classGroupId: number; className: string; unitName: string; plannedHours: number | null;
   weekday: number | null; isEad: boolean; capabilities: Capability[]; nextStartDate?: string | null; alreadyPlannedHours?: number };
 type Line = { capabilityId: number; hours: number; roomId: number | null; needsStudentComputers: boolean; resources: Resource[] };
-type Suggestion = { id: number; name: string; classification: string; available: boolean; reasons: string[] };
+type Suggestion = { id: number; name: string; classification: string; available: boolean; reasons: string[]; technicalExceptionAvailable?: boolean; technicalReasons?: string[] };
+const canChooseRoom = (room: Suggestion) => room.available && (room.classification === "Compatible" || room.technicalExceptionAvailable === true);
 type Prepared = { capabilityId: number; capabilityName: string; hours: number; startDate: string; endDate: string;
   meetings: number; isEad: boolean; flexibleEad: boolean; dates: { date: string; hours: number }[]; rooms: Suggestion[] };
 type Preview = { allowed: boolean; blocks: string[]; warnings: string[]; lines: Prepared[] };
@@ -20,6 +22,7 @@ export type PlanningEdit = { id: number; assignmentId: number; curricularCapabil
 export function PlanningComposer({ planId, semester, editing, onSaved, onCancel }: {
   planId: number; semester: Semester; editing?: PlanningEdit | null; onSaved: () => Promise<void>; onCancel: () => void;
 }) {
+  const confirm = useConfirmation();
   const [options, setOptions] = useState<Option[]>([]);
   const [catalog, setCatalog] = useState<{ id: number; name: string; active: boolean }[]>([]);
   const [classId, setClassId] = useState("");
@@ -78,8 +81,9 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
       setPreview(result);
       setLines(old => old.map(line => {
         const prepared = result.lines.find(l => l.capabilityId === line.capabilityId);
-        const selected = prepared?.rooms.find(r => r.id === line.roomId && r.classification === "Compatible" && r.available)
-          ?? prepared?.rooms.find(r => r.classification === "Compatible" && r.available);
+        const selected = prepared?.rooms.find(r => r.id === line.roomId && canChooseRoom(r))
+          ?? prepared?.rooms.find(r => r.classification === "Compatible" && r.available)
+          ?? prepared?.rooms.find(canChooseRoom);
         return { ...line, roomId: selected?.id ?? null };
       }));
       if (!result.allowed) { setError(result.blocks.join(" ")); requestAnimationFrame(() => errorRef.current?.focus()); }
@@ -89,7 +93,16 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   async function save(submit: boolean) {
     if (busy || !preview?.allowed) return;
     setBusy(true); setError("");
-    try { await post(`/semester-plans/${planId}/prepared`, { ...payload(), submit }); if (active.current) {
+    try {
+      const send = (acceptedTechnicalReasons?: string[]) => post(`/semester-plans/${planId}/prepared`, { ...payload(), submit, acceptedTechnicalReasons });
+      try { await send(); }
+      catch (cause) {
+        const reasons = cause instanceof ApiError ? (cause.details as { technicalReasons?: string[] })?.technicalReasons : undefined;
+        if (!reasons?.length) throw cause;
+        if (!await confirm({ title: "Confira os avisos dos ambientes", message: `Os ambientes selecionados não atendem a todos os requisitos:\n${reasons.map(r => `• ${r}`).join("\n")}\nDeseja continuar mesmo assim?`, confirmLabel: "Aceitar avisos e continuar" }) || !active.current) return;
+        await send(reasons);
+      }
+      if (active.current) {
       setPreview(null); await onSaved(); onCancel();
     } }
     catch (cause) { if (active.current) { setError(resultMessage(cause)); requestAnimationFrame(() => errorRef.current?.focus()); } }
@@ -132,7 +145,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
         {preview.lines.map(line => <article key={line.capabilityId} className="planning-capability">
           <strong>{line.capabilityName} · {formatNumber(line.hours)} h</strong>
           <p>{line.flexibleEad ? "EAD sem horário fixo" : `${line.meetings} encontro(s) · ${dateLabel(line.startDate)} a ${dateLabel(line.endDate)}`}</p>
-          {line.isEad ? <p>EAD · sem sala</p> : <label>Ambiente sugerido<select disabled={busy} value={lines.find(l => l.capabilityId === line.capabilityId)?.roomId ?? ""} onChange={e => setLines(old => old.map(l => l.capabilityId === line.capabilityId ? { ...l, roomId: Number(e.target.value) || null } : l))}><option value="">Selecione ambiente compatível e disponível</option>{line.rooms.map(room => <option key={room.id} value={room.id} disabled={!room.available || room.classification !== "Compatible"}>{room.name} · {room.available ? "Livre" : "Ocupado"} · {room.classification === "Compatible" ? "Compatível" : room.classification === "Partial" ? "Parcial" : "Incompatível"}</option>)}</select></label>}
+          {line.isEad ? <p>EAD · sem sala</p> : <label>Ambiente sugerido<select disabled={busy} value={lines.find(l => l.capabilityId === line.capabilityId)?.roomId ?? ""} onChange={e => setLines(old => old.map(l => l.capabilityId === line.capabilityId ? { ...l, roomId: Number(e.target.value) || null } : l))}><option value="">Selecione um ambiente disponível</option>{line.rooms.map(room => <option key={room.id} value={room.id} disabled={!canChooseRoom(room)}>{room.name} · {room.available ? "Livre" : "Ocupado"} · {room.classification === "Compatible" ? "Compatível" : room.technicalExceptionAvailable ? "Com avisos" : room.classification === "Partial" ? "Parcial" : "Incompatível"}</option>)}</select></label>}
           <details><summary>Datas e justificativas</summary><ul>{line.dates.map(d => <li key={d.date}>{dateLabel(d.date)} · {formatNumber(d.hours)} h pedagógicas</li>)}</ul>{line.rooms.filter(r => r.reasons.length).map(room => <p key={room.id}><strong>{room.name}:</strong> {room.reasons.join("; ")}</p>)}</details>
         </article>)}
         <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => setPreview(null)}>Voltar ao preenchimento</button><button type="button" className="course-secondary" disabled={busy || !canSave} onClick={() => void save(false)}>Salvar rascunho</button><button type="button" className="course-primary" disabled={busy || !canSave} onClick={() => void save(true)}>{busy ? "Salvando…" : "Enviar para revisão"}</button></div>

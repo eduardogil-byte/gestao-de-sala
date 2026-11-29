@@ -9,9 +9,9 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
   const browser = await openAdminFixture();
   const { evaluate, waitFor, command } = browser;
   const screenshots = await mkdtemp(join(tmpdir(), "salagest-planejamento-mvp-"));
-  const reply = async (path: string, body: unknown) => {
+  const reply = async (path: string, body: unknown, status = 200) => {
     await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
-    await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)})`);
+    await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)}, ${status})`);
   };
   try {
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
@@ -33,10 +33,11 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await reply('/api/semester-plans/1/prepare', { allowed: true, blocks: [], warnings: [], lines: [{ capabilityId: 40, capabilityName: "Desenvolver a capacidade", hours: 8,
       startDate: "2027-01-04", endDate: "2027-01-11", meetings: 2, isEad: false, flexibleEad: false,
       dates: [{ date: "2027-01-04", hours: 4 }, { date: "2027-01-11", hours: 4 }],
-      rooms: [{ id: 10, name: "Sala livre", classification: "Compatible", available: true, reasons: [] },
+      rooms: [{ id: 10, name: "Sala livre", classification: "Incompatible", available: true, reasons: ["Lugares insuficientes"], technicalExceptionAvailable: true },
         { id: 11, name: "Sala ocupada", classification: "Compatible", available: false, reasons: ["Conflito de sala"] }] }] });
     await waitFor("document.body.innerText.includes('Conferência do planejamento')");
     assert.equal(await evaluate("document.querySelector('.planning-conference select').value"), "10");
+    assert.equal(await evaluate("document.querySelector('.planning-conference option[value=\"10\"]').disabled"), false);
     assert.equal(await evaluate("document.querySelector('.planning-conference option[value=\"11\"]').disabled"), true);
     for (const theme of ["light", "dark"]) {
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
@@ -61,6 +62,25 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
       { capabilityId: 40, hours: 8, roomId: 10, needsStudentComputers: false, resources: [] });
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepared')).body.submit"), true);
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/publish'))"), false);
+    const reasons = ["Capacidade — Sala livre: Lugares insuficientes"];
+    await reply('/api/semester-plans/1/prepared', { technicalReasons: reasons }, 409);
+    await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Lugares insuficientes')");
+    for (const theme of ['light', 'dark']) for (const width of [375, 1440]) {
+      await evaluate(`document.documentElement.dataset.theme='${theme}'`);
+      await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
+      assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth + 1"), true);
+      const shot = await command('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(screenshots, `avisos-${theme}-${width}.png`), Buffer.from(shot.data, 'base64'));
+    }
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Cancelar').click()");
+    await waitFor("!document.querySelector('[role=dialog]') && !document.querySelector('.planning-composer fieldset').disabled");
+    assert.equal(await evaluate("adminTest.calls.filter(r=>r.path.endsWith('/prepared')).length"), 1);
+    await evaluate("adminTest.click('Enviar para revisão')");
+    await reply('/api/semester-plans/1/prepared', { technicalReasons: reasons }, 409);
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate("adminTest.click('Aceitar avisos e continuar')");
+    await waitFor("adminTest.pending.some(r=>r.path.endsWith('/prepared'))");
+    assert.deepEqual(await evaluate("adminTest.calls.filter(r=>r.path.endsWith('/prepared')).at(-1).body.acceptedTechnicalReasons"), reasons);
     await reply('/api/semester-plans/1/prepared', { ids: [101] });
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 2, proposals: [] });
@@ -68,6 +88,41 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await waitFor("document.body.innerText.includes('Propostas salvas')");
     console.log(`Capturas MVP: ${screenshots}`);
   } finally { await browser.close(); }
+});
+
+test("MVP: publicação com avisos exige aceite e cancelar preserva a prévia", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, close } = await openAdminFixture();
+  const reply = async (path: string, body: unknown) => {
+    await waitFor(`adminTest.pending.some(r=>r.path===${JSON.stringify(path)})`);
+    await evaluate(`adminTest.reply(${JSON.stringify(path)},${JSON.stringify(body)})`);
+  };
+  try {
+    await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
+    await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 1, proposals: [] });
+    await reply('/api/semester-plans/1/history', []);
+    await evaluate("document.getElementById('planning-tab-grade').click();adminTest.click('Consultar prévia')");
+    const reasons = ['Proposta 1 — Sala: tipo de ambiente diferente do exigido'];
+    await reply('/api/semester-plans/1/publish-preview', { allowed: true, revision: 1, proposalCount: 1, approved: 1,
+      toCreate: 1, existing: 0, blocks: [], warnings: [], checks: [], signature: 'atual', technicalReasons: reasons });
+    await waitFor("document.body.innerText.includes('Confirmar publicação')");
+    await evaluate("adminTest.click('Confirmar publicação')");
+    await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('tipo de ambiente diferente')");
+    assert.equal(await evaluate("adminTest.calls.some(r=>r.path.endsWith('/publish'))"), false);
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Cancelar').click()");
+    await waitFor("!document.querySelector('[role=dialog]')");
+    assert.equal(await evaluate("adminTest.calls.some(r=>r.path.endsWith('/publish'))"), false);
+    assert.equal(await evaluate("document.body.innerText.includes('Planejamento publicado. O cronograma')"), false);
+    await evaluate("adminTest.click('Confirmar publicação')");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate("adminTest.click('Aceitar avisos e publicar')");
+    await waitFor("adminTest.pending.some(r=>r.path.endsWith('/publish'))");
+    assert.deepEqual(await evaluate("adminTest.calls.find(r=>r.path.endsWith('/publish')).body.acceptedTechnicalReasons"), reasons);
+    await reply('/api/semester-plans/1/publish', { published: true });
+    await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
+    await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: true, revision: 2, proposals: [] });
+    await reply('/api/semester-plans/1/history', []);
+    await waitFor("document.body.innerText.includes('Planejamento publicado. O cronograma')");
+  } finally { await close(); }
 });
 
 test("MVP: geração avançada mostra simulação e não oferece publicação paralela", { skip: !chromePath, timeout: 60000 }, async () => {

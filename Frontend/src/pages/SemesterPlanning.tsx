@@ -27,7 +27,7 @@ type Plan = { id: number; semesterId: number; published: boolean; revision: numb
 type Check = { proposalId: number; startsAt: string; endsAt: string;
   existingOccupationId: number | null; blocks: string[]; warnings: string[]; isOnline?: boolean };
 type Preview = { allowed: boolean; revision: number; proposalCount: number; approved: number;
-  toCreate: number; existing: number; blocks: string[]; warnings: string[]; checks: Check[]; signature: string; onlineMeetings?: number };
+  toCreate: number; existing: number; blocks: string[]; warnings: string[]; checks: Check[]; signature: string; onlineMeetings?: number; technicalReasons?: string[] };
 type History = { id: number; action: string; actorId: string; createdAtUtc: string;
   actorName: string; reason: string | null; entityType: string; entityId: string; afterJson: string | null };
 const statusLabel: Record<string, string> = {
@@ -310,12 +310,17 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
         <p><span className={`planning-reference-status ${preview.allowed ? "is-confirmed" : "is-warning"}`}>{preview.allowed ? "Publicação permitida pela prévia" : "Publicação bloqueada pela prévia"}</span></p>
         {preview.blocks.map((item, index) => <p className="course-error" role="alert" key={`block-${index}`}>{item}</p>)}
         {preview.warnings.map((item, index) => <p className="planning-reference-tip" role="status" key={`warning-${index}`}>Aviso: {item}</p>)}
+        {preview.technicalReasons?.map((item, index) => <p className="planning-reference-tip" role="status" key={`technical-${index}`}>Aviso técnico: {item}</p>)}
         <div className="sgp-scroll">{preview.checks.map((item, index) => <p key={index}>Proposta {item.proposalId} · {new Date(item.startsAt).toLocaleDateString("pt-BR")} · {item.isOnline ? "EAD sem sala" : item.existingOccupationId ? "ocupação existente" : "nova ocupação"}{item.blocks.length ? ` · ${item.blocks.join("; ")}` : ""}</p>)}</div>
-        <div className="sgp-actions"><button type="button" className="course-primary" disabled={busy || !preview.allowed || preview.revision !== plan.revision} onClick={() => void run(async () => {
-          await post(`/semester-plans/${plan.id}/publish`, { confirm: true, expectedRevision: preview.revision, expectedSignature: preview.signature });
+        <div className="sgp-actions"><button type="button" className="course-primary" disabled={busy || !preview.allowed || preview.revision !== plan.revision} onClick={async () => {
+          if (preview.technicalReasons?.length && !await ask({ title: "Publicar com avisos técnicos?", message: `Os ambientes não atendem a todos os requisitos:\n${preview.technicalReasons.map(r => `• ${r}`).join("\n")}\nDeseja publicar mesmo assim?`, confirmLabel: "Aceitar avisos e publicar" })) return;
+          if (!mounted.current) return;
+          await run(async () => {
+          await post(`/semester-plans/${plan.id}/publish`, { confirm: true, expectedRevision: preview.revision, expectedSignature: preview.signature, acceptedTechnicalReasons: preview.technicalReasons });
           if (mounted.current) setPreview(null);
           await reloadAgenda();
-        }, "Planejamento publicado. O cronograma e a agenda foram atualizados.")}>Confirmar publicação</button></div>
+          }, "Planejamento publicado. O cronograma e a agenda foram atualizados.");
+        }}>Confirmar publicação</button></div>
       </div>}
     </section>
     <Fold icon={<HistoryIcon size={20} aria-hidden="true" />} title="Histórico do planejamento" subtitle="Registro das ações realizadas sobre este planejamento." badge={ready && plan ? `${history.length} ${history.length === 1 ? "evento" : "eventos"}` : "Indisponível"}>

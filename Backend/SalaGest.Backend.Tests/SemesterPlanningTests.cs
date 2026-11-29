@@ -216,8 +216,9 @@ public sealed class SemesterPlanningTests
         var room = await db.Rooms.SingleAsync(); room.Seats = 5;
         await db.SaveChangesAsync();
         var technical = await host.Preview(planId);
-        Assert.False(technical.GetProperty("allowed").GetBoolean());
-        Assert.Contains("Compatibilidade técnica insuficiente", technical.GetProperty("blocks").ToString());
+        Assert.True(technical.GetProperty("allowed").GetBoolean());
+        Assert.Contains("Lugares", technical.GetProperty("technicalReasons").ToString());
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(planId, technical)).StatusCode);
         room.Seats = 30;
         var assignment = await db.Assignments.SingleAsync(); assignment.EndedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
@@ -396,14 +397,22 @@ public sealed class SemesterPlanningTests
             await db.Shifts.AsNoTracking().Select(s => s.PedagogicalHours).SingleAsync());
     }
 
-    private static object PreparedInput(Host host, int[] capabilities, string start, bool ead = false) => new {
+    private static object PreparedInput(Host host, int[] capabilities, string start, bool ead = false, string[]? acceptedTechnicalReasons = null) => new {
         assignmentId = host.AssignmentId, startDate = start, weekdaysMask = 10, submit = true,
+        acceptedTechnicalReasons,
         lines = capabilities.Select((id, i) => new { capabilityId = id, hours = i == 0 ? 8 : 4,
             roomId = ead ? (int?)null : host.RoomId, needsStudentComputers = false, resources = Array.Empty<object>() }).ToArray()
     };
 
-    [Fact]
-    public async Task RequiredUnitResourcesCannotBeBypassedByCapabilityOrDirectSave()
+    [Theory]
+    [InlineData("unit-resource")]
+    [InlineData("capability-resource")]
+    [InlineData("seats")]
+    [InlineData("computers")]
+    [InlineData("licenses")]
+    [InlineData("roomKind")]
+    [InlineData("projector")]
+    public async Task PlanningTechnicalWarningsRequireCurrentAcceptanceOnSaveAndPublication(string shortage)
     {
         await using var host = await Host.CreateAsync();
         var capabilities = await ConfigurePreparation(host);
@@ -411,17 +420,60 @@ public sealed class SemesterPlanningTests
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var unitId = (await db.Assignments.SingleAsync()).CurricularUnitId!.Value;
-        var resource = new ResourceCatalogItem { Name = "Equipamento obrigatório", NormalizedName = "EQUIPAMENTO OBRIGATORIO", Category = "Equipamento", Active = true };
-        db.ResourceCatalog.Add(resource); await db.SaveChangesAsync();
-        db.CurricularUnitResourceRequirements.Add(new CurricularUnitResourceRequirement { CurricularUnitId = unitId, ResourceCatalogItemId = resource.Id, Quantity = 1 });
+        var room = await db.Rooms.SingleAsync();
+        if (shortage == "unit-resource")
+            db.CurricularUnitResourceRequirements.Add(new CurricularUnitResourceRequirement { CurricularUnitId = unitId, Quantity = 1,
+                ResourceCatalogItem = new ResourceCatalogItem { Name = "Equipamento obrigatório", NormalizedName = "EQUIPAMENTO OBRIGATORIO", Category = "Equipamento", Active = true } });
+        if (shortage == "seats") room.Seats = 1;
+        if (shortage is not ("unit-resource" or "seats"))
+        {
+            var requirement = new CapabilityEnvironmentRequirement { CurricularCapabilityId = capabilities[0] };
+            db.CapabilityEnvironmentRequirements.Add(requirement);
+            if (shortage == "capability-resource") requirement.Resources.Add(new CapabilityResourceRequirement {
+                Name = "Kit", NormalizedName = "KIT", Type = "Equipamento", NormalizedType = "EQUIPAMENTO", Quantity = 1, Critical = true });
+            if (shortage == "computers") requirement.RequiredComputers = 20;
+            if (shortage == "roomKind") requirement.RoomKind = RoomKind.Comum;
+            if (shortage == "projector")
+            {
+                requirement.RequiresProjector = true;
+                room.Resources.Add(new RoomResource { Name = "Projetor", NormalizedName = "PROJETOR", Type = "Equipamento", NormalizedType = "EQUIPAMENTO", Quantity = 1, OperationalQuantity = null });
+            }
+            if (shortage == "licenses")
+            {
+                var software = new Software { Name = "Editor" };
+                requirement.Software.Add(new CapabilitySoftwareRequirement { Software = software, RequiredLicenses = 20 });
+                room.ComputerGroups.Add(new ComputerGroup { Quantity = 20, OperationalQuantity = 20, RamGb = 16,
+                    Software = { new GroupSoftware { Software = software, InstalledQuantity = 20, LicenseQuantity = 1 } } });
+            }
+        }
         await db.SaveChangesAsync();
         host.AsTeacher();
         var response = await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepare", PreparedInput(host, capabilities, "2027-03-01"));
         response.EnsureSuccessStatusCode();
         var preview = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
-        Assert.Equal("Incompatible", preview.GetProperty("lines")[0].GetProperty("rooms")[0].GetProperty("classification").GetString());
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", PreparedInput(host, capabilities, "2027-03-01"))).StatusCode);
+        Assert.True(preview.GetProperty("lines")[0].GetProperty("rooms")[0].GetProperty("technicalExceptionAvailable").GetBoolean());
+        var warned = await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", PreparedInput(host, capabilities, "2027-03-01"));
+        Assert.Equal(HttpStatusCode.Conflict, warned.StatusCode);
+        var reasons = (await warned.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("technicalReasons").EnumerateArray().Select(r => r.GetString()!).ToArray();
+        Assert.NotEmpty(reasons);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared",
+            PreparedInput(host, capabilities, "2027-03-01", acceptedTechnicalReasons: ["aviso antigo"]))).StatusCode);
         Assert.Empty(await db.PlanProposals.ToListAsync());
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", PreparedInput(host, capabilities, "2027-03-01", acceptedTechnicalReasons: reasons))).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        var publication = await host.Preview(plan);
+        Assert.True(publication.GetProperty("allowed").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(plan, publication)).StatusCode);
+        var accepted = publication.GetProperty("technicalReasons").EnumerateArray().Select(r => r.GetString()!).ToArray();
+        room.Seats = 2; await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(plan, publication, accepted)).StatusCode);
+        Assert.Empty(await db.Occupations.ToListAsync());
+        publication = await host.Preview(plan);
+        accepted = publication.GetProperty("technicalReasons").EnumerateArray().Select(r => r.GetString()!).ToArray();
+        (await host.Publish(plan, publication, accepted)).EnsureSuccessStatusCode();
+        Assert.Equal(3, await db.Occupations.CountAsync());
+        var audit = await db.AuditEntries.SingleAsync(a => a.EntityType == "SemesterPlan" && a.Action == "Publicada");
+        Assert.Contains("AcceptedTechnicalReasons", audit.AfterJson);
     }
 
     [Fact]
@@ -542,10 +594,10 @@ public sealed class SemesterPlanningTests
             Assert.True(value.TryGetProperty("revision", out _), value.ToString());
             return value;
         }
-        public Task<HttpResponseMessage> Publish(int planId, System.Text.Json.JsonElement preview) =>
+        public Task<HttpResponseMessage> Publish(int planId, System.Text.Json.JsonElement preview, string[]? acceptedTechnicalReasons = null) =>
             Client.PostAsJsonAsync($"/api/semester-plans/{planId}/publish", new
             { confirm = true, expectedRevision = preview.GetProperty("revision").GetInt32(),
-                expectedSignature = preview.GetProperty("signature").GetString() });
+                expectedSignature = preview.GetProperty("signature").GetString(), acceptedTechnicalReasons });
         public static async Task<Host> CreateAsync()
         {
             var connection = new SqliteConnection("Data Source=:memory:");

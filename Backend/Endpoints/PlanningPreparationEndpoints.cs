@@ -13,10 +13,11 @@ public static partial class ApiEndpoints
     private sealed record PlanningLine(int CapabilityId, decimal Hours, int? RoomId,
         bool NeedsStudentComputers, List<BookingResourceInput>? Resources);
     private sealed record PlanningPreparation(int AssignmentId, DateOnly StartDate, int WeekdaysMask,
-        List<PlanningLine>? Lines, int? ReplaceProposalId = null, bool Submit = false);
+        List<PlanningLine>? Lines, int? ReplaceProposalId = null, bool Submit = false,
+        List<string>? AcceptedTechnicalReasons = null);
     private sealed record PlanningDate(DateOnly Date, decimal Hours);
     private sealed record PlanningRoom(int Id, string Name, string Classification, bool Available,
-        IReadOnlyList<string> Reasons);
+        IReadOnlyList<string> Reasons, bool TechnicalExceptionAvailable, IReadOnlyList<string> TechnicalReasons);
     private sealed record PreparedLine(PlanningLine Input, string CapabilityName, DateOnly StartDate,
         DateOnly EndDate, bool IsEad, bool FlexibleEad, IReadOnlyList<PlanningDate> Dates,
         IReadOnlyList<PlanningRoom> Rooms);
@@ -79,10 +80,19 @@ public static partial class ApiEndpoints
             }
             var result = await PreparePlanning(db, plan, input, true);
             var blocks = result.Blocks.ToList();
+            var technicalReasons = new List<string>();
             foreach (var line in result.Lines.Where(l => !l.IsEad))
-                if (!line.Rooms.Any(r => r.Id == line.Input.RoomId && r.Available && r.Classification == "Compatible"))
-                    blocks.Add($"{line.CapabilityName}: selecione um ambiente compatível e disponível.");
+            {
+                var room = line.Rooms.FirstOrDefault(r => r.Id == line.Input.RoomId && r.Available &&
+                    (r.Classification == "Compatible" || r.TechnicalExceptionAvailable));
+                if (room is null) blocks.Add($"{line.CapabilityName}: selecione um ambiente disponível.");
+                else technicalReasons.AddRange(room.TechnicalReasons.Select(r => $"{line.CapabilityName} — {room.Name}: {r}"));
+            }
             if (blocks.Count > 0) return Error(string.Join(" ", blocks.Distinct()));
+            var currentReasons = technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray();
+            if (currentReasons.Length > 0 && (input.AcceptedTechnicalReasons is null ||
+                !currentReasons.SequenceEqual(input.AcceptedTechnicalReasons)))
+                return Results.Conflict(new { Error = "Confira e aceite os avisos dos ambientes selecionados", TechnicalReasons = currentReasons });
             if (replacing is not null)
             {
                 replacing.Status = PlanProposalStatus.Retirada;
@@ -108,7 +118,8 @@ public static partial class ApiEndpoints
             foreach (var proposal in created)
                 AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Criada", UserId(current), null,
                     new { proposal.AssignmentId, proposal.CurricularCapabilityId, proposal.WorkloadHours,
-                        proposal.WeekdaysMask, proposal.StartDate, proposal.EndDate, proposal.RoomId, proposal.IsEad });
+                        proposal.WeekdaysMask, proposal.StartDate, proposal.EndDate, proposal.RoomId, proposal.IsEad,
+                        AcceptedTechnicalReasons = currentReasons });
             await db.SaveChangesAsync(); await tx.CommitAsync();
             return Results.Ok(new { Ids = created.Select(p => p.Id) });
         });
@@ -230,17 +241,23 @@ public static partial class ApiEndpoints
                 var need = Need(booking); var software = await BookingSoftwareNames(db, need);
                 foreach (var room in candidates)
                 {
-                    var reasons = new List<string>(); var classification = "Compatible"; var available = true;
+                    var reasons = new List<string>(); var technicalReasons = new List<string>();
+                    var classification = "Compatible"; var available = true; var technicalExceptionAvailable = true;
                     foreach (var date in chosen)
                     {
                         var technical = BookingEnvironment(booking, requirement, room, date.Date, need, unitResources, software);
                         if (technical.Classification == "Incompatible" || classification == "Compatible") classification = technical.Classification;
                         reasons.AddRange(technical.Findings.Where(f => f.Status != "Met").Select(f => f.Detail));
+                        var acceptedReasons = BookingTechnicalException.Pedagogical(requirement, room, technical, need);
+                        if (acceptedReasons is null) technicalExceptionAvailable = false;
+                        else technicalReasons.AddRange(acceptedReasons);
+                        technicalReasons.AddRange(technical.Findings.Where(f => f.Status == "Warning").Select(f => f.Detail));
                         var conflict = await ReservationRules.ConflictAsync(db, room.Id, date.Date.ToDateTime(shift.StartsAt),
                             date.Date.ToDateTime(shift.EndsAt), assignment.TeacherId, assignment.ClassGroupId);
                         if (conflict is not null) { available = false; reasons.Add($"{date.Date:dd/MM}: {conflict}"); }
                     }
-                    suggestions.Add(new(room.Id, room.Name, classification, available, reasons.Distinct().ToArray()));
+                    suggestions.Add(new(room.Id, room.Name, classification, available, reasons.Distinct().ToArray(),
+                        technicalExceptionAvailable, technicalReasons.Distinct().ToArray()));
                 }
             }
             lines.Add(new(line, capability.Description, start, end, ead, flexible, chosen,
