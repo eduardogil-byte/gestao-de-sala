@@ -41,6 +41,7 @@ public sealed class PlanProposal
     public bool IsEad { get; set; }
     public bool FlexibleEad { get; set; }
     public bool NeedsStudentComputers { get; set; }
+    public bool UseResourceOverrides { get; set; }
     public List<PlanProposalResource> Resources { get; set; } = new();
     public List<PlanProposalMeeting> Meetings { get; set; } = new();
 }

@@ -510,6 +510,64 @@ public sealed class SemesterPlanningTests
         Assert.Empty(await db.Occupations.ToListAsync());
     }
 
+    [Fact]
+    public async Task CapacityDaysAndResourceOverridesArePublishedWithoutChangingTheCatalog()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var unitId = (await db.Assignments.SingleAsync()).CurricularUnitId!.Value;
+        var resource = new ResourceCatalogItem { Name = "Projetor", NormalizedName = "PROJETOR", Category = "Audiovisual", Active = true };
+        db.ResourceCatalog.Add(resource); await db.SaveChangesAsync();
+        db.CurricularUnitResourceRequirements.Add(new CurricularUnitResourceRequirement { CurricularUnitId = unitId, ResourceCatalogItemId = resource.Id, Quantity = 2 });
+        db.CapabilityEnvironmentRequirements.Add(new CapabilityEnvironmentRequirement { CurricularCapabilityId = capabilities[0],
+            Resources = { new CapabilityResourceRequirement { ResourceCatalogItemId = resource.Id, Name = "Projetor", Type = "Audiovisual",
+                NormalizedName = "PROJETOR", NormalizedType = "AUDIOVISUAL", Quantity = 3, Critical = true } } });
+        db.RoomResources.Add(new RoomResource { RoomId = host.RoomId, ResourceCatalogItemId = resource.Id, Name = "Projetor", Type = "Audiovisual",
+            NormalizedName = "PROJETOR", NormalizedType = "AUDIOVISUAL", Quantity = 1, OperationalQuantity = 1 });
+        await db.SaveChangesAsync();
+        var plan = await host.CreatePlan(); host.AsTeacher();
+        var options = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/options?semesterId={host.SemesterId}");
+        Assert.Equal(3, options[0].GetProperty("capabilities")[0].GetProperty("resources")[0].GetProperty("quantity").GetInt32());
+        var input = new { assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 2, submit = true,
+            lines = new[] {
+                new { capabilityId = capabilities[0], hours = 8, roomId = host.RoomId, weekdaysMask = 8, useResourceOverrides = true,
+                    resources = new[] { new SalaGest.Api.Contracts.BookingResourceInput(resource.Id, 1) } },
+                new { capabilityId = capabilities[1], hours = 4, roomId = host.RoomId, weekdaysMask = 4, useResourceOverrides = true,
+                    resources = Array.Empty<SalaGest.Api.Contracts.BookingResourceInput>() }
+            } };
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", input)).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+        var proposals = await db.PlanProposals.Include(p => p.Resources).OrderBy(p => p.Id).ToListAsync();
+        Assert.Equal(new DateOnly(2027, 3, 10), proposals[0].EndDate);
+        Assert.Equal(new DateOnly(2027, 3, 16), proposals[1].StartDate);
+        Assert.Equal(8, proposals[0].WeekdaysMask); Assert.Equal(4, proposals[1].WeekdaysMask);
+        Assert.All(proposals, p => Assert.True(p.UseResourceOverrides));
+        Assert.Equal(1, Assert.Single(proposals[0].Resources).Quantity);
+        Assert.Empty(proposals[1].Resources);
+        Assert.Equal(3, await db.Occupations.CountAsync());
+        Assert.Equal(2, (await db.CurricularUnitResourceRequirements.SingleAsync()).Quantity);
+        Assert.Equal(3, (await db.CapabilityResourceRequirements.SingleAsync()).Quantity);
+    }
+
+    [Fact]
+    public async Task CapacityDaysCannotOverrideFixedAssignmentDays()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.Assignments.SingleAsync()).Weekday = 1;
+        await db.SaveChangesAsync();
+        var plan = await host.CreatePlan(); host.AsTeacher();
+        var input = new { assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 2,
+            lines = new[] { new { capabilityId = capabilities[0], hours = 8, roomId = host.RoomId, weekdaysMask = 4 } } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", input)).StatusCode);
+        Assert.Empty(await db.PlanProposals.ToListAsync());
+    }
+
     private static async Task<int[]> ConfigurePreparation(Host host, bool ead = false, bool flexible = false)
     {
         using var scope = host.App.Services.CreateScope();

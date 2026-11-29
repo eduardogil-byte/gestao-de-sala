@@ -16,19 +16,32 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
   try {
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 1, proposals: [] });
+    await evaluate("adminTest.catalog['/api/resource-catalog'] = [{id:9,name:'Projetor cadastrado',active:true}]");
     await reply('/api/semester-plans/1/history', []);
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: "Turma sintética", unitName: "UC sintética", plannedHours: 8,
-      weekday: null, isEad: false, capabilities: [{ id: 40, description: "Desenvolver a capacidade", requiredHours: 8 }] }]);
+      weekday: null, isEad: false, capabilities: [{ id: 40, description: "Desenvolver a capacidade", requiredHours: 8, resources: [{resourceCatalogItemId:9,quantity:2}] }] }]);
     await evaluate("document.getElementById('planning-tab-reservations').click()");
     await evaluate("document.querySelector('.planning-composer-shell').open = true");
     await waitFor("!!document.querySelector('.planning-composer input[type=number]')");
     assert.equal(await evaluate("document.querySelector('.planning-composer input[type=number]').value"), "8");
     assert.equal(await evaluate("document.querySelector('.planning-composer select').value"), "20");
+    assert.equal(await evaluate("document.querySelector('.planning-resource input').value"), "2");
+    for (const theme of ['light', 'dark']) for (const width of [375, 1440]) {
+      await evaluate(`document.documentElement.dataset.theme='${theme}'`);
+      await command('Emulation.setDeviceMetricsOverride', { width, height: 1100, deviceScaleFactor: 1, mobile: width === 375 });
+      await evaluate("window.scrollTo(0,0)");
+      assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      assert.equal(await evaluate("document.querySelector('.planning-context').getBoundingClientRect().top < document.querySelector('.planning-composer').getBoundingClientRect().top"), true);
+      const shot = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+      await writeFile(join(screenshots, `formulario-${theme}-${width}.png`), Buffer.from(shot.data, 'base64'));
+    }
+    await evaluate("document.querySelector('.planning-resource button').click(); [...document.querySelectorAll('.planning-weekday-choices label')].find(label => label.textContent.trim() === 'Qua').querySelector('input').click()");
     await evaluate("document.querySelector('.planning-capability details').open = true; adminTest.click('Adicionar recurso')");
     await waitFor("document.querySelector('.planning-resource select')?.value === '0'");
     await evaluate("adminTest.click('Conferir datas e ambientes')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/prepare')");
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.lines[0].hours"), 8);
+    assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.lines[0].weekdaysMask"), 10);
     assert.deepEqual(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.lines[0].resources"), []);
     await reply('/api/semester-plans/1/prepare', { allowed: true, blocks: [], warnings: [], lines: [{ capabilityId: 40, capabilityName: "Desenvolver a capacidade", hours: 8,
       startDate: "2027-01-04", endDate: "2027-01-11", meetings: 2, isEad: false, flexibleEad: false,
@@ -59,7 +72,7 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await evaluate("adminTest.click('Enviar para revisão')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/prepared')");
     assert.deepEqual(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepared')).body.lines[0]"),
-      { capabilityId: 40, hours: 8, roomId: 10, needsStudentComputers: false, resources: [] });
+      { capabilityId: 40, hours: 8, roomId: 10, needsStudentComputers: false, resources: [], weekdaysMask: 10, useResourceOverrides: true });
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepared')).body.submit"), true);
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/publish'))"), false);
     const reasons = ["Capacidade — Sala livre: Lugares insuficientes"];

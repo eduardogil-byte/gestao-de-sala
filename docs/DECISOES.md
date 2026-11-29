@@ -122,6 +122,13 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - Pedido explícito do responsável: reservas e planejamento permitem continuar após aceite dos avisos de recursos da UC/capacidade, lugares, computadores, configuração, softwares/licenças, tipo de ambiente e disponibilidade desconhecida de projetor/computador do instrutor.
 - Complementa DC-18. O planejamento exige aceite dos avisos atuais ao salvar/enviar e novamente ao publicar, com registro na auditoria. A classificação técnica continua orientando a escolha; conflito de horário, sala inativa, calendário e autorização permanecem bloqueantes. Sem alteração no banco.
 
+## DC-20 — Simplificação do Planejamento Semestral (2026-11-29)
+
+- **Situação:** confirmada por solicitação explícita do responsável pelo projeto; complemento da Etapa 3.
+- O semestre fica no topo e vale para toda a tela. Planejamentos são agrupados por turma, UC e instrutor; cada capacidade informa seus dias e recursos.
+- Os recursos catalogados da UC/capacidade preenchem o planejamento com a maior quantidade exigida por item. O instrutor pode ajustar ou remover esses itens somente na proposta. As exigências técnicas restantes, permissões, calendário e conflitos continuam validados.
+- Novas propostas guardam a escolha completa dos recursos; propostas existentes continuam herdando os requisitos anteriores até serem corrigidas. Reservas e catálogo não mudam. A migration `PlanningCapabilityResourceOverrides` acrescenta o indicador dessa escolha, com padrão falso para preservar os registros existentes.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**

@@ -84,7 +84,7 @@ public static partial class ApiEndpoints
                         p.RoomId, RoomName = p.Room == null ? "Sem sala (EAD)" : p.Room.Name,
                         p.ShiftId, ShiftName = p.Shift.Name, p.StartDate, p.EndDate,
                         p.Status, p.DecidedById, p.DecidedAtUtc, p.RejectionReason,
-                        p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers,
+                        p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers, p.UseResourceOverrides,
                         Resources = p.Resources.Select(r => new { r.ResourceCatalogItemId, r.ResourceCatalogItem.Name, r.Quantity }) }) });
         });
         api.MapGet("/{id:int}/capabilities", async (int id, int assignmentId,
@@ -436,8 +436,8 @@ public static partial class ApiEndpoints
                     proposal.WorkloadHours ?? 0, proposal.RoomId, proposal.NeedsStudentComputers,
                     proposal.Resources.Select(r => new BookingResourceInput(r.ResourceCatalogItemId, r.Quantity)).ToList()));
                 var need = Need(booking);
-                var result = BookingEnvironment(booking, requirement, room, proposal.EndDate, need, unitResources,
-                    await BookingSoftwareNames(db, need));
+                var result = PlanningEnvironment(booking, requirement, room, proposal.EndDate, need, unitResources,
+                    await BookingSoftwareNames(db, need), proposal.UseResourceOverrides);
                 var acceptedReasons = BookingTechnicalException.Pedagogical(requirement, room, result, need);
                 if (result.Classification != "Compatible" && acceptedReasons is null)
                     proposalBlocks.Add("Compatibilidade técnica insuficiente: " + string.Join("; ", result.Findings.Where(f => f.Status != "Met").Select(f => f.Detail)));

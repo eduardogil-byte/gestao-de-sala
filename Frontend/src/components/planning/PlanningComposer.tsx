@@ -6,10 +6,10 @@ import { localDate, resultMessage } from "../../lib/utils";
 import type { Semester } from "../../types";
 
 type Resource = { resourceCatalogItemId: number; quantity: number };
-type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number };
+type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[] };
 type Option = { id: number; classGroupId: number; className: string; unitName: string; plannedHours: number | null;
   weekday: number | null; isEad: boolean; capabilities: Capability[]; nextStartDate?: string | null; alreadyPlannedHours?: number };
-type Line = { capabilityId: number; hours: number; roomId: number | null; needsStudentComputers: boolean; resources: Resource[] };
+type Line = { capabilityId: number; hours: number; roomId: number | null; needsStudentComputers: boolean; resources: Resource[]; weekdaysMask: number; useResourceOverrides: boolean };
 type Suggestion = { id: number; name: string; classification: string; available: boolean; reasons: string[]; technicalExceptionAvailable?: boolean; technicalReasons?: string[] };
 const canChooseRoom = (room: Suggestion) => room.available && (room.classification === "Compatible" || room.technicalExceptionAvailable === true);
 type Prepared = { capabilityId: number; capabilityName: string; hours: number; startDate: string; endDate: string;
@@ -17,7 +17,7 @@ type Prepared = { capabilityId: number; capabilityName: string; hours: number; s
 type Preview = { allowed: boolean; blocks: string[]; warnings: string[]; lines: Prepared[] };
 export type PlanningEdit = { id: number; assignmentId: number; curricularCapabilityId: number | null;
   workloadHours?: number | null; startDate: string; weekdaysMask?: number | null; roomId: number | null;
-  needsStudentComputers?: boolean; resources?: Resource[] };
+  needsStudentComputers?: boolean; resources?: Resource[]; useResourceOverrides?: boolean };
 
 export function PlanningComposer({ planId, semester, editing, onSaved, onCancel }: {
   planId: number; semester: Semester; editing?: PlanningEdit | null; onSaved: () => Promise<void>; onCancel: () => void;
@@ -54,8 +54,15 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
     if (item && editing) {
       setClassId(String(item.classGroupId)); setAssignmentId(String(item.id));
       setStartDate(editing.startDate); setMask(editing.weekdaysMask ?? 2);
+      const defaults = item.capabilities.find(c => c.id === editing.curricularCapabilityId)?.resources ?? [];
+      const inherited = new Map(defaults.map(r => [r.resourceCatalogItemId, { ...r }]));
+      for (const resource of editing.resources ?? []) inherited.set(resource.resourceCatalogItemId, {
+        ...resource, quantity: Math.max(resource.quantity, inherited.get(resource.resourceCatalogItemId)?.quantity ?? 0)
+      });
+      const resources = editing.useResourceOverrides ? editing.resources ?? [] : [...inherited.values()];
       setLines([{ capabilityId: editing.curricularCapabilityId!, hours: editing.workloadHours!, roomId: editing.roomId,
-        needsStudentComputers: editing.needsStudentComputers ?? false, resources: editing.resources ?? [] }]);
+        needsStudentComputers: editing.needsStudentComputers ?? false, resources,
+        weekdaysMask: editing.weekdaysMask ?? 2, useResourceOverrides: true }]);
       setPreview(null); setError("");
     } else if (!editing && options.length === 1) chooseUnit(String(options[0].id));
   }, [editing?.id, options]);
@@ -66,7 +73,9 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
     if (item) { setClassId(String(item.classGroupId)); setMask(1 << (item.weekday ?? 1));
       if (item.nextStartDate) setStartDate(item.nextStartDate <= semester.endDate ? item.nextStartDate : semester.endDate);
     }
-    setLines(item?.capabilities.map(c => ({ capabilityId: c.id, hours: c.remainingHours ?? c.requiredHours, roomId: null, needsStudentComputers: false, resources: [] })) ?? []);
+    setLines(item?.capabilities.map(c => ({ capabilityId: c.id, hours: c.remainingHours ?? c.requiredHours, roomId: null,
+      needsStudentComputers: false, resources: (c.resources ?? []).map(r => ({ ...r })),
+      weekdaysMask: 1 << (item.weekday ?? 1), useResourceOverrides: true })) ?? []);
   }
   function update(id: number, value: Partial<Line>) { invalidate(); setLines(old => old.map(l => l.capabilityId === id ? { ...l, ...value } : l)); }
   const payload = () => ({ assignmentId: Number(assignmentId), startDate, weekdaysMask: mask,
@@ -110,34 +119,37 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   }
   const canSave = preview?.allowed && preview.lines.every(l => l.isEad || lines.find(row => row.capabilityId === l.capabilityId)?.roomId);
   return <section className="courses-panel planning-section planning-composer" aria-label="Preparar proposta">
-    <div className="curriculum-section-head"><div><h3>{editing ? "Corrigir proposta" : "Planejar minhas aulas"}</h3><p>Escolha a UC, confira a carga e envie para revisão. As datas são calculadas pelo calendário letivo.</p></div></div>
+    <div className="curriculum-section-head"><div><h3>{preview ? "Conferir e enviar" : editing ? "Corrigir planejamento" : "Planejar minhas aulas"}</h3><p>{preview ? "Confira os encontros e os ambientes antes de enviar ao Admin." : "Escolha a turma e a UC. Ajuste as capacidades; o sistema calcula as datas."}</p></div></div>
     {loading ? <p role="status">Carregando UCs atribuídas…</p> : <>
       {error && <div ref={errorRef} role="alert" tabIndex={-1} className="course-error">{error}</div>}
       {!options.length && <p>Nenhuma UC ativa atribuída neste semestre. Solicite a atribuição ao Admin.</p>}
-      <fieldset disabled={busy} className="planning-composer-fields">
+      <fieldset disabled={busy} hidden={preview !== null} className="planning-composer-fields">
         <div className="grade-filters">
           <label>Turma<select value={classId} onChange={e => { setClassId(e.target.value); const units = options.filter(o => String(o.classGroupId) === e.target.value); chooseUnit(units.length === 1 ? String(units[0].id) : ""); }}><option value="">Selecione</option>{classes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
           <label>UC atribuída<select value={assignmentId} onChange={e => chooseUnit(e.target.value)}><option value="">Selecione</option>{options.filter(o => String(o.classGroupId) === classId).map(o => <option key={o.id} value={o.id}>{o.unitName}</option>)}</select></label>
           <label>Primeira data disponível<input type="date" value={startDate} min={semester.startDate} max={semester.endDate} onChange={e => { invalidate(); setStartDate(e.target.value); }} /></label>
         </div>
         {option && <>
-          <fieldset className="planning-weekday-choices"><legend>Dias da semana {option.weekday != null && "· definidos na atribuição"}</legend>{["Seg", "Ter", "Qua", "Qui", "Sex"].map((day, i) => <label key={day}><input type="checkbox" disabled={option.weekday != null} checked={!!(mask & (1 << (i + 1)))} onChange={() => { invalidate(); setMask(old => old ^ (1 << (i + 1))); }} />{day}</label>)}</fieldset>
-          <p className="academic-note">{option.isEad ? "EAD · não ocupa ambiente físico." : "Presencial · um turno por encontro."} CH desta proposta: <strong>{formatNumber(lines.reduce((sum, l) => sum + (Number(l.hours) || 0), 0))} h</strong>. UC: {option.plannedHours ?? "—"} h · já planejadas: {option.alreadyPlannedHours ?? 0} h. Capacidades seguem a ordem abaixo; use 0 h para deixá-las para uma complementação.</p>
+          <p className="academic-note">{option.isEad ? "EAD, sem ocupação de sala." : "Presencial, 4 h por encontro quando o turno não tem configuração própria."} Planejando <strong>{formatNumber(lines.reduce((sum, l) => sum + (Number(l.hours) || 0), 0))} h</strong> de {option.plannedHours ?? "—"} h da UC. Já planejadas: {option.alreadyPlannedHours ?? 0} h.</p>
+          <p className="academic-note">As capacidades seguem a ordem abaixo. Use 0 h para planejar uma capacidade depois.</p>
           {!lines.length && <p className="course-error">Cadastre as capacidades da UC antes de planejar.</p>}
           {lines.map(line => <article className="planning-capability" key={line.capabilityId}>
             <div className="planning-capability-main"><strong>{option.capabilities.find(c => c.id === line.capabilityId)?.description ?? `Capacidade ${line.capabilityId}`}</strong><label>CH planejada<input type="number" min="0" max="10000" step="0.01" value={line.hours} onChange={e => update(line.capabilityId, { hours: Number(e.target.value) })} /></label></div>
-            {!option.isEad && <details><summary>Recursos adicionais</summary><p className="academic-note">Os requisitos da UC, da capacidade e da atribuição já serão considerados, como nas reservas.</p>
-              <label className="planning-checkbox"><input type="checkbox" checked={line.needsStudentComputers} onChange={e => update(line.capabilityId, { needsStudentComputers: e.target.checked })} />Um computador por aluno</label>
+            <fieldset className="planning-weekday-choices"><legend>Dias desta capacidade{option.weekday != null && " (definidos na atribuição)"}</legend>{["Seg", "Ter", "Qua", "Qui", "Sex"].map((day, i) => <label key={day}><input type="checkbox" disabled={option.weekday != null} checked={!!(line.weekdaysMask & (1 << (i + 1)))} onChange={() => update(line.capabilityId, { weekdaysMask: line.weekdaysMask ^ (1 << (i + 1)) })} />{day}</label>)}</fieldset>
+            {lines.length > 1 && line === lines[0] && option.weekday == null && <button type="button" className="planning-text-button" onClick={() => { invalidate(); setLines(old => old.map(l => ({ ...l, weekdaysMask: line.weekdaysMask }))); }}>Usar estes dias nas outras capacidades</button>}
+            {!option.isEad && <div className="planning-capability-resources"><h4>Recursos desta capacidade</h4><p className="academic-note">Preenchidos pelo cadastro do Admin. Ajustes e remoções valem somente neste planejamento.</p>
+              {!line.resources.length && <p className="academic-note">Nenhum recurso selecionado.</p>}
               {line.resources.map((resource, index) => <div className="planning-resource" key={index}>
                 <label>Recurso<select value={resource.resourceCatalogItemId} onChange={e => update(line.capabilityId, { resources: line.resources.map((r, i) => i === index ? { ...r, resourceCatalogItemId: Number(e.target.value) } : r) })}><option value="0">Selecione</option>{catalog.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
                 <label>Quantidade<input type="number" min="1" max="100000" value={resource.quantity} onChange={e => update(line.capabilityId, { resources: line.resources.map((r, i) => i === index ? { ...r, quantity: Number(e.target.value) } : r) })} /></label>
                 <button type="button" className="course-secondary" onClick={() => update(line.capabilityId, { resources: line.resources.filter((_, i) => i !== index) })}>Remover</button>
               </div>)}
               <button type="button" className="course-secondary" onClick={() => update(line.capabilityId, { resources: [...line.resources, { resourceCatalogItemId: 0, quantity: 1 }] })}>Adicionar recurso</button>
-            </details>}
+              <details><summary>Computadores para os alunos</summary><label className="planning-checkbox"><input type="checkbox" checked={line.needsStudentComputers} onChange={e => update(line.capabilityId, { needsStudentComputers: e.target.checked })} />Um computador por aluno</label></details>
+            </div>}
           </article>)}
         </>}
-        {!preview && <button type="button" className="course-primary" disabled={!option || !mask || !lines.some(l => l.hours > 0)} onClick={() => void check()}>{busy ? "Conferindo…" : "Conferir datas e ambientes"}</button>}
+        {!preview && <button type="button" className="course-primary" disabled={!option || !lines.some(l => l.hours > 0) || lines.some(l => l.hours > 0 && !l.weekdaysMask)} onClick={() => void check()}>{busy ? "Conferindo…" : "Conferir datas e ambientes"}</button>}
       </fieldset>
       {preview && <div className="planning-conference">
         <h4>Conferência do planejamento</h4>

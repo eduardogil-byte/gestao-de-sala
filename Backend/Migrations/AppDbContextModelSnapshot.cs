@@ -1138,6 +1138,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<bool>("UseResourceOverrides")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("WeekdaysMask")
                         .HasColumnType("int");
 
