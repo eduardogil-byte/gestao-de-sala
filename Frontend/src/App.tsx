@@ -47,6 +47,7 @@ import { SemesterPlanning } from "./pages/SemesterPlanning";
 import { Bookings } from "./pages/Bookings";
 import { Loans } from "./pages/Loans";
 import { Notifications } from "./pages/Notifications";
+import { NotificationPopover } from "./components/NotificationPopover";
 import { DataProvider, useData } from "./lib/data";
 import { post, read, tokenStore } from "./lib/api";
 import { localDate, nextDate, resultMessage } from "./lib/utils";
@@ -97,6 +98,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   const [collapsed, setCollapsed] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [accountOpen, setAccountOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem("salagest-theme") !== "light");
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const accountHeaderRef = useRef<HTMLButtonElement>(null);
@@ -254,6 +256,11 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   }, [reloadAgenda]);
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   const open = (p: string) => {
+    if (p === "notifications") {
+      setNotificationsOpen(true); setAccountOpen(false); setMenu(false);
+      return;
+    }
+    setNotificationsOpen(false);
     if (p === "pedagogical-catalog" && page !== p) {
       window.history.replaceState({ ...window.history.state, catalogReturnPage: page }, "");
       const url = new URL(window.location.href);
@@ -296,6 +303,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   const navigation = getNavigationSections(admin);
   const current = navigation.flatMap((section) => section.items).find((item) => item.page === page);
   const openAccount = () => {
+    setNotificationsOpen(false);
     const next = !accountOpen;
     setAccountOpen(next);
     if (next) window.requestAnimationFrame(() => firstAccountActionRef.current?.focus());
@@ -436,23 +444,14 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             >
               <RefreshCcw size={18} />
             </button>
-            <button
-              title="Notificações"
-              aria-label={
-                unread
-                  ? `Ver notificações: ${unread} não lidas`
-                  : "Ver notificações"
-              }
-              onClick={() => open("notifications")}
-              className="rounded-xl min-w-11 min-h-11 flex items-center justify-center text-slate-200 hover:bg-white/10 relative"
-            >
-              <Bell size={19} />
-              {unread !== null && unread > 0 && (
-                <span className="absolute -right-1 -top-1 rounded-full bg-rose-600 text-white text-[10px] font-bold min-w-5 h-5 px-1 flex items-center justify-center">
-                  {unread > 99 ? "99+" : unread}
-                </span>
-              )}
-            </button>
+            <NotificationPopover open={notificationsOpen} unread={unread}
+              onOpenChange={value => { setNotificationsOpen(value); if (value) setAccountOpen(false); }}
+              openRelated={(type, id) => {
+                const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
+                  SemesterPlan: "semester-planning", PlanProposal: "semester-planning",
+                  Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
+                if (target) { setRelated({ page: target, id }); setPage(target); }
+              }} />
             <div className="hidden sm:block h-9 w-px bg-[#32435f]" />
             <div ref={accountAreaRef} className="relative">
               <button ref={accountHeaderRef} type="button" onClick={openAccount} aria-label="Opções da conta" aria-expanded={accountOpen} aria-controls="account-actions" className="flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[#17243a] text-sm font-bold text-white hover:bg-[#243754] focus-visible:outline-2 focus-visible:outline-sky-300">

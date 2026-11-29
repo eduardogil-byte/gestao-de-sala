@@ -34,7 +34,6 @@ const sections: NavigationSection[] = [
     title: "Visão geral",
     items: [
       { page: "dashboard", label: "Visão geral", icon: "dashboard" },
-      { page: "notifications", label: "Notificações", icon: "bell" },
     ],
   },
   {
@@ -87,7 +86,6 @@ export function getNavigationSections(isAdmin: boolean): NavigationSection[] {
       { title: "Planejamento", icon: "planning", items: [item("semester-planning"), item("schedules")] },
       { title: "Agenda", icon: "calendar", items: [item("room-timeline"), item("instructor-agenda"), item("bookings"), ...(loansEnabled ? [item("loans")] : [])] },
       { title: "Gestão", icon: "opportunity", items: [item("opportunities"), item("imports"), item("exports")] },
-      { title: "Notificações", items: [item("notifications")] },
     ];
   }
   return sections

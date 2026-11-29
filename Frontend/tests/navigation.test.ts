@@ -40,3 +40,8 @@ test("rótulo da agenda docente depende do perfil", () => {
   assert.equal(admin?.label, "Agenda dos Instrutores");
   assert.equal(admin?.teacherLabel, "Minha Agenda");
 });
+
+test("notificações ficam fora do menu lateral dos dois perfis", () => {
+  assert.ok(!itemsFor(true).includes("notifications"));
+  assert.ok(!itemsFor(false).includes("notifications"));
+});
