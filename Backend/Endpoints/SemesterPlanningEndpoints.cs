@@ -447,7 +447,7 @@ public static partial class ApiEndpoints
                 var currentBlocks = new List<string>(proposalBlocks);
                 if (proposal.IsEad ? day.Kind is not (AcademicDayKind.Presential or AcademicDayKind.Ead) : !day.CountsAsPresential) continue;
                 if (remaining <= 0) break;
-                var hours = proposal.WorkloadHours is null ? (decimal?)null : Math.Min(remaining, proposal.Shift.PedagogicalHours!.Value);
+                var hours = proposal.WorkloadHours is null ? (decimal?)null : Math.Min(remaining, proposal.Shift.PedagogicalHours ?? 4m);
                 if (hours is decimal allocated) remaining -= allocated;
                 var start = date.ToDateTime(proposal.Shift.StartsAt);
                 var end = date.ToDateTime(proposal.Shift.EndsAt);

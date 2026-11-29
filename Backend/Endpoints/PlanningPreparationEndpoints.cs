@@ -163,6 +163,7 @@ public static partial class ApiEndpoints
             .Include(a => a.CurricularUnit).FirstOrDefaultAsync(a => a.Id == input.AssignmentId);
         var shiftId = assignment?.PreferredShiftId ?? assignment?.ClassGroup.ShiftId;
         var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
+        if (shift is not null) shift.PedagogicalHours ??= 4m;
         PreparationResult Result() => new(assignment, shift, lines, blocks, warnings);
         if (assignment is null || assignment.EndedAtUtc != null || assignment.CurricularUnitId == null ||
             assignment.ClassGroup.SemesterId != plan.SemesterId ||

@@ -101,6 +101,8 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 
 ## DC-17 — Planejamento Semestral do MVP (2026-11-29)
 
+- Complemento solicitado: no Planejamento, turno sem horas pedagógicas configuradas usa 4 h por encontro. Valores personalizados prevalecem; o padrão não altera registros existentes no banco.
+
 - Pedido explícito do responsável: instrutor distribui CH por capacidade, informa recursos adicionais, início e dias; Admin revisa, aprova, rejeita, retira rejeitadas e publica complementações.
 - A CH informada pertence à proposta; não altera o catálogo. O cálculo usa as horas pedagógicas configuradas do turno e o calendário da turma. O último encontro pode ter CH pedagógica parcial, mas a ocupação física continua sendo do turno inteiro.
 - Publicadas permanecem imutáveis. Novas propostas complementam o mesmo semestre; somente novas aprovadas são publicadas. Retirada e substituição preservam dados, decisões e auditoria. Uma aprovada ainda não publicada pode ser rejeitada com motivo para correção.

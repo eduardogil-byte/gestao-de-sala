@@ -369,6 +369,33 @@ public sealed class SemesterPlanningTests
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<AppDbContext>().PlanProposals.ToListAsync());
     }
 
+    [Theory]
+    [InlineData(null, 4)]
+    [InlineData(6, 6)]
+    public async Task PlanningDefaultsToFourHoursAndPreservesConfiguredValue(int? configured, int expected)
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var shift = await db.Shifts.SingleAsync();
+        shift.PedagogicalHours = configured;
+        await db.SaveChangesAsync();
+        var plan = await host.CreatePlan(); host.AsTeacher();
+        var input = PreparedInput(host, capabilities, "2027-03-01");
+        var response = await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepare", input);
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(preview.GetProperty("allowed").GetBoolean());
+        Assert.Equal(expected, preview.GetProperty("lines")[0].GetProperty("dates")[0].GetProperty("hours").GetDecimal());
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", input)).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+        Assert.Equal(expected, (await db.Set<PlanProposalMeeting>().OrderBy(m => m.Id).FirstAsync()).Hours);
+        Assert.Equal(configured is int hours ? (decimal?)hours : null,
+            await db.Shifts.AsNoTracking().Select(s => s.PedagogicalHours).SingleAsync());
+    }
+
     private static object PreparedInput(Host host, int[] capabilities, string start, bool ead = false) => new {
         assignmentId = host.AssignmentId, startDate = start, weekdaysMask = 10, submit = true,
         lines = capabilities.Select((id, i) => new { capabilityId = id, hours = i == 0 ? 8 : 4,
