@@ -169,7 +169,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             { x.ClassGroupId, x.TeacherId, x.CurricularUnitId, x.Weekday, x.PreferredShiftId })
             .IsUnique().HasFilter("[CurricularUnitId] IS NOT NULL AND [EndedAtUtc] IS NULL");
         b.Entity<TeachingAssignment>().ToTable(t => t.HasCheckConstraint("CK_Assignments_PedagogicalSlot",
-            "[CurricularUnitId] IS NULL OR ([Weekday] IS NOT NULL AND [Weekday] BETWEEN 1 AND 5 AND [PreferredShiftId] IS NOT NULL)"));
+            "[CurricularUnitId] IS NULL OR [Weekday] IS NULL OR ([Weekday] BETWEEN 1 AND 5 AND [PreferredShiftId] IS NOT NULL)"));
         b.Entity<Semester>().Property(x => x.Name).HasMaxLength(100);
 
         b.Entity<GroupSoftware>().HasKey(x => new { x.ComputerGroupId, x.SoftwareId });

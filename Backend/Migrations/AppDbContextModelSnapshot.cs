@@ -1823,7 +1823,7 @@ namespace SalaGest.Api.Migrations
 
                     b.ToTable("Assignments", t =>
                         {
-                            t.HasCheckConstraint("CK_Assignments_PedagogicalSlot", "[CurricularUnitId] IS NULL OR ([Weekday] IS NOT NULL AND [Weekday] BETWEEN 1 AND 5 AND [PreferredShiftId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Assignments_PedagogicalSlot", "[CurricularUnitId] IS NULL OR [Weekday] IS NULL OR ([Weekday] BETWEEN 1 AND 5 AND [PreferredShiftId] IS NOT NULL)");
                         });
                 });
 

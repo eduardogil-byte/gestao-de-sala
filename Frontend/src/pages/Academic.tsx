@@ -7,12 +7,15 @@ import {
   Search,
   SlidersHorizontal,
   ChevronDown,
+  Info,
+  CalendarDays,
 } from "lucide-react";
 import { useData } from "../lib/data";
 import { post, put, read } from "../lib/api";
 import { dateBR, resultMessage } from "../lib/utils";
 import { NeedFields, defaultNeed } from "../components/NeedFields";
 import { semesterDates } from "../lib/semesterDates";
+import { AcademicCalendarEditor } from "../components/AcademicCalendarEditor";
 import { ClassContinuationForm } from "../components/ClassContinuationForm";
 import {
   Card,
@@ -35,8 +38,8 @@ type ClassUnits = { legacyWithoutModule: boolean; presentialHours: number; eadHo
   links?: { assignments: number; bookings: number; occupations: number; plans: number } | null;
   previousUnits?: { curricularUnitId: number; code: string; name: string }[];
   unitsWithoutHours: number; units: (UnitOffer & { code: string; name: string; plannedHours: number | null;
-    resources: UnitResource[]; teacherId: string | null })[] };
-type EligibleTeacher = { teacherId: string; displayName: string };
+    resources: UnitResource[]; teacherId: string | null; qualificationWarning?: boolean })[] };
+type EligibleTeacher = { teacherId: string; displayName: string; qualificationWarning?: boolean };
 type ShiftPreview = { classId: number; currentShiftId: number | null; currentShiftName: string | null;
   shiftId: number; shiftName: string; links: { label: string; count: number }[]; previewToken: string };
 
@@ -45,6 +48,16 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const confirm = useConfirmation();
   const createBaseline = useRef("");
   const { data, reload } = useData();
+  const [myClassIds, setMyClassIds] = useState<number[]>([]);
+  useEffect(() => {
+    if (admin) return;
+    let active = true;
+    setMyClassIds([]);
+    read<{ classGroupId: number }[]>("/bookings/pedagogical-options")
+      .then(rows => { if (active) setMyClassIds(rows.map(row => row.classGroupId)); })
+      .catch(cause => { if (active) setError(resultMessage(cause)); });
+    return () => { active = false; };
+  }, [admin, user.id, data.assignments]);
   const [tab, setTab] = useState<"classes" | "semesters">("classes");
   const [query, setQuery] = useState("");
   const [semesterFilter, setSemesterFilter] = useState("");
@@ -67,6 +80,8 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
   }, [filtersOpen]);
   const [createModal, setCreateModal] = useState<"class" | "semester" | null>(null);
+  const [calendarSemesterId, setCalendarSemesterId] = useState<number | null>(null);
+  const calendarCloseGuard = useRef<(() => Promise<boolean>) | null>(null);
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [year, setYear] = useState(new Date().getFullYear());
   const [term, setTerm] = useState(new Date().getMonth() < 6 ? 1 : 2);
@@ -190,8 +205,11 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
     if (!assignmentClassId || !assignmentUnitId || !assignmentTeacherId || action) return;
     setAction("offered-unit"); setOfferingError(""); setSuccess(""); setUnitSuccess(null);
     try {
+      const previousTeacher = offeredUnits?.units.find(unit => String(unit.curricularUnitId) === assignmentUnitId)?.teacherId;
+      if (previousTeacher && previousTeacher !== assignmentTeacherId && !await confirm({ title: "Alterar instrutor?", message: "O novo instrutor será usado nas próximas reservas e propostas. Ocupações já confirmadas e o histórico serão preservados.", confirmLabel: "Alterar instrutor" })) return;
       await put(`/classes/${assignmentClassId}/units/${assignmentUnitId}/teacher`, { teacherId: assignmentTeacherId });
       const updated = await read<ClassUnits>(`/classes/${assignmentClassId}/units`);
+      await reload();
       setOfferedUnits(updated);
       if (expandedClassId === Number(assignmentClassId)) setClassUnits(updated);
       const teacherName = eligibleTeachers.find((item) => item.teacherId === assignmentTeacherId)?.displayName ?? "Instrutor";
@@ -538,10 +556,13 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
               <option value="">Selecione o instrutor</option>{eligibleTeachers.map((item) =>
                 <option key={item.teacherId} value={item.teacherId}>{item.displayName}</option>)}</select></Field>
           </div>
-          <p className="text-sm text-muted-ink">Selecione quem ministrará esta UC nesta turma. A habilitação é cadastrada no perfil do instrutor.</p>
+          {eligibleTeachers.find(item => item.teacherId === assignmentTeacherId)?.qualificationWarning &&
+            <Notice type="info" message="Habilitação desta UC não cadastrada no perfil. Você pode atribuir o instrutor." />}
+          <details className="text-sm"><summary aria-label="Sobre o instrutor da UC" className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded text-muted-ink"><Info size={18} aria-hidden="true" /></summary>
+            <p className="text-muted-ink">Este vínculo é usado nas turmas, reservas e planejamento. Habilitações podem ser atualizadas no perfil do instrutor.</p></details>
           {offeredUnits?.legacyWithoutModule && <Notice type="info" message="Turma anterior sem módulo vinculado; suas atribuições existentes permanecem disponíveis abaixo." />}
           {eligibleLoading && <p role="status" className="muted">Carregando instrutores…</p>}
-          {assignmentUnitId && !eligibleLoading && eligibleTeachers.length === 0 && !offeringError && <p className="muted">Nenhum instrutor habilitado. Cadastre a habilitação para este curso e esta UC no perfil do instrutor.</p>}
+          {assignmentUnitId && !eligibleLoading && eligibleTeachers.length === 0 && !offeringError && <p className="muted">Nenhum instrutor cadastrado. Cadastre um instrutor para continuar.</p>}
           {assignmentUnitId && offeredUnits?.units.find((item) => item.curricularUnitId === Number(assignmentUnitId))?.teacherId &&
             <p className="muted">Responsável atual: {data.teachers.find((teacher) => teacher.id === offeredUnits.units.find((item) =>
               item.curricularUnitId === Number(assignmentUnitId))?.teacherId)?.displayName ?? "Instrutor cadastrado"}</p>}
@@ -682,18 +703,19 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
             </div>
           </form>
         </Card>);
+  const legacyAssignments = data.assignments.filter(item => item.curricularUnitId == null || item.weekday != null);
   const legacyHistory = (<Card className="overflow-hidden">
           <div className="p-5 border-b border-slate-100 flex justify-between">
             <h3 className="section-title">Disciplinas atribuídas</h3>
             <span className="text-xs text-slate-400">
-              {data.assignments.length} atribuições
+              {legacyAssignments.length} atribuições
             </span>
           </div>
-          {data.assignments.length === 0 ? (
+          {legacyAssignments.length === 0 ? (
             <Empty text="Cadastre uma disciplina para gerar a grade." />
           ) : (
             <div>
-              {data.assignments.map((a) => (
+              {legacyAssignments.map((a) => (
                 <div
                   key={a.id}
                   className="p-4 border-b border-slate-100 last:border-0 flex items-start gap-3"
@@ -732,13 +754,16 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
         </Card>);
   const selectedClass = data.classes.find((item) => item.id === expandedClassId);
   const filterCount = Number(!!semesterFilter) + Number(!!shiftFilter) + Number(!!courseFilter);
-  const visibleClasses = data.classes.filter((item) => (!semesterFilter || item.semesterId === Number(semesterFilter)) &&
+  const accessibleClasses = data.classes.filter(item => admin || myClassIds.includes(item.id) ||
+    data.assignments.some(a => a.classGroupId === item.id && a.teacherId === user.id && a.endedAtUtc == null));
+  const visibleSemesters = data.semesters.filter(item => admin || accessibleClasses.some(group => group.semesterId === item.id));
+  const visibleClasses = accessibleClasses.filter((item) => (!semesterFilter || item.semesterId === Number(semesterFilter)) &&
     (!shiftFilter || item.shiftId === Number(shiftFilter)) && (!courseFilter || item.courseId === Number(courseFilter)) &&
     `${item.code ?? ""} ${item.name}`.toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR")));
   const openClass = (id: number) => { setExpandedClassId(id); setAssignmentClassId(String(id)); setAssignmentUnitId(""); setEditingClass(null); setOfferingError(""); setError(""); };
   const tabs = [{ key: "classes", label: "Turmas" }, { key: "semesters", label: "Semestres" }] as const;
   return <div className="space-y-5">
-    <Title title="Turmas e semestres" />
+    <Title title={admin ? "Turmas e semestres" : "Minhas turmas"} />
     {success && !selectedClass && <Notice type="success" message={success} onClose={() => setSuccess("")} />}
     {error && !createModal && !selectedClass && <Notice message={error} onClose={() => setError("")} />}
     <div role="tablist" aria-label="Turmas e semestres" className="flex gap-2 border-b border-line pb-3">
@@ -834,8 +859,18 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                                 : admin ? "Sem instrutor definido" : "Não informado"}</p></div>
                             {admin && assignmentUnitId !== String(unit.curricularUnitId) && <button type="button" className="btn-secondary justify-self-start sm:justify-self-end" disabled={!!action} onClick={async () => { if (!await discardChanges(!!assignmentTeacherId)) return; setOfferingError(""); setAssignmentUnitId(String(unit.curricularUnitId)); }}>{unit.teacherId ? "Alterar instrutor" : "Definir instrutor"}</button>}
                             </div>
+                            {unit.qualificationWarning && <Notice type="info" message="Habilitação desta UC não cadastrada no perfil do instrutor." />}
                             {unitSuccess?.id === unit.curricularUnitId && <p role="status" className="rounded-lg border border-line bg-canvas p-3 text-sm text-ink">{unitSuccess.message}</p>}
                             {admin && assignmentUnitId === String(unit.curricularUnitId) && <section aria-label={`Definir instrutor de ${unit.name}`}>{assignmentForm}</section>}
+                            {admin && <Field label={`Modalidade de ${unit.name}`}><select className="field" value={unit.deliveryMode === "Presencial" ? "Presencial" : unit.eadScheduleMode ?? "SemHorarioFixo"} disabled={!!action}
+                              onChange={async event => {
+                                const value = event.target.value;
+                                if (value !== "Presencial" && !await confirm({ title: "Definir UC em EAD?", message: "Novas reservas e publicações não ocuparão ambientes físicos para esta UC. As ocupações existentes serão preservadas.", confirmLabel: "Definir EAD" })) return;
+                                setAction("modality"); setClassUnitsError("");
+                                try { await put(`/classes/${selectedClass.id}/units/${unit.curricularUnitId}/delivery-mode`, { curricularUnitId: unit.curricularUnitId, deliveryMode: value === "Presencial" ? "Presencial" : "Ead", eadScheduleMode: value === "Presencial" ? null : value });
+                                  setClassUnits(await read<ClassUnits>(`/classes/${selectedClass.id}/units`)); await reload();
+                                } catch (cause) { setClassUnitsError(resultMessage(cause)); } finally { setAction(""); }
+                              }}><option value="Presencial">Presencial</option><option value="SemHorarioFixo">EAD sem horário fixo</option><option value="HorarioDefinido">EAD com horário definido</option></select></Field>}
                             {unit.resources.length > 0 && <details className="text-sm">
                               <summary className="min-h-11 cursor-pointer rounded py-3 font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">Ver recursos ({unit.resources.length})</summary>
                               <ul className="space-y-2 pt-2 text-muted-ink">{unit.resources.map((resource) => <li key={resource.resourceCatalogItemId} className="break-words">{resource.name} · Quantidade: {resource.quantity}</li>)}</ul>
@@ -875,10 +910,14 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
     </section>
     <section role="tabpanel" id="academic-panel-semesters" aria-labelledby="academic-tab-semesters" hidden={tab !== "semesters"}>
       <Card className="p-4 sm:p-5 space-y-4"><div className="flex items-center justify-between gap-3"><h2 className="section-title">Semestres cadastrados</h2>{admin && <button type="button" className="btn-primary" onClick={() => openCreate("semester")}>Novo semestre</button>}</div>
-        {!data.semesters.length ? <Empty text="Comece cadastrando um semestre." /> : <ul className="space-y-3">{data.semesters.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-4"><div><strong className="text-ink">{item.name}</strong><p className="muted">{dateBR(item.startDate)} a {dateBR(item.endDate)} · {data.classes.filter((row) => row.semesterId === item.id).length} turmas</p></div>
+        {!data.semesters.length ? <Empty text="Comece cadastrando um semestre." /> : <ul className="space-y-3">{visibleSemesters.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-4"><div><strong className="text-ink">{item.name}</strong><p className="muted">{dateBR(item.startDate)} a {dateBR(item.endDate)} · {data.classes.filter((row) => row.semesterId === item.id).length} turmas</p></div>
+          <button type="button" className="btn-secondary" onClick={() => setCalendarSemesterId(item.id)}><CalendarDays size={17} aria-hidden="true" />Calendário letivo</button>
         </li>)}</ul>}
       </Card>
     </section>
+    {calendarSemesterId !== null && <Modal title={`Calendário letivo · ${data.semesters.find(item => item.id === calendarSemesterId)?.name ?? ""}`} width="max-w-2xl" onClose={async () => {
+      if (!calendarCloseGuard.current || await calendarCloseGuard.current()) setCalendarSemesterId(null);
+    }}><AcademicCalendarEditor semesterId={calendarSemesterId} closeGuardRef={calendarCloseGuard} readOnly={!admin} /></Modal>}
     {admin && continuingClass && <ClassContinuationForm source={continuingClass} semesters={data.semesters} shifts={data.shifts}
       history={classHistory} courseName={courses.find((item) => item.id === continuingClass.courseId)?.name ?? "Curso não vinculado"}
       onClose={() => setContinuingClass(null)} onCreated={async (id) => {

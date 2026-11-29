@@ -76,8 +76,8 @@ export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
   </div></div>;
 }
 
-function Fold({ icon, title, subtitle, badge, tone = "is-ok", children }: { icon: ReactNode; title: string; subtitle: string; badge: string; tone?: string; children: ReactNode }) {
-  return <details className="planning-reference-check-details sgp-fold"><summary><span className="planning-details-icon">{icon}</span><span className="planning-details-text"><strong>{title}</strong><small>{subtitle}</small></span><span className={`planning-details-badge ${tone}`}>{badge}</span><ChevronDown className="planning-details-chevron" size={18} aria-hidden="true" /></summary>{children}</details>;
+function Fold({ icon, title, subtitle, badge, tone = "is-ok", children, open = false }: { icon: ReactNode; title: string; subtitle: string; badge: string; tone?: string; children: ReactNode; open?: boolean }) {
+  return <details open={open} className="planning-reference-check-details sgp-fold"><summary><span className="planning-details-icon">{icon}</span><span className="planning-details-text"><strong>{title}</strong><small>{subtitle}</small></span><span className={`planning-details-badge ${tone}`}>{badge}</span><ChevronDown className="planning-details-chevron" size={18} aria-hidden="true" /></summary>{children}</details>;
 }
 
 // Each selection owns its form, filters and pending requests, including A → B → A.
@@ -85,7 +85,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
   semester: Semester; tab: PlanningTab; onTab: (tab: PlanningTab) => void; onStatus: (status: string) => void;
 }) {
   const semesterId = String(semester.id);
-  const { data } = useData();
+  const { data, reload } = useData();
   const admin = user.roles.includes("Admin");
   const request = useRef(0);
   const mounted = useRef(false);
@@ -230,21 +230,25 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
   const teacherName = (id: string) => data.teachers.find((item) => item.id === id)?.displayName ?? id;
   const className = (id: number) => data.classes.find((item) => item.id === id)?.name ?? `Turma ${id}`;
   const tone = (status: string) => status === "Aprovada" || status === "Publicada" ? "is-confirmed" : status === "Rejeitada" ? "is-warning" : "is-pending";
+  const createPlanButton = ready && !plan && <button type="button" className="course-primary" disabled={busy}
+    onClick={() => void run(async () => { await post(`/semester-plans/${semesterId}`); await reload(); }, "Planejamento criado.")}>Criar planejamento</button>;
 
-  const proposalArea = <Fold icon={<ListChecks size={20} aria-hidden="true" />} title="Propostas do planejamento semestral" subtitle="Propostas de alocação, envio, análise e correção. Não são reservas cotidianas."
+  const proposalArea = <Fold open icon={<ListChecks size={20} aria-hidden="true" />} title="Propostas do planejamento semestral" subtitle="Turmas, datas e ambientes para análise e publicação."
     badge={ready && plan ? `${proposals.length} ${proposals.length === 1 ? "proposta" : "propostas"}${sent ? ` · ${sent} em análise` : ""}` : "Indisponível"} tone={sent ? "is-warning" : "is-ok"}>
-    {!(ready && plan) ? <section className="courses-panel planning-section">{unavailable}</section> : <>
+    {!(ready && plan) ? <section className="courses-panel planning-section">{unavailable}{createPlanButton}</section> : <>
       {!plan.published && assignments.length === 0 && <p className="planning-empty">Nenhuma atribuição pedagógica ativa disponível para você neste semestre.</p>}
       {!plan.published && assignments.length > 0 && <section className="courses-panel planning-section">
         <div className="curriculum-section-head"><div><h3>{editingId ? `Editar proposta #${editingId}` : "Nova proposta"}</h3><p>Selecione a atribuição, o ambiente e o período. Salvar mantém a proposta em rascunho.</p></div></div>
         <div className="grade-filters sgp-form">
-          {choose("Atribuição", assignmentId, (value) => { setAssignmentId(value); setCapabilityId(""); }, "Selecione", assignments.map((item) => [item.id, `${className(item.classGroupId)} · ${item.disciplineName} · ${teacherName(item.teacherId)}`]))}
+          {choose("Turma e UC", assignmentId, (value) => { setAssignmentId(value); setCapabilityId(""); const item = assignments.find(row => String(row.id) === value); setShiftId(item?.preferredShiftId ? String(item.preferredShiftId) : ""); }, "Selecione", assignments.map((item) => [item.id, `${className(item.classGroupId)} · ${item.disciplineName} · ${teacherName(item.teacherId)}`]))}
           {choose("Capacidade (opcional)", capabilityId, setCapabilityId, "Sem capacidade específica", capabilities.map((item) => [item.id, item.description]), busy || !assignmentId)}
           {choose("Ambiente", roomId, setRoomId, "Selecione", data.rooms.filter((item) => item.active).map((item) => [item.id, item.name]))}
           {choose("Turno", shiftId, setShiftId, "Selecione", data.shifts.map((item) => [item.id, item.name]))}
-          <label><span>Início</span><input type="date" value={startDate} disabled={busy} onChange={(event) => setStartDate(event.target.value)} /></label>
-          <label><span>Fim</span><input type="date" value={endDate} disabled={busy} onChange={(event) => setEndDate(event.target.value)} /></label>
+          <label><span>Início</span><input type="date" min={semester.startDate} max={semester.endDate} value={startDate} disabled={busy} onChange={(event) => setStartDate(event.target.value)} /></label>
+          <label><span>Fim</span><input type="date" min={startDate || semester.startDate} max={semester.endDate} value={endDate} disabled={busy} onChange={(event) => setEndDate(event.target.value)} /></label>
         </div>
+        {assignmentId && assignments.find(item => String(item.id) === assignmentId)?.weekday == null &&
+          <p className="text-sm text-muted-ink">As aulas repetem o dia da semana da data inicial. Dias não letivos serão descontados.</p>}
         <div className="sgp-actions"><button type="button" className="course-primary" disabled={busy || !assignmentId || !roomId || !shiftId || !startDate || !endDate} onClick={() => void save()}>{editingId ? "Salvar alteração" : "Criar proposta"}</button>
           {editingId && <button type="button" className="course-secondary" disabled={busy} onClick={clearForm}>Cancelar edição</button>}</div>
       </section>}
@@ -288,7 +292,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
     </Fold>}
     <section className="courses-panel planning-section planning-reference-finalize">
       <div className="curriculum-section-head"><div><h3>Finalização do planejamento</h3><p>Publicação confirmada pelo gestor. A prévia revalida as propostas aprovadas antes de criar ocupações.</p></div><div className="planning-reference-finalize-actions">
-        {ready && !plan && <button type="button" className="course-primary" disabled={busy} onClick={() => void run(async () => { await post(`/semester-plans/${semesterId}`); }, "Planejamento criado.")}>Criar planejamento</button>}
+        {createPlanButton}
         {ready && plan && admin && !plan.published && <button type="button" className="course-primary" disabled={busy} onClick={() => void previewPublication()}>Consultar prévia</button>}
         {ready && plan?.published && <span className="planning-reference-status is-confirmed">Planejamento publicado</span>}
       </div></div>

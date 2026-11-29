@@ -49,8 +49,11 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
   const showProfile = (id: string) => { setTeacherId(id); setProfileOpen(true); setError(""); setSuccess(""); };
   const teacherName = (item: typeof data.teachers[number]) => <button type="button" aria-label={`Abrir perfil de ${item.displayName}`} onClick={() => showProfile(item.id)}
     className="rounded text-left font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-skybrand-500">{item.displayName}</button>;
+  if (!admin) return <div className="space-y-5"><Title title="Meu perfil" /><Card className="p-4 sm:p-5">
+    <TeacherProfile teacherId={user.id} admin={false} />
+  </Card></div>;
   return <div className="space-y-5">
-    <Title title="Docentes"
+    <Title title="Instrutores"
       action={admin && onImport ? <button type="button" className="btn-secondary" onClick={onImport}>Importar docentes</button> : undefined} />
     {error && !createOpen && !profileOpen && <Notice message={error} onClose={() => setError("")} />}
     {success && <Notice type="success" message={success} onClose={() => setSuccess("")} />}

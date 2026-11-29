@@ -99,10 +99,9 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await evaluate("adminTest.reply('/api/auth/register', {role: 'Professor'}, 201)");
     await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('Instrutor cadastrado')");
     await evaluate("adminTest.reset('teachers', 'Professor')");
-    await waitFor("!!document.querySelector('button[aria-label=\"Abrir perfil de Docente 0\"]')");
+    await waitFor("document.body.innerText.includes('Meu perfil') && document.body.innerText.includes('Formação registrada')");
     assert.equal(await evaluate("document.body.innerText.includes('Cadastrar instrutor') || !!document.querySelector('input[type=search]')"), false);
-    await evaluate("document.querySelector('button[aria-label=\"Abrir perfil de Docente 0\"]').click()");
-    await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Formação registrada')");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 0);
     assert.equal(await evaluate("document.querySelectorAll('textarea').length"), 0);
     assert.equal(await evaluate("document.body.innerText.includes('Editar informações') || document.body.innerText.includes('Gerenciar habilitações')"), false);
   } finally { console.log(`Capturas do perfil: ${captures}`); await close(); }

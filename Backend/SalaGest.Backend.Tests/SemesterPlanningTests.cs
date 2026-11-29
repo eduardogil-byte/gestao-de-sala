@@ -21,6 +21,48 @@ namespace SalaGest.Backend.Tests;
 public sealed class SemesterPlanningTests
 {
     [Fact]
+    public async Task EmptyPlanHistoryIsAvailableOnlyToLinkedInstructor()
+    {
+        await using var host = await Host.CreateAsync();
+        var planId = await host.CreatePlan();
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"/api/semester-plans/{planId}/history")).StatusCode);
+        host.AsOther();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync($"/api/semester-plans/{planId}/history")).StatusCode);
+    }
+
+    [Fact]
+    public async Task FlexibleResponsibilityPlansOnlyTeachingDates()
+    {
+        await using var host = await Host.CreateAsync();
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Assignments.FindAsync(host.AssignmentId))!.Weekday = null;
+            db.AcademicCalendarEvents.Add(new AcademicCalendarEvent { SemesterId = host.SemesterId,
+                StartDate = new(2027, 3, 8), EndDate = new(2027, 3, 8), Kind = AcademicDayKind.Holiday, Description = "Feriado" });
+            await db.SaveChangesAsync();
+        }
+        var planId = await host.CreatePlan(); host.AsTeacher();
+        var response = await host.Client.PostAsJsonAsync($"/api/semester-plans/{planId}/proposals",
+            new { assignmentId = host.AssignmentId, roomId = host.RoomId, shiftId = host.ShiftId,
+                startDate = "2027-03-01", endDate = "2027-03-15" });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var id = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync($"/api/semester-plans/{planId}/proposals/{id}/submit", null)).StatusCode);
+        host.AsAdmin();
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync(
+            $"/api/semester-plans/{planId}/proposals/{id}/decision?decision=approve", new { })).StatusCode);
+        var preview = await host.Preview(planId);
+        Assert.True(preview.GetProperty("allowed").GetBoolean());
+        Assert.Equal(2, preview.GetProperty("toCreate").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, (await host.Publish(planId, preview)).StatusCode);
+        using var check = host.App.Services.CreateScope();
+        var context = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(new[] { 1, 15 }, (await context.Occupations.OrderBy(o => o.StartsAt).ToListAsync()).Select(o => o.StartsAt.Day));
+    }
+
+    [Fact]
     public async Task TeacherSubmitsAdminApprovesAndPublicationCreatesExactlyOneOccupation()
     {
         await using var host = await Host.CreateAsync();

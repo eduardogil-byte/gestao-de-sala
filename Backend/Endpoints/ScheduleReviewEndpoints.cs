@@ -167,12 +167,11 @@ public static partial class ApiEndpoints
             cls.CourseModuleId != offer.CurricularUnit.CourseModuleId ||
             cls.CourseId != offer.CurricularUnit.CourseModule.CourseId)
             blocks.Add("UC não pertence ao curso e módulo da turma");
-        if (plan.TeacherId is string teacher && cls.CourseId is int courseId &&
-            (!await db.TeacherCourseQualifications.AnyAsync(x => x.TeacherId == teacher && x.CourseId == courseId) ||
-             !await db.TeacherUnitQualifications.AnyAsync(x => x.TeacherId == teacher && x.CurricularUnitId == plan.CurricularUnitId)))
-            blocks.Add("Instrutor não está habilitado para o curso e a UC");
+        if (plan.TeacherId is string teacher && !await db.UserRoles.AnyAsync(x => x.UserId == teacher &&
+            db.Roles.Any(r => r.Id == x.RoleId && r.Name == "Professor")))
+            blocks.Add("Instrutor não encontrado");
         if (await db.Assignments.AnyAsync(x => x.ClassGroupId == plan.ClassGroupId &&
-            x.CurricularUnitId == plan.CurricularUnitId && x.EndedAtUtc == null))
+            x.CurricularUnitId == plan.CurricularUnitId && x.EndedAtUtc == null && x.Weekday != null))
             blocks.Add("Esta UC possui atribuição anterior ativa; revise o vínculo antes de ajustar a nova oferta");
         var shift = await db.Shifts.FindAsync(input.ShiftId);
         if (shift is null || cls.ShiftId != shift.Id)

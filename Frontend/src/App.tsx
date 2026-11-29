@@ -464,6 +464,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                   <p className="text-xs text-[#93a6c6]">{admin ? "Administrador" : "Instrutor"}</p>
                 </div>
                 <div className="my-1 border-t border-[#32435f]" />
+                {!admin && <button type="button" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08]"
+                  onClick={() => { setAccountOpen(false); open("teachers"); }}>Meu perfil</button>}
                 <button ref={firstAccountActionRef} type="button" aria-pressed={darkMode} className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={() => setDarkMode(!darkMode)}>
                   {darkMode ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}Modo escuro<span className="ml-auto text-xs text-[#93a6c6]">{darkMode ? "Ativado" : "Desativado"}</span>
                 </button>
@@ -535,7 +537,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             <InstructorAgenda user={user} onOpenRelated={(type, id) => { const target = type === "Booking" ? "bookings" : "loans"; setRelated({ page: target, id }); setPage(target); }} onManage={(date, roomId, occupationId) => { setAgendaFocus({ date, roomId, occupationId }); setPage("agenda"); }} />
           ) : page === "rooms" ? (
             <Rooms user={user} onImport={admin ? (kind) => { setImportKind(kind); setPage("imports"); scrollToTop(); } : undefined} />
-          ) : page === "academic" && admin ? (
+          ) : page === "academic" ? (
             <Academic user={user} onPlanning={() => open("semester-planning")} />
           ) : page === "pedagogical-catalog" ? (
             <PedagogicalCatalog user={user} />

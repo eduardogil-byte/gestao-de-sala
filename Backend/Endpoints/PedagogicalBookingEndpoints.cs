@@ -136,6 +136,10 @@ public static partial class ApiEndpoints
         var mask = dates.Aggregate(0, (value, day) => value | (1 << (int)day.DayOfWeek));
         var result = AcademicCalendarRules.Preview(classGroup.Semester, from, to, mask,
             classGroup, events, exceptions).Dates.ToDictionary(x => x.Date);
+        if (await db.ClassUnitOfferings.AnyAsync(x => x.ClassGroupId == booking.ClassGroupId &&
+            x.CurricularUnitId == booking.CurricularUnitId && x.DeliveryMode == UnitDeliveryMode.Ead))
+            foreach (var date in dates.Where(x => result[x].CountsAsPresential))
+                result[date] = new CalendarDateResult(date, AcademicDayKind.Ead, false, "UC em EAD");
         if (booking.RecurringEadWeekday is int eadDay)
             foreach (var date in dates.Where(x => (int)x.DayOfWeek == eadDay && result[x].CountsAsPresential))
                 result[date] = new CalendarDateResult(date, AcademicDayKind.Ead, false,
@@ -150,6 +154,9 @@ public static partial class ApiEndpoints
             x.ClassGroupId == booking.ClassGroupId && x.CurricularUnitId == booking.CurricularUnitId &&
             (x.ClassGroup.ShiftId == shiftId || (booking.TurnExceptionConfirmed &&
                 booking.Recurrence == BookingRecurrence.Nenhuma)))) return true;
+        if (await db.Assignments.AnyAsync(x => x.TeacherId == booking.TeacherId && x.ClassGroupId == booking.ClassGroupId &&
+            x.CurricularUnitId == booking.CurricularUnitId && x.EndedAtUtc == null && x.Weekday == null &&
+            (x.ClassGroup.ShiftId == shiftId || x.PreferredShiftId == shiftId || booking.TurnExceptionConfirmed))) return true;
         var days = BookingPeriods.Expand(booking).Select(p => (int)p.Start.DayOfWeek).Distinct().ToArray();
         var assigned = await db.Assignments.AsNoTracking()
             .Where(x => x.TeacherId == booking.TeacherId && x.ClassGroupId == booking.ClassGroupId &&

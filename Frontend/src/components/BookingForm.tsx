@@ -294,7 +294,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
               if (c) setStudents(c.students);
             }} options={[{ value: "", label: pedagogical ? "Selecione uma turma" : "Sem turma vinculada" },
               ...(pedagogical ? data.classes.filter((c) => options.some((x) => x.classGroupId === c.id)) : data.classes)
-                .map((c) => ({ value: String(c.id), label: [c.code, c.name,
+                .map((c) => ({ value: String(c.id), label: [c.code, c.name, data.semesters.find(item => item.id === c.semesterId)?.name,
                   data.shifts.find((s) => s.id === c.shiftId)?.name].filter(Boolean).join(" · ") }))]} />
         {pedagogical && <Field label="Unidade curricular">
           <select className="field" required value={unitId} disabled={!classGroupId || optionsBusy || !!optionsError} onChange={(e) => {

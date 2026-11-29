@@ -21,6 +21,44 @@ namespace SalaGest.Backend.Tests;
 
 public sealed class PedagogicalBookingTests
 {
+    [Fact]
+    public async Task ChangingUnitToEadPreventsNewPhysicalBookingsAndPreservesConfirmedOnes()
+    {
+        await using var host = await Host.CreateAsync(); host.AsTeacher();
+        var request = host.Request() with { Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0 };
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm",
+            new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]))).StatusCode);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var group = (await db.Classes.FindAsync(host.ClassId))!;
+            group.CourseModuleId = (await db.CurricularUnits.FindAsync(host.UnitId))!.CourseModuleId;
+            db.ClassUnitOfferings.Add(new ClassUnitOffering { ClassGroupId = host.ClassId, CurricularUnitId = host.UnitId,
+                TeacherId = "teacher", DeliveryMode = UnitDeliveryMode.Presencial });
+            await db.SaveChangesAsync();
+        }
+        var mode = new ClassUnitOfferingInput(host.UnitId, UnitDeliveryMode.Ead, EadScheduleMode.SemHorarioFixo);
+        var modePath = $"/api/classes/{host.ClassId}/units/{host.UnitId}/delivery-mode";
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(modePath, mode)).StatusCode);
+        host.AsAdmin();
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(modePath, mode)).StatusCode);
+        host.AsTeacher();
+        var next = await host.Client.PostAsJsonAsync("/api/bookings", request with {
+            StartsAt = new(2027, 3, 29, 8, 0, 0), EndsAt = new(2027, 3, 29, 12, 0, 0) });
+        Assert.Equal(HttpStatusCode.Created, next.StatusCode);
+        var nextId = (await next.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"/api/bookings/{nextId}/confirm",
+            new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 29)]))).StatusCode);
+        using var check = host.App.Services.CreateScope();
+        var context = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var occupation = Assert.Single(await context.Occupations.Where(o => o.BookingRequestId == id).ToListAsync());
+        Assert.Null(occupation.CancelledAtUtc);
+        Assert.False(await context.Occupations.AnyAsync(o => o.BookingRequestId == nextId));
+    }
+
     [Theory]
     [InlineData("qualification-only")]
     [InlineData("active-assignment")]

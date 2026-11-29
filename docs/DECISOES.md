@@ -89,6 +89,16 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - O PDF do coordenador, página 4, seção 3.3, define 4 h como padrão configurável, não constante universal; RN-04, página 6, usa teto(CH ÷ horas por turno). Essa parametrização é preservada.
 - Exemplos de entrada usam números inteiros (12 e 40), sem restringir nem arredondar CH fracionárias válidas já suportadas. Não há migration nem alteração de reservas, turnos cadastrados, vínculos ou permissões.
 
+## DC-16 — Turmas, instrutores e calendário do MVP (2026-11-28)
+
+- Pedido explícito do responsável pelo projeto. A falta de habilitação gera aviso ao atribuir ou continuar uma turma. A conta deve ter o papel Professor.
+- O responsável da UC usa a atribuição docente existente, com dia opcional. Datas são definidas na reserva ou proposta. Ao definir um horário pela atribuição antiga, o vínculo sem dia é encerrado e o histórico é preservado.
+- A troca de responsável encerra as atribuições ativas do instrutor anterior. Ocupações confirmadas mantêm os dados originais. A continuidade cria vínculos para os instrutores escolhidos no semestre de destino.
+- A mudança da UC para EAD impede novas ocupações físicas. Ocupações anteriores permanecem até decisão explícita.
+- O calendário é acessível em cada semestre. Admin registra feriados, recessos, planejamento e outros dias não letivos. Instrutor consulta os semestres das próprias turmas. Descrição vazia recebe o nome do tipo.
+- Propostas de atribuições sem dia repetem o dia da semana da primeira aula. Reservas, publicação e indicadores descontam o calendário institucional.
+- Referências do escopo do coordenador, página 8, RF-P01, RF-P03 e RF-P06, e página 6, RN-15 e RN-17.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**

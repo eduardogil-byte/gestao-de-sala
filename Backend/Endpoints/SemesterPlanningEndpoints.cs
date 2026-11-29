@@ -43,12 +43,19 @@ public static partial class ApiEndpoints
         api.MapPost("/{semesterId:int}", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
         {
             if (!await db.Semesters.AnyAsync(s => s.Id == semesterId)) return Results.NotFound();
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var offerings = await db.ClassUnitOfferings.Include(o => o.ClassGroup)
+                .Where(o => o.ClassGroup.SemesterId == semesterId && o.TeacherId != null &&
+                    (current.IsInRole("Admin") || o.TeacherId == UserId(current)) &&
+                    o.CurricularUnit.CourseModuleId == o.ClassGroup.CourseModuleId &&
+                    !db.Assignments.Any(a => a.ClassGroupId == o.ClassGroupId && a.CurricularUnitId == o.CurricularUnitId && a.EndedAtUtc == null)).ToListAsync();
+            foreach (var offering in offerings) await SetOfferingTeacher(db, offering, offering.TeacherId!);
+            await db.SaveChangesAsync();
             if (!current.IsInRole("Admin") && !await db.Assignments.AnyAsync(a =>
                 a.ClassGroup.SemesterId == semesterId && a.TeacherId == UserId(current) &&
                 a.EndedAtUtc == null && a.CurricularUnitId != null)) return Results.Forbid();
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var existing = await db.SemesterPlans.FirstOrDefaultAsync(p => p.SemesterId == semesterId);
-            if (existing is not null) return Results.Ok(new { existing.Id, existing.SemesterId, existing.Published });
+            if (existing is not null) { await tx.CommitAsync(); return Results.Ok(new { existing.Id, existing.SemesterId, existing.Published }); }
             var plan = new SemesterPlan { SemesterId = semesterId };
             db.SemesterPlans.Add(plan);
             await db.SaveChangesAsync();
@@ -286,7 +293,9 @@ public static partial class ApiEndpoints
             if (plan is null) return Results.NotFound();
             var admin = current.IsInRole("Admin");
             var me = UserId(current);
-            if (!admin && !plan.Proposals.Any(p => p.Assignment.TeacherId == me)) return Results.Forbid();
+            if (!admin && !plan.Proposals.Any(p => p.Assignment.TeacherId == me) &&
+                !await db.Assignments.AnyAsync(a => a.TeacherId == me && a.EndedAtUtc == null &&
+                    a.ClassGroup.SemesterId == plan.SemesterId)) return Results.Forbid();
             var ids = plan.Proposals.Where(p => admin || p.Assignment.TeacherId == me)
                 .Select(p => p.Id.ToString()).ToArray();
             var entries = await db.AuditEntries.AsNoTracking().Where(a =>
@@ -325,9 +334,10 @@ public static partial class ApiEndpoints
         if (input.StartDate < plan.Semester.StartDate || input.EndDate > plan.Semester.EndDate ||
             input.StartDate > input.EndDate || input.EndDate.DayNumber - input.StartDate.DayNumber > 370 ||
             !Enumerable.Range(0, input.EndDate.DayNumber - input.StartDate.DayNumber + 1)
-                .Any(d => (int)input.StartDate.AddDays(d).DayOfWeek == assignment.Weekday))
+                .Any(d => (int)input.StartDate.AddDays(d).DayOfWeek == (assignment.Weekday ?? (int)input.StartDate.DayOfWeek)))
             return "Intervalo fora do semestre ou sem encontros da atribuição";
-        if (assignment.Weekday is null || assignment.PreferredShiftId != input.ShiftId)
+        if ((assignment.Weekday ?? (int)input.StartDate.DayOfWeek) is < 1 or > 5 ||
+            (assignment.PreferredShiftId is int assignedShift && assignedShift != input.ShiftId))
             return "Dia ou turno não corresponde à atribuição pedagógica";
         if (!await db.Rooms.AnyAsync(r => r.Id == input.RoomId && r.Active))
             return "Ambiente não encontrado ou inativo";
@@ -335,12 +345,15 @@ public static partial class ApiEndpoints
             !await db.CurricularCapabilities.AnyAsync(c => c.Id == capabilityId &&
                 c.CurricularUnitId == assignment.CurricularUnitId))
             return "Capacidade não pertence à UC da atribuição";
+        if (await db.ClassUnitOfferings.AnyAsync(o => o.ClassGroupId == assignment.ClassGroupId &&
+            o.CurricularUnitId == assignment.CurricularUnitId && o.DeliveryMode == UnitDeliveryMode.Ead))
+            return "UC em EAD não necessita de reserva de ambiente físico.";
         var events = await EventsFor(db, plan.SemesterId, input.StartDate, input.EndDate);
         var exceptions = await ExceptionsFor(db, assignment.ClassGroupId, input.StartDate, input.EndDate);
         var calendar = AcademicCalendarRules.Preview(plan.Semester, input.StartDate, input.EndDate,
-            1 << assignment.Weekday.Value, assignment.ClassGroup, events, exceptions);
-        if (calendar.Dates.Any(d => !d.CountsAsPresential))
-            return "O período contém encontro não presencial no calendário da turma";
+            1 << (assignment.Weekday ?? (int)input.StartDate.DayOfWeek), assignment.ClassGroup, events, exceptions);
+        if (!calendar.Dates.Any(d => d.CountsAsPresential))
+            return "Não há dias presenciais neste período. Revise o calendário e as datas.";
         return null;
     }
 
@@ -403,14 +416,13 @@ public static partial class ApiEndpoints
             var exceptions = await ExceptionsFor(db, assignment.ClassGroupId,
                 proposal.StartDate, proposal.EndDate);
             var calendar = AcademicCalendarRules.Preview(plan.Semester, proposal.StartDate,
-                proposal.EndDate, 1 << assignment.Weekday!.Value,
+                proposal.EndDate, 1 << (assignment.Weekday ?? (int)proposal.StartDate.DayOfWeek),
                 assignment.ClassGroup, events, exceptions).Dates.ToDictionary(d => d.Date);
             for (var date = proposal.StartDate; date <= proposal.EndDate; date = date.AddDays(1))
             {
-                if ((int)date.DayOfWeek != assignment.Weekday) continue;
+                if ((int)date.DayOfWeek != (assignment.Weekday ?? (int)proposal.StartDate.DayOfWeek)) continue;
                 var currentBlocks = new List<string>(proposalBlocks);
-                if (!calendar[date].CountsAsPresential)
-                    currentBlocks.Add($"Calendário: {calendar[date].Reason}");
+                if (!calendar[date].CountsAsPresential) continue;
                 var start = date.ToDateTime(proposal.Shift.StartsAt);
                 var end = date.ToDateTime(proposal.Shift.EndsAt);
                 var occupied = await db.Occupations.AsNoTracking().Where(o => o.CancelledAtUtc == null &&

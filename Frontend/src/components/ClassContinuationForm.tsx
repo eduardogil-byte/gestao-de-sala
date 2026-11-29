@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import { Info } from "lucide-react";
 import { post, read } from "../lib/api";
 import { resultMessage } from "../lib/utils";
 import type { ClassGroup, ClassSemesterHistory, CourseModule, Semester, Shift } from "../types";
 import { Field, Modal, Notice, SubmitButton, useConfirmation } from "./UI";
 
 type UnitOption = { curricularUnitId: number; code: string; name: string;
-  teachers: { teacherId: string; displayName: string }[] };
+  teachers: { teacherId: string; displayName: string; qualificationWarning?: boolean }[] };
 
 export function ClassContinuationForm({ source, semesters, shifts, history, courseName, onClose, onCreated }: {
   source: ClassGroup; semesters: Semester[]; shifts: Shift[]; history: ClassSemesterHistory[];
@@ -84,7 +85,9 @@ export function ClassContinuationForm({ source, semesters, shifts, history, cour
         <p className="break-words text-muted-ink">{courseName} · {source.students} alunos</p>
         <p className="text-muted-ink">Origem: {sourceSemester?.name ?? "Semestre não informado"}</p>
       </div>
-      <p className="text-sm text-muted-ink">Será criado um registro da mesma turma em outro semestre. O histórico anterior permanece salvo. Reservas, ocupações, atribuições e planejamentos não são copiados.</p>
+      <details className="text-sm"><summary aria-label="Sobre a continuidade da turma" className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded text-muted-ink"><Info size={18} aria-hidden="true" /></summary>
+        <p className="text-muted-ink">A turma terá um registro próprio no novo semestre. O histórico, as reservas e os horários anteriores permanecem no semestre de origem. Os instrutores escolhidos aqui serão usados nas novas reservas e propostas.</p>
+      </details>
       {!source.courseId && <Notice message="Vincule um curso à turma antes de continuar." />}
       {error && <Notice message={error} />}
       <fieldset disabled={busy || !source.courseId} className="space-y-4">
@@ -114,7 +117,9 @@ export function ClassContinuationForm({ source, semesters, shifts, history, cour
               onChange={(event) => setTeachers({ ...teachers, [unit.curricularUnitId]: event.target.value })}>
               <option value="">Definir depois</option>{unit.teachers.map((teacher) => <option key={teacher.teacherId} value={teacher.teacherId}>{teacher.displayName}</option>)}
             </select></Field>
-            {!unit.teachers.length && <p className="mt-2 text-sm text-muted-ink">Nenhum instrutor habilitado para esta UC e curso.</p>}
+            {unit.teachers.find(teacher => teacher.teacherId === teachers[unit.curricularUnitId])?.qualificationWarning &&
+              <p role="status" className="mt-2 text-sm text-muted-ink">Habilitação desta UC não cadastrada. Você pode continuar.</p>}
+            {!unit.teachers.length && <p className="mt-2 text-sm text-muted-ink">Nenhum instrutor cadastrado.</p>}
           </div>)}
         </section>}
         <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">

@@ -218,15 +218,15 @@ public static partial class ApiEndpoints
 
     private static async Task<bool> CanReadSemesterCalendar(AppDbContext db,
         ClaimsPrincipal current, int semesterId) => current.IsInRole("Admin") ||
-        (current.IsInRole("Professor") && await db.Assignments.AnyAsync(a =>
-            a.TeacherId == UserId(current) && a.EndedAtUtc == null &&
-            a.ClassGroup.SemesterId == semesterId));
+        (current.IsInRole("Professor") && (await db.Assignments.AnyAsync(a =>
+            a.TeacherId == UserId(current) && a.EndedAtUtc == null && a.ClassGroup.SemesterId == semesterId) ||
+            await db.ClassUnitOfferings.AnyAsync(o => o.TeacherId == UserId(current) && o.ClassGroup.SemesterId == semesterId)));
 
     private static async Task<bool> CanReadClassCalendar(AppDbContext db,
         ClaimsPrincipal current, int classGroupId) => current.IsInRole("Admin") ||
-        (current.IsInRole("Professor") && await db.Assignments.AnyAsync(a =>
-            a.TeacherId == UserId(current) && a.EndedAtUtc == null &&
-            a.ClassGroupId == classGroupId));
+        (current.IsInRole("Professor") && (await db.Assignments.AnyAsync(a =>
+            a.TeacherId == UserId(current) && a.EndedAtUtc == null && a.ClassGroupId == classGroupId) ||
+            await db.ClassUnitOfferings.AnyAsync(o => o.TeacherId == UserId(current) && o.ClassGroupId == classGroupId)));
 
     private static async Task<bool> CanManageClassDate(AppDbContext db,
         ClaimsPrincipal current, int classGroupId, DateOnly date)

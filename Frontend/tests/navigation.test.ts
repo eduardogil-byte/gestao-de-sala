@@ -17,13 +17,13 @@ test("admin encontra as áreas de gestão, inclusive grades semanais", () => {
 
 test("menu de professor mantém tarefas cotidianas e oculta áreas administrativas", () => {
   const items = itemsFor(false);
-  for (const page of ["bookings", "room-timeline", "instructor-agenda", "loans", "teachers"]) {
+  for (const page of ["bookings", "room-timeline", "instructor-agenda", "loans", "teachers", "academic"]) {
     assert.ok(items.includes(page), `menu de professor deve incluir ${page}`);
   }
   assert.ok(!items.includes("agenda"));
   assert.equal(items.filter((page) => page === "instructor-agenda").length, 1);
   assert.ok(items.indexOf("instructor-agenda") < items.indexOf("room-timeline"));
-  for (const page of ["schedules", "opportunities", "imports", "exports", "academic"]) {
+  for (const page of ["schedules", "opportunities", "imports", "exports"]) {
     assert.ok(!items.includes(page), `menu de professor não deve incluir ${page}`);
   }
 });

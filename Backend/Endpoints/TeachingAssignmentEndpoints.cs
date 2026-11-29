@@ -98,6 +98,14 @@ public static partial class ApiEndpoints
                 Software = softwareIds.Select(id => new AssignmentSoftware { SoftwareId = id }).ToList()
             };
             await using var createTx = await db.Database.BeginTransactionAsync();
+            if (unit is not null)
+            {
+                foreach (var responsibility in await db.Assignments.Where(a => a.ClassGroupId == classGroup.Id &&
+                    a.CurricularUnitId == unit.Id && a.Weekday == null && a.EndedAtUtc == null).ToListAsync())
+                    responsibility.EndedAtUtc = DateTime.UtcNow;
+                var offering = await db.ClassUnitOfferings.FindAsync(classGroup.Id, unit.Id);
+                if (offering is not null) offering.TeacherId = teacher.Id;
+            }
             db.Assignments.Add(item);
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
