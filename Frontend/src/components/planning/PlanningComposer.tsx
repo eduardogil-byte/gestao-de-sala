@@ -67,7 +67,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   }
   function update(id: number, value: Partial<Line>) { invalidate(); setLines(old => old.map(l => l.capabilityId === id ? { ...l, ...value } : l)); }
   const payload = () => ({ assignmentId: Number(assignmentId), startDate, weekdaysMask: mask,
-    lines: lines.filter(l => l.hours > 0), replaceProposalId: editing?.id ?? null });
+    lines: lines.filter(l => l.hours > 0).map(l => ({ ...l, resources: l.resources.filter(r => r.resourceCatalogItemId > 0) })), replaceProposalId: editing?.id ?? null });
   async function check() {
     if (busy) return;
     setBusy(true); setError(""); setPreview(null);

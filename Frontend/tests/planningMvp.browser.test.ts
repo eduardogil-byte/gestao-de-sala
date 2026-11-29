@@ -24,9 +24,12 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await waitFor("!!document.querySelector('.planning-composer input[type=number]')");
     assert.equal(await evaluate("document.querySelector('.planning-composer input[type=number]').value"), "8");
     assert.equal(await evaluate("document.querySelector('.planning-composer select').value"), "20");
+    await evaluate("document.querySelector('.planning-capability details').open = true; adminTest.click('Adicionar recurso')");
+    await waitFor("document.querySelector('.planning-resource select')?.value === '0'");
     await evaluate("adminTest.click('Conferir datas e ambientes')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/prepare')");
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.lines[0].hours"), 8);
+    assert.deepEqual(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.lines[0].resources"), []);
     await reply('/api/semester-plans/1/prepare', { allowed: true, blocks: [], warnings: [], lines: [{ capabilityId: 40, capabilityName: "Desenvolver a capacidade", hours: 8,
       startDate: "2027-01-04", endDate: "2027-01-11", meetings: 2, isEad: false, flexibleEad: false,
       dates: [{ date: "2027-01-04", hours: 4 }, { date: "2027-01-11", hours: 4 }],
