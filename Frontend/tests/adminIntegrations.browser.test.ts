@@ -216,7 +216,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await reset("academic", "Professor");
       assert.equal(await evaluate("document.body.innerText.includes('Salvar')"), false);
     });
-    await t.test("grade semestral mostra CH, EAD sem sala e pendências sem liberar publicação", async () => {
+    await t.test("geração avançada mostra CH, EAD e pendências sem oferecer publicação paralela", async () => {
       await reset("schedules", "Admin");
       await evaluate(`adminTest.catalog['/api/schedules'] = [{ id: 5, semesterId: 1, status: 'Rascunho',
         unallocatedMeetings: 1, allocatedMeetings: 2, createdAtUtc: '2027-03-01T00:00:00' }];
@@ -241,7 +241,8 @@ test("integrações administrativas usam contratos existentes e preservam estado
       assert.equal(await evaluate("document.body.innerText.includes('EAD sem horário fixo') && document.body.innerText.includes('sem sala física')"), true);
       assert.equal(await evaluate("document.body.innerText.includes('Ambiente ocupado') && document.body.innerText.includes('não alocada: 4 h')"), true);
       assert.equal(await evaluate("document.body.innerText.includes('Curso sintético') && document.body.innerText.includes('Módulo sintético')"), true);
-      assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Publicar grade'))?.disabled"), true);
+      assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b => b.textContent.includes('Publicar grade'))"), false);
+      assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b => b.textContent.includes('Abrir Planejamento Semestral'))"), true);
       const alternativesPath = '/api/schedules/5/unit-plans/11/alternatives?meetingId=1&from=2027-03-03';
       await evaluate(`adminTest.deferred.push(${JSON.stringify(alternativesPath)})`);
       await evaluate("adminTest.click('Ajustar')");

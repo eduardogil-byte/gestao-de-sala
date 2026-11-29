@@ -23,7 +23,7 @@ function Accordion({ id, title, subtitle, open, onToggle, children }: { id: stri
   </section>;
 }
 
-function Calendar({ semester }: { semester: Semester }) {
+function Calendar({ semester, onEdit }: { semester: Semester; onEdit?: () => void }) {
   const first = semester.startDate.slice(0, 10), last = semester.endDate.slice(0, 10);
   const today = localDate(new Date());
   const [month, setMonth] = useState((today >= first && today <= last ? today : first).slice(0, 7));
@@ -63,7 +63,7 @@ function Calendar({ semester }: { semester: Semester }) {
   const teaching = days ? values.filter((item) => item.countsAsPresential).length : "—";
   const selectedDay = selected ? classify(selected) : null;
   return <div className="planning-section-body">
-    <div className="planning-calendar-toolbar"><div className="planning-month-nav"><button type="button" aria-label="Mês anterior" disabled={position <= 0} onClick={() => setMonth(months[position - 1])}><ChevronLeft size={18} /></button><strong>{label}</strong><button type="button" aria-label="Próximo mês" disabled={position < 0 || position >= months.length - 1} onClick={() => setMonth(months[position + 1])}><ChevronRight size={18} /></button></div><div className="planning-calendar-tools"><label className="course-filter">Tipo<select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filtrar datas por tipo"><option value="">Todos</option>{kindIndex.map((kind) => <option key={kind} value={kind}>{kinds[kind]}</option>)}</select></label><button type="button" className="course-primary" disabled title={calendarEditNote}><Plus size={17} /> Adicionar evento</button></div></div>
+    <div className="planning-calendar-toolbar"><div className="planning-month-nav"><button type="button" aria-label="Mês anterior" disabled={position <= 0} onClick={() => setMonth(months[position - 1])}><ChevronLeft size={18} /></button><strong>{label}</strong><button type="button" aria-label="Próximo mês" disabled={position < 0 || position >= months.length - 1} onClick={() => setMonth(months[position + 1])}><ChevronRight size={18} /></button></div><div className="planning-calendar-tools"><label className="course-filter">Tipo<select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filtrar datas por tipo"><option value="">Todos</option>{kindIndex.map((kind) => <option key={kind} value={kind}>{kinds[kind]}</option>)}</select></label>{onEdit && <button type="button" className="course-secondary" onClick={onEdit}>Editar em Turmas e semestres</button>}</div></div>
     {error && <p className="course-error" role="alert">{error}</p>}
     <div className="planning-calendar" aria-label={`Calendário de ${label}`}><div className="planning-weekdays">{["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((day) => <span key={day}>{day}</span>)}</div><div className="planning-days">
       {Array.from({ length: offset }, (_, index) => <span className="planning-day is-empty" key={`offset-${index}`} />)}
@@ -188,7 +188,7 @@ export function PreparationTab({ semester, user, units, issues, onOpen }: {
   } : undefined;
   return <>
     <div className="planning-reference-tip">As informações desta área alimentam o Planejamento. Não é necessário cadastrar novamente cursos, turmas ou instrutores.</div>
-    <Accordion id="planning-calendar" title="Calendário acadêmico" subtitle="Segunda a sexta são letivas, salvo eventos cadastrados. Feriados, recessos e exceções vêm do calendário do semestre." open={open.calendar} onToggle={() => toggle("calendar")}><Calendar semester={semester} /></Accordion>
+    <Accordion id="planning-calendar" title="Calendário acadêmico" subtitle="Segunda a sexta são letivas, salvo eventos cadastrados. Feriados, recessos e exceções vêm do calendário do semestre." open={open.calendar} onToggle={() => toggle("calendar")}><Calendar semester={semester} onEdit={admin && onOpen ? () => onOpen("academic") : undefined} /></Accordion>
     <Accordion id="planning-shifts" title="Turnos" subtitle="Horários cadastrados. A equivalência pedagógica é configurada separadamente." open={open.shifts} onToggle={() => toggle("shifts")}><Shifts admin={admin} /></Accordion>
     <Accordion id="planning-checks" title="Cadastros e pendências" subtitle="Resumo das informações necessárias para a preparação." open={open.checks} onToggle={() => toggle("checks")}><Checks semester={semester} units={units} issues={issues} onAction={act} /></Accordion>
   </>;

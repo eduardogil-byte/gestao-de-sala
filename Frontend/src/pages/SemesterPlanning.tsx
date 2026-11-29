@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, History as HistoryIcon, ListChecks, Settings2, X } from "lucide-react";
+import { Check, ChevronDown, History as HistoryIcon, ListChecks, X } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { dateBR, localDate, resultMessage } from "../lib/utils";
@@ -8,32 +8,36 @@ import { GradeTab } from "../components/planning/GradeTab";
 import { OverviewTab } from "../components/planning/OverviewTab";
 import { PreparationTab } from "../components/planning/PreparationTab";
 import { ReservationsTab } from "../components/planning/ReservationsTab";
+import { PlanningComposer, type PlanningEdit } from "../components/planning/PlanningComposer";
+import { useConfirmation } from "../components/UI";
 import type { Semester, User } from "../types";
-import { Schedules } from "./Schedules";
 import "../components/planning/origin.css";
 import "../components/planning/planning.css";
 
 type Proposal = {
   id: number; assignmentId: number; teacherId: string; classGroupId: number;
   curricularUnitId: number | null; curricularCapabilityId: number | null;
-  roomId: number; roomName: string; shiftId: number; shiftName: string;
+  roomId: number | null; roomName: string; shiftId: number; shiftName: string;
   startDate: string; endDate: string; status: string; rejectionReason: string | null;
+  capabilityName?: string | null; workloadHours?: number | null; weekdaysMask?: number | null;
+  isEad?: boolean; flexibleEad?: boolean;
 };
 type Plan = { id: number; semesterId: number; published: boolean; revision: number;
   publishedAtUtc: string | null; proposals: Proposal[] };
 type Check = { proposalId: number; startsAt: string; endsAt: string;
-  existingOccupationId: number | null; blocks: string[]; warnings: string[] };
+  existingOccupationId: number | null; blocks: string[]; warnings: string[]; isOnline?: boolean };
 type Preview = { allowed: boolean; revision: number; proposalCount: number; approved: number;
-  toCreate: number; existing: number; blocks: string[]; warnings: string[]; checks: Check[]; signature: string };
+  toCreate: number; existing: number; blocks: string[]; warnings: string[]; checks: Check[]; signature: string; onlineMeetings?: number };
 type History = { id: number; action: string; actorId: string; createdAtUtc: string;
   actorName: string; reason: string | null; entityType: string; entityId: string; afterJson: string | null };
 const statusLabel: Record<string, string> = {
   Rascunho: "Rascunho", Enviada: "Enviada para análise", Aprovada: "Aprovada",
   Rejeitada: "Rejeitada", Publicada: "Publicada",
+  Retirada: "Retirada da publicação",
 };
 
 const tabs: { id: PlanningTab; label: string }[] = [{ id: "overview", label: "Visão geral" }, { id: "preparation", label: "Preparação" },
-  { id: "reservations", label: "Reservas" }, { id: "grade", label: "Grade semestral" }];
+  { id: "reservations", label: "Propostas e reservas" }, { id: "grade", label: "Agenda e publicação" }];
 type PageProps = { user: User; reloadAgenda: () => Promise<void>; onOpen?: (target: PlanningTarget) => void };
 
 export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
@@ -60,7 +64,7 @@ export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
   return <div className="sgp"><div className="courses-page planning-page">
     <header className="planning-heading"><div>
       <span className="courses-eyebrow">PLANEJAMENTO / GESTÃO ACADÊMICA</span><h1>Planejamento Semestral</h1>
-      <p>Acompanhe as reservas dos instrutores e organize a grade antes da publicação final.</p></div>
+      <p>Planeje as aulas por capacidade, acompanhe a revisão e publique os encontros do semestre.</p></div>
       <div className="planning-heading-controls">
         <label><span>Semestre</span><select aria-label="Selecionar semestre do planejamento" value={semesterId} onChange={(event) => { setSemesterId(event.target.value); setStatus(""); }}>
           <option value="">Selecione</option>{data.semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -87,6 +91,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
   const semesterId = String(semester.id);
   const { data, reload } = useData();
   const admin = user.roles.includes("Admin");
+  const ask = useConfirmation();
   const request = useRef(0);
   const mounted = useRef(false);
   const operationPending = useRef(false);
@@ -99,6 +104,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [structuredEdit, setStructuredEdit] = useState<PlanningEdit | null>(null);
   const [teacherFilter, setTeacherFilter] = useState("");
   const [classFilter, setClassFilter] = useState("");
   const [roomFilter, setRoomFilter] = useState("");
@@ -214,8 +220,8 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
   const { grade, error: gradeError } = useGrade(reference?.id);
   const steps = ["Em elaboração", "Em revisão", "Aprovada", "Publicada"];
   const proposals = plan?.proposals ?? [];
-  const open = proposals.filter((item) => item.status !== "Rejeitada");
-  const step = !plan ? -1 : plan.published ? 3 : open.length && open.every((item) => item.status === "Aprovada") ? 2 : proposals.some((item) => item.status === "Enviada" || item.status === "Aprovada") ? 1 : 0;
+  const open = proposals.filter((item) => item.status !== "Retirada" && item.status !== "Publicada");
+  const step = !plan ? -1 : !open.length && plan.published ? 3 : open.length && open.every((item) => item.status === "Aprovada") ? 2 : proposals.some((item) => item.status === "Enviada" || item.status === "Aprovada") ? 1 : 0;
   const gradeStatus = !ready ? (loading ? "Carregando" : "Indisponível") : step < 0 ? "Não iniciado" : steps[step];
   useEffect(() => { onStatus(gradeStatus); }, [gradeStatus]);
   const approved = proposals.filter((item) => item.status === "Aprovada").length;
@@ -236,8 +242,10 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
   const proposalArea = <Fold open icon={<ListChecks size={20} aria-hidden="true" />} title="Propostas do planejamento semestral" subtitle="Turmas, datas e ambientes para análise e publicação."
     badge={ready && plan ? `${proposals.length} ${proposals.length === 1 ? "proposta" : "propostas"}${sent ? ` · ${sent} em análise` : ""}` : "Indisponível"} tone={sent ? "is-warning" : "is-ok"}>
     {!(ready && plan) ? <section className="courses-panel planning-section">{unavailable}{createPlanButton}</section> : <>
-      {!plan.published && assignments.length === 0 && <p className="planning-empty">Nenhuma atribuição pedagógica ativa disponível para você neste semestre.</p>}
-      {!plan.published && assignments.length > 0 && <section className="courses-panel planning-section">
+      <details className="planning-composer-shell" open={!admin || !!structuredEdit}><summary className="planning-fold-summary">{structuredEdit ? "Corrigir proposta" : "Preparar nova proposta"}</summary>
+        <PlanningComposer planId={plan.id} semester={semester} editing={structuredEdit} onCancel={() => setStructuredEdit(null)} onSaved={async () => { await load(semesterId); await reload(); setSuccess("Propostas salvas. Nenhuma ocupação foi criada antes da publicação."); }} />
+      </details>
+      {editingId && assignments.length > 0 && <section className="courses-panel planning-section">
         <div className="curriculum-section-head"><div><h3>{editingId ? `Editar proposta #${editingId}` : "Nova proposta"}</h3><p>Selecione a atribuição, o ambiente e o período. Salvar mantém a proposta em rascunho.</p></div></div>
         <div className="grade-filters sgp-form">
           {choose("Turma e UC", assignmentId, (value) => { setAssignmentId(value); setCapabilityId(""); const item = assignments.find(row => String(row.id) === value); setShiftId(item?.preferredShiftId ? String(item.preferredShiftId) : ""); }, "Selecione", assignments.map((item) => [item.id, `${className(item.classGroupId)} · ${item.disciplineName} · ${teacherName(item.teacherId)}`]))}
@@ -265,17 +273,18 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
           {visible.map((item) => { const assignment = data.assignments.find((row) => row.id === item.assignmentId); return <article key={item.id} className="reservation-panel sgp-proposal">
             <header className="reservation-panel-head"><div><h5>Proposta #{item.id} · {className(item.classGroupId)}</h5><small>{item.roomName} · {item.shiftName} · {dateBR(item.startDate)} a {dateBR(item.endDate)}</small></div><span className={`pill planning-reference-status ${tone(item.status)}`}>{item.status}</span></header>
             <div className="reservation-panel-body">
-              <p>Instrutor: <strong>{teacherName(item.teacherId)}</strong> · UC: <strong>{assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "não informada")}</strong>{item.curricularCapabilityId && <> · Capacidade: <strong>{capabilities.find((row) => row.id === item.curricularCapabilityId)?.description ?? `#${item.curricularCapabilityId}`}</strong></>}</p>
+              <p>Instrutor: <strong>{teacherName(item.teacherId)}</strong> · UC: <strong>{assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "não informada")}</strong>{item.curricularCapabilityId && <> · Capacidade: <strong>{item.capabilityName ?? capabilities.find((row) => row.id === item.curricularCapabilityId)?.description ?? `#${item.curricularCapabilityId}`}</strong></>}{item.workloadHours != null && <> · {item.workloadHours} h</>}{item.isEad && <> · EAD · sem sala</>}</p>
               <p className="reservation-env-note">{item.status === "Aprovada" ? "Aprovada para publicação; ainda não ocupa ambiente." : item.status === "Publicada" ? "Publicada no planejamento." : statusLabel[item.status] ?? item.status}</p>
               {item.rejectionReason && <p className="course-error">Motivo: {item.rejectionReason}</p>}
-              {!plan.published && item.status === "Rejeitada" && <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/revise`), "Proposta reaberta como rascunho; a decisão anterior permanece no histórico.")}>Corrigir proposta</button></div>}
-              {!plan.published && item.status === "Rascunho" && <div className="sgp-actions">
-                <button type="button" className="course-secondary" disabled={busy} onClick={() => edit(item)}>Editar</button>
+              {item.status === "Rejeitada" && <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/revise`), "Proposta reaberta como rascunho; a decisão anterior permanece no histórico.")}>Corrigir proposta</button></div>}
+              {(item.status === "Rejeitada" || item.status === "Rascunho") && <button type="button" className="course-secondary" disabled={busy} onClick={async () => { if (await ask({ title: "Retirar proposta da publicação", message: "A proposta deixará de bloquear a publicação. Seus dados e decisões continuarão no histórico.", confirmLabel: "Retirar proposta" })) void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/withdraw`), "Proposta retirada. O histórico foi preservado."); }}>Retirar da publicação</button>}
+              {item.status === "Rascunho" && <div className="sgp-actions">
+                <button type="button" className="course-secondary" disabled={busy} onClick={() => item.workloadHours != null ? setStructuredEdit(item) : edit(item)}>Editar</button>
                 <button type="button" className="course-primary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/submit`), "Proposta enviada para análise.")}>Enviar</button>
               </div>}
-              {admin && !plan.published && item.status === "Enviada" && <div className="sgp-actions">
+              {admin && (item.status === "Enviada" || item.status === "Aprovada") && <div className="sgp-actions">
                 <input aria-label={`Motivo para rejeitar proposta ${item.id}`} placeholder="Motivo da rejeição" maxLength={500} value={reason[item.id] ?? ""} disabled={busy} onChange={(event) => setReason((old) => ({ ...old, [item.id]: event.target.value }))} />
-                <button type="button" className="course-primary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/decision?decision=approve`, {}), "Proposta aprovada. Ainda não ocupa ambiente.")}>Aprovar</button>
+                {item.status === "Enviada" && <button type="button" className="course-primary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/decision?decision=approve`, {}), "Proposta aprovada. Ainda não ocupa ambiente.")}>Aprovar</button>}
                 <button type="button" className="course-secondary" disabled={busy || !reason[item.id]?.trim()} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/decision?decision=reject`, { reason: reason[item.id] }), "Proposta rejeitada.")}>Rejeitar</button>
               </div>}
             </div>
@@ -287,24 +296,21 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
 
   const gradeArea = <>
     {gradeError && <p className="course-error" role="alert">{gradeError}</p>}
-    {admin && <Fold icon={<Settings2 size={20} aria-hidden="true" />} title="Gestão das versões da grade" subtitle="Geração, alocações pendentes, ajuste de encontros e publicação de cada versão." badge={`${versions.length} ${versions.length === 1 ? "versão" : "versões"}`}>
-      <div className="sgp-legacy"><Schedules user={user} reloadAgenda={reloadAgenda} initialSemesterId={String(semester.id)} embedded /></div>
-    </Fold>}
     <section className="courses-panel planning-section planning-reference-finalize">
       <div className="curriculum-section-head"><div><h3>Finalização do planejamento</h3><p>Publicação confirmada pelo gestor. A prévia revalida as propostas aprovadas antes de criar ocupações.</p></div><div className="planning-reference-finalize-actions">
         {createPlanButton}
-        {ready && plan && admin && !plan.published && <button type="button" className="course-primary" disabled={busy} onClick={() => void previewPublication()}>Consultar prévia</button>}
-        {ready && plan?.published && <span className="planning-reference-status is-confirmed">Planejamento publicado</span>}
+        {ready && plan && admin && <button type="button" className="course-primary" disabled={busy} onClick={() => void previewPublication()}>Consultar prévia</button>}
+        {ready && plan?.published && <span className="planning-reference-status is-confirmed">{open.length ? "Complementação em andamento" : "Planejamento publicado"}</span>}
       </div></div>
       <ol className="grade-steps" aria-label="Etapas do planejamento">{steps.map((label, index) => <li key={label} className={index < step ? "is-done" : index === step ? "is-current" : ""} aria-current={index === step ? "step" : undefined}><span>{index < step ? <Check size={14} /> : index + 1}</span>{label}</li>)}</ol>
       {ready && plan && <p className="grade-steps-note">{proposals.length} proposta(s) · {approved} aprovada(s). Aprovação, por si só, não reserva ambientes.</p>}
       {!ready && <p className="grade-steps-note">{loading ? "Aguarde o carregamento do planejamento." : "Planejamento não carregado."}</p>}
-      {ready && plan && preview && !plan.published && <div className="planning-section-body sgp-preview">
-        <p>{preview.proposalCount} propostas · {preview.approved} aprovadas · {preview.toCreate} ocupações a criar · {preview.existing} ocupações equivalentes existentes.</p>
+      {ready && plan && preview && <div className="planning-section-body sgp-preview">
+        <p>{preview.proposalCount} propostas · {preview.approved} aprovadas · {preview.toCreate} ocupações a criar · {preview.existing} ocupações equivalentes existentes · {preview.onlineMeetings ?? 0} encontros EAD sem sala.</p>
         <p><span className={`planning-reference-status ${preview.allowed ? "is-confirmed" : "is-warning"}`}>{preview.allowed ? "Publicação permitida pela prévia" : "Publicação bloqueada pela prévia"}</span></p>
         {preview.blocks.map((item, index) => <p className="course-error" role="alert" key={`block-${index}`}>{item}</p>)}
         {preview.warnings.map((item, index) => <p className="planning-reference-tip" role="status" key={`warning-${index}`}>Aviso: {item}</p>)}
-        <div className="sgp-scroll">{preview.checks.map((item, index) => <p key={index}>Proposta {item.proposalId} · {new Date(item.startsAt).toLocaleDateString("pt-BR")} · {item.existingOccupationId ? "ocupação existente" : "nova ocupação"}{item.blocks.length ? ` · ${item.blocks.join("; ")}` : ""}</p>)}</div>
+        <div className="sgp-scroll">{preview.checks.map((item, index) => <p key={index}>Proposta {item.proposalId} · {new Date(item.startsAt).toLocaleDateString("pt-BR")} · {item.isOnline ? "EAD sem sala" : item.existingOccupationId ? "ocupação existente" : "nova ocupação"}{item.blocks.length ? ` · ${item.blocks.join("; ")}` : ""}</p>)}</div>
         <div className="sgp-actions"><button type="button" className="course-primary" disabled={busy || !preview.allowed || preview.revision !== plan.revision} onClick={() => void run(async () => {
           await post(`/semester-plans/${plan.id}/publish`, { confirm: true, expectedRevision: preview.revision, expectedSignature: preview.signature });
           if (mounted.current) setPreview(null);
@@ -330,6 +336,6 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
     {panel("overview", <OverviewTab semester={semester} occupations={agenda.items} agendaReady={!agenda.loading && !agenda.error} grade={grade} proposals={proposals} issueCount={issues.reduce((total, item) => total + item.occurrences.length, 0)} gradeStatus={gradeStatus} onTab={onTab} />)}
     {panel("preparation", <PreparationTab semester={semester} user={user} units={units} issues={issues} onOpen={onOpen} />)}
     {panel("reservations", <ReservationsTab semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} onOpenBookings={onOpen && (() => onOpen("bookings"))}>{proposalArea}</ReservationsTab>)}
-    {panel("grade", <GradeTab semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} error={agenda.error} versions={versions} versionId={versionId} onVersion={setVersionId} grade={grade}>{gradeArea}</GradeTab>)}
+    {panel("grade", <GradeTab semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} error={agenda.error} versions={versions} versionId={versionId} onVersion={setVersionId} grade={grade} publicationRevision={plan?.revision}>{gradeArea}</GradeTab>)}
   </>;
 }

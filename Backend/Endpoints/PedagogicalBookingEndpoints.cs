@@ -64,6 +64,51 @@ public static partial class ApiEndpoints
 
     private static void MapPedagogicalBookingOptions(IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/bookings/class-conflicts", async (int classGroupId, int curricularUnitId,
+            int shiftId, DateOnly from, DateOnly to, string? teacherId, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            if (from > to || to.DayNumber - from.DayNumber > 366)
+                return Error("Informe um período válido de até 367 dias");
+            var me = UserId(current);
+            if (!current.IsInRole("Admin") && teacherId is not null && teacherId != me)
+                return Results.Forbid();
+            teacherId ??= me;
+            if (!await HasBookingTeachingLink(db, teacherId, classGroupId, curricularUnitId))
+                return Results.Forbid();
+            var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
+            if (shift is null) return Results.NotFound();
+            var start = from.ToDateTime(TimeOnly.MinValue);
+            var end = to.ToDateTime(TimeOnly.MaxValue);
+            var occupations = await db.Occupations.AsNoTracking()
+                .Where(o => o.CancelledAtUtc == null && o.StartsAt < end && o.EndsAt > start &&
+                    (o.ClassGroupId == classGroupId || db.Loans.Any(l => l.RoomOccupationId == o.Id &&
+                        l.Status == LoanStatus.Aprovado && l.BookingRequest.ClassGroupId == classGroupId)))
+                .Select(o => new { o.Id, o.StartsAt, o.EndsAt, o.ClassGroupId, o.TeacherId,
+                    o.Kind, RoomName = o.Room.Name }).ToListAsync();
+            var ids = occupations.Select(o => o.Id).ToArray();
+            var loans = await db.Loans.AsNoTracking().Where(l => ids.Contains(l.RoomOccupationId) &&
+                l.Status != LoanStatus.Rejeitado)
+                .Select(l => new { l.RoomOccupationId, l.Status, l.BorrowerId, l.BookingRequest.ClassGroupId })
+                .ToListAsync();
+            var teacherIds = occupations.Select(o => o.TeacherId).Concat(loans.Select(l => l.BorrowerId)).Distinct().ToArray();
+            var teachers = await db.Users.AsNoTracking().Where(u => teacherIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+            var conflicts = occupations.Select(o =>
+            {
+                var loan = loans.FirstOrDefault(l => l.RoomOccupationId == o.Id && l.Status == LoanStatus.Aprovado);
+                var actualClass = loan is null ? o.ClassGroupId : loan.ClassGroupId;
+                var actualTeacher = loan?.BorrowerId ?? o.TeacherId;
+                var date = DateOnly.FromDateTime(o.StartsAt);
+                var overlaps = o.StartsAt < date.ToDateTime(shift.EndsAt) && date.ToDateTime(shift.StartsAt) < o.EndsAt;
+                return new { Date = date, o.StartsAt, o.EndsAt, o.RoomName,
+                    TeacherName = actualTeacher is null ? "Instrutor não identificado" : teachers.GetValueOrDefault(actualTeacher),
+                    CanReplace = o.TeacherId == teacherId && o.ClassGroupId == classGroupId &&
+                        o.Kind != OccupationKind.Bloqueio && !loans.Any(l => l.RoomOccupationId == o.Id),
+                    Matches = actualClass == classGroupId && overlaps };
+            }).Where(o => o.Matches).OrderBy(o => o.StartsAt).ToList();
+            return Results.Ok(conflicts);
+        }).RequireAuthorization(policy => policy.RequireRole("Admin", "Professor")).WithTags("Reservas por turno");
+
         app.MapGet("/api/bookings/pedagogical-options", async (string? teacherId, ClaimsPrincipal current, AppDbContext db) =>
         {
             if (current.IsInRole("Admin"))

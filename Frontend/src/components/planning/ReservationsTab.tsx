@@ -91,6 +91,8 @@ export function ReservationsTab({ semester, user, occupations, loading, onOpenBo
     <label><span>{label}</span><select aria-label={`${label} da reserva`} value={filters[key]} onChange={(event) => setFilters({ ...filters, [key]: event.target.value })}><option value="">{all}</option>{options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>;
 
   return <div className="planning-request-flow">
+    {children}
+    <details className="planning-reference-more"><summary>Reservas cotidianas · {all.length} registros</summary>
     <div className="planning-reference-tip">Reservas presenciais válidas são confirmadas diretamente, sem aprovação individual do gestor.{onOpenBookings && <> Criação e escolha de sala ficam em <button type="button" className="planning-text-button" onClick={onOpenBookings}>Reservas</button>.</>}</div>
     <section className="courses-panel planning-section" id="planning-requests">
       <div className="curriculum-section-head"><div><h3>Reservas realizadas pelos instrutores</h3><p>Dê dois cliques em uma reserva para abrir os detalhes; dois cliques de novo para fechar.</p></div><span className="planning-reference-status is-pending">{visible.length} de {all.length} registros</span></div>
@@ -104,6 +106,6 @@ export function ReservationsTab({ semester, user, occupations, loading, onOpenBo
       <PlanningReservationTable rows={visible.map((item) => bookingRow(data, item, occupations))} selected={selectedKey} onSelect={(key) => setSelectedKey((current) => current === key ? "" : key)} />
       {selected && <div className="planning-reference-detail">{detail(selected)}</div>}
     </section>
-    {children}
+    </details>
   </div>;
 }

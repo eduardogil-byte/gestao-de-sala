@@ -214,6 +214,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<PlanProposal>().Property(x => x.DecidedById).HasMaxLength(450);
         b.Entity<PlanProposal>().Property(x => x.RejectionReason).HasMaxLength(500);
         b.Entity<PlanProposal>().HasIndex(x => new { x.SemesterPlanId, x.Status });
+        b.Entity<PlanProposal>().Property(x => x.WorkloadHours).HasPrecision(9, 2);
+        b.Entity<PlanProposalResource>().HasKey(x => new { x.PlanProposalId, x.ResourceCatalogItemId });
+        b.Entity<PlanProposalResource>().HasOne<PlanProposal>().WithMany(x => x.Resources)
+            .HasForeignKey(x => x.PlanProposalId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanProposalResource>().HasOne(x => x.ResourceCatalogItem).WithMany()
+            .HasForeignKey(x => x.ResourceCatalogItemId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanProposalMeeting>().HasOne(x => x.Proposal).WithMany(x => x.Meetings)
+            .HasForeignKey(x => x.PlanProposalId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanProposalMeeting>().Property(x => x.Hours).HasPrecision(9, 2);
+        b.Entity<PlanProposalMeeting>().HasIndex(x => new { x.PlanProposalId, x.Date }).IsUnique();
         b.Entity<RoomOccupation>().HasIndex(x => new { x.TeacherId, x.StartsAt, x.EndsAt });
         b.Entity<RoomLoan>().HasIndex(x => x.RoomOccupationId);
         b.Entity<UserNotification>().HasIndex(x => new { x.UserId, x.CreatedAtUtc });

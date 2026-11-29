@@ -5,10 +5,11 @@ import { localDate, nextDate, resultMessage, dateBR, roomKind } from "../lib/uti
 import { useData } from "../lib/data";
 import { NeedFields, defaultNeed } from "./NeedFields";
 import { WeeklyCalendar, RepeatUntilCalendar, recurrenceLimit, weekStart } from "./BookingCalendars";
-import { Checkbox, Field, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
+import { Checkbox, Field, Modal, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
 import type { Booking, Need, ResourceCatalogItem, Shift, User } from "../types";
 
 type Resource = { name: string; quantity: number };
+type ClassConflict = { date: string; startsAt: string; endsAt: string; roomName: string; teacherName: string | null; canReplace: boolean };
 type CapabilityRequirements = {
   roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null; minRamGb: number | null;
   resources: Resource[]; software: { name: string; requiredLicenses: number | null }[];
@@ -178,6 +179,38 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   );
   const shift: Shift | undefined =
     data.shifts.find((s) => String(s.id) === shiftId);
+  const [classCheck, setClassCheck] = useState<{ key: string; conflicts: ClassConflict[]; error: string } | null>(null);
+  const [conflictModal, setConflictModal] = useState(false);
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const checkDates = dates.filter(day => !(recurring && eadDay !== "" && asDay(day) === Number(eadDay)));
+  const checkKey = classGroupId && unitId && shift && checkDates.length && (!admin || teacherId)
+    ? JSON.stringify([classGroupId, unitId, shift.id, admin ? teacherId : user.id, checkDates]) : "";
+  const checkingClass = !!checkKey && classCheck?.key !== checkKey;
+  const classConflicts = classCheck?.key === checkKey ? classCheck.conflicts : [];
+  const blockedDates = new Set(classConflicts.filter(item => !item.canReplace || classConflicts.filter(other => other.date === item.date).length > 1).map(item => item.date));
+  const allClassDatesBlocked = checkDates.length > 0 && checkDates.every(day => blockedDates.has(day));
+  const classCheckError = classCheck?.key === checkKey ? classCheck.error : "";
+  useEffect(() => {
+    setConflictModal(false);
+    if (!checkKey) return;
+    let active = true;
+    setClassCheck(null);
+    const [group, unit, shift, teacher, selected] = JSON.parse(checkKey) as [string, string, number, string, string[]];
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ classGroupId: group, curricularUnitId: unit, shiftId: String(shift),
+          teacherId: teacher, from: selected[0], to: selected[selected.length - 1] });
+        const found = await read<ClassConflict[]>(`/bookings/class-conflicts?${params}`);
+        if (!active) return;
+        const conflicts = found.filter(item => selected.includes(item.date));
+        setClassCheck({ key: checkKey, conflicts, error: "" });
+        setConflictModal(conflicts.length > 0);
+      } catch (error) {
+        if (active) setClassCheck({ key: checkKey, conflicts: [], error: resultMessage(error) });
+      }
+    }, 200);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [checkKey, checkAttempt]);
   useEffect(() => {
     if (editing && data.shifts.length && !shiftId) {
       const found = data.shifts.find((s) => s.startsAt.slice(0, 5) === editing.startsAt.slice(11, 16) && s.endsAt.slice(0, 5) === editing.endsAt.slice(11, 16));
@@ -187,6 +220,8 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (checkingClass || classCheckError) { setError("Aguarde a verificação da turma ou tente verificar novamente."); return; }
+    if (allClassDatesBlocked) { setConflictModal(true); return; }
     if (!dates.length || dates.some(d => d < today)) { setError("Selecione datas válidas a partir de hoje."); return; }
     if (semester && (dates.some((day) => day < semester.startDate || day > semester.endDate) || (recurring && repeatUntil > semester.endDate))) {
       setError(`Selecione datas do semestre ${semester.name}, de ${dateBR(semester.startDate)} a ${dateBR(semester.endDate)}.`); return;
@@ -386,7 +421,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
             </select>
           </Field></details>
           <p className="text-xs text-muted-ink" role="status">
-            {dates.length} data(s) solicitada(s). A disponibilidade será verificada após escolher a sala. {" "}
+            {dates.length} data(s) solicitada(s). A disponibilidade das salas será verificada na próxima etapa. {" "}
             {dates.length > 0
               ? `Primeira: ${dateBR(dates[0])}. Última: ${dateBR(dates[dates.length - 1])}.`
               : "Nenhum encontro neste período."}
@@ -395,6 +430,29 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       )}
       {untilOpen && <RepeatUntilCalendar start={start} value={repeatUntil} weekdays={weekdays} today={today} latest={latest}
         onClose={() => setUntilOpen(false)} onConfirm={(selected) => { setDirty(true); setRepeatUntil(selected); setUntilOpen(false); }} />}
+      {checkingClass && <p role="status" className="text-sm text-muted-ink">Verificando aulas da turma nas datas selecionadas…</p>}
+      {classCheckError && <div className="space-y-2"><Notice message={`Não foi possível verificar as aulas da turma. ${classCheckError}`} />
+        <button type="button" className="btn-secondary" onClick={() => setCheckAttempt(value => value + 1)}>Verificar novamente</button></div>}
+      {classConflicts.length > 0 && <div className="space-y-2">
+        <Notice type="info" message={allClassDatesBlocked ? "A turma já possui aula em todas as datas selecionadas neste horário. Escolha outras datas para continuar." : "A turma já possui aula em parte das datas selecionadas. Confira os conflitos antes de escolher a sala."} />
+        <button type="button" className="btn-secondary" onClick={() => setConflictModal(true)}>Ver aulas já agendadas</button>
+      </div>}
+      {conflictModal && classConflicts.length > 0 && <Modal title="A turma já possui aula neste horário" width="max-w-lg" onClose={() => setConflictModal(false)}>
+        <div className="space-y-4">
+          <p className="break-words font-semibold text-ink">{selectedClass?.name}</p>
+          <p className="text-sm text-muted-ink">{allClassDatesBlocked
+            ? "Não é possível escolher uma sala para estas datas, pois a turma já tem aula no mesmo horário. Escolha outras datas para continuar."
+            : "As datas com conflito não poderão receber uma nova reserva. Você pode escolher outras datas ou continuar para consultar as datas livres. Alocações elegíveis do próprio instrutor podem ser substituídas na escolha da sala."}</p>
+          <ul className="space-y-3" aria-label="Aulas já agendadas">
+            {classConflicts.map((item, index) => <li key={`${item.startsAt}-${index}`} className="rounded-panel border border-line bg-surface p-3 text-sm">
+              <p className="font-semibold text-ink">{dateBR(item.date)} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</p>
+              <p className="break-words text-muted-ink">Instrutor: <strong className="font-medium text-ink">{item.teacherName || "Instrutor não identificado"}</strong></p>
+              <p className="break-words text-muted-ink">Ambiente: <span className="text-ink">{item.roomName}</span></p>
+            </li>)}
+          </ul>
+          <button type="button" className="btn-primary min-h-11 w-full" onClick={() => setConflictModal(false)}>Revisar datas</button>
+        </div>
+      </Modal>}
       </section>
       <section aria-label="Equipamentos, recursos e softwares" className="space-y-2">
       <h3 className="font-semibold text-ink">Equipamentos, recursos e softwares</h3>
@@ -454,7 +512,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       </section>
       <div className={`sticky bottom-0 z-10 gap-2 border-t border-line bg-surface py-3 ${onCancel ? "grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:justify-end" : "flex justify-end"}`}>
         {onCancel && <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Cancelar</button>}
-        <SubmitButton busy={busy}>{editing ? "Salvar alterações" : "Continuar para escolha da sala"}</SubmitButton>
+        <SubmitButton busy={busy} disabled={checkingClass || !!classCheckError || allClassDatesBlocked}>{editing ? "Salvar alterações" : "Continuar para escolha da sala"}</SubmitButton>
       </div>
       </fieldset>
     </form>

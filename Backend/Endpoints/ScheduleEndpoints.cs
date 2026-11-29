@@ -105,6 +105,9 @@ public static partial class ApiEndpoints
         api.MapPost("/schedules/{id:int}/publish", async (int id, AppDbContext db) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            // Compatibilidade para grades antigas. Semestres com planejamento usam exclusivamente suas propostas.
+            if (await db.Schedules.AnyAsync(s => s.Id == id && db.SemesterPlans.Any(p => p.SemesterId == s.SemesterId)))
+                return Results.Conflict(new ApiError("Publique as propostas pelo Planejamento Semestral. A geração avançada é uma simulação."));
             var schedule = await db.Schedules.Include(s => s.Semester)
                 .Include(s => s.WeeklyClasses).ThenInclude(w => w.Shift)
                 .Include(s => s.WeeklyClasses).ThenInclude(w => w.Assignment)

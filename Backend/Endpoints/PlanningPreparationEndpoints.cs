@@ -1,0 +1,280 @@
+using System.Data;
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using SalaGest.Api.Contracts;
+using SalaGest.Api.Data;
+using SalaGest.Api.Models;
+using SalaGest.Api.Services;
+
+namespace SalaGest.Api.Endpoints;
+
+public static partial class ApiEndpoints
+{
+    private sealed record PlanningLine(int CapabilityId, decimal Hours, int? RoomId,
+        bool NeedsStudentComputers, List<BookingResourceInput>? Resources);
+    private sealed record PlanningPreparation(int AssignmentId, DateOnly StartDate, int WeekdaysMask,
+        List<PlanningLine>? Lines, int? ReplaceProposalId = null, bool Submit = false);
+    private sealed record PlanningDate(DateOnly Date, decimal Hours);
+    private sealed record PlanningRoom(int Id, string Name, string Classification, bool Available,
+        IReadOnlyList<string> Reasons);
+    private sealed record PreparedLine(PlanningLine Input, string CapabilityName, DateOnly StartDate,
+        DateOnly EndDate, bool IsEad, bool FlexibleEad, IReadOnlyList<PlanningDate> Dates,
+        IReadOnlyList<PlanningRoom> Rooms);
+    private sealed record PreparationResult(TeachingAssignment? Assignment, SchoolShift? Shift,
+        IReadOnlyList<PreparedLine> Lines, IReadOnlyList<string> Blocks, IReadOnlyList<string> Warnings);
+
+    private static void MapPlanningPreparation(RouteGroupBuilder api)
+    {
+        api.MapGet("/options", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var teacherId = UserId(current);
+            var assignments = await db.Assignments.AsNoTracking().Include(a => a.ClassGroup)
+                .Include(a => a.CurricularUnit).ThenInclude(u => u!.Capabilities)
+                .Where(a => a.EndedAtUtc == null && a.ClassGroup.SemesterId == semesterId &&
+                    a.CurricularUnitId != null && (current.IsInRole("Admin") || a.TeacherId == teacherId) &&
+                    (a.ClassGroup.CourseModuleId == null || a.ClassGroup.CourseModuleId == a.CurricularUnit!.CourseModuleId))
+                .OrderBy(a => a.ClassGroup.Name).ThenBy(a => a.DisciplineName).ToListAsync();
+            var offerings = await db.ClassUnitOfferings.AsNoTracking()
+                .Where(o => o.ClassGroup.SemesterId == semesterId).ToListAsync();
+            var planned = await db.PlanProposals.AsNoTracking().Where(p => p.SemesterPlan.SemesterId == semesterId &&
+                p.Status != PlanProposalStatus.Retirada && p.Status != PlanProposalStatus.Rejeitada &&
+                (current.IsInRole("Admin") || p.Assignment.TeacherId == teacherId))
+                .Select(p => new { p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId, p.CurricularCapabilityId, p.WorkloadHours, p.EndDate }).ToListAsync();
+            return Results.Ok(assignments.Select(a => new {
+                a.Id, a.ClassGroupId, ClassName = a.ClassGroup.Name, a.TeacherId,
+                a.CurricularUnitId, UnitName = a.DisciplineName, a.CurricularUnit!.PlannedHours,
+                ShiftId = a.PreferredShiftId ?? a.ClassGroup.ShiftId, a.Weekday,
+                AlreadyPlannedHours = planned.Where(p => p.ClassGroupId == a.ClassGroupId && p.CurricularUnitId == a.CurricularUnitId).Sum(p => p.WorkloadHours ?? 0),
+                NextStartDate = planned.Where(p => p.ClassGroupId == a.ClassGroupId && p.CurricularUnitId == a.CurricularUnitId)
+                    .Select(p => (DateOnly?)p.EndDate.AddDays(1)).Max(),
+                IsEad = offerings.Any(o => o.ClassGroupId == a.ClassGroupId && o.CurricularUnitId == a.CurricularUnitId && o.DeliveryMode == UnitDeliveryMode.Ead),
+                Capabilities = a.CurricularUnit.Capabilities.OrderBy(c => c.Order).Select(c => new { c.Id, c.Description, c.RequiredHours,
+                    RemainingHours = Math.Max(0, c.RequiredHours - planned.Where(p => p.ClassGroupId == a.ClassGroupId &&
+                        p.CurricularCapabilityId == c.Id).Sum(p => p.WorkloadHours ?? 0)) })
+            }));
+        });
+        api.MapPost("/{id:int}/prepare", async (int id, PlanningPreparation input, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var plan = await db.SemesterPlans.Include(p => p.Semester).FirstOrDefaultAsync(p => p.Id == id);
+            if (plan is null) return Results.NotFound();
+            if (!await MayPrepare(db, input.AssignmentId, current)) return Results.Forbid();
+            var result = await PreparePlanning(db, plan, input, true);
+            return Results.Ok(new { Allowed = result.Blocks.Count == 0, result.Blocks, result.Warnings,
+                Lines = result.Lines.Select(l => new { l.Input.CapabilityId, l.CapabilityName, l.Input.Hours,
+                    l.StartDate, l.EndDate, l.IsEad, l.FlexibleEad, Meetings = l.Dates.Count, l.Dates, l.Rooms }) });
+        });
+        api.MapPost("/{id:int}/prepared", async (int id, PlanningPreparation input, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var plan = await db.SemesterPlans.Include(p => p.Semester).FirstOrDefaultAsync(p => p.Id == id);
+            if (plan is null) return Results.NotFound();
+            if (!await MayPrepare(db, input.AssignmentId, current)) return Results.Forbid();
+            PlanProposal? replacing = null;
+            if (input.ReplaceProposalId is int oldId)
+            {
+                replacing = await db.PlanProposals.Include(p => p.Assignment).FirstOrDefaultAsync(p => p.Id == oldId && p.SemesterPlanId == id);
+                if (replacing is null) return Results.NotFound();
+                if (!current.IsInRole("Admin") && replacing.Assignment.TeacherId != UserId(current)) return Results.Forbid();
+                if (replacing.Status != PlanProposalStatus.Rascunho) return Results.Conflict(new ApiError("Somente rascunhos podem ser substituídos"));
+            }
+            var result = await PreparePlanning(db, plan, input, true);
+            var blocks = result.Blocks.ToList();
+            foreach (var line in result.Lines.Where(l => !l.IsEad))
+                if (!line.Rooms.Any(r => r.Id == line.Input.RoomId && r.Available && r.Classification == "Compatible"))
+                    blocks.Add($"{line.CapabilityName}: selecione um ambiente compatível e disponível.");
+            if (blocks.Count > 0) return Error(string.Join(" ", blocks.Distinct()));
+            if (replacing is not null)
+            {
+                replacing.Status = PlanProposalStatus.Retirada;
+                AuditTrail.Add(db, "PlanProposal", replacing.Id.ToString(), "Substituída", UserId(current),
+                    new { Status = PlanProposalStatus.Rascunho }, new { replacing.Status });
+            }
+            var created = new List<PlanProposal>();
+            foreach (var line in result.Lines)
+            {
+                var proposal = new PlanProposal { SemesterPlanId = id, AssignmentId = input.AssignmentId,
+                    CurricularCapabilityId = line.Input.CapabilityId, WorkloadHours = line.Input.Hours,
+                    WeekdaysMask = input.WeekdaysMask, ShiftId = result.Shift!.Id,
+                    RoomId = line.IsEad ? null : line.Input.RoomId, IsEad = line.IsEad, FlexibleEad = line.FlexibleEad,
+                    NeedsStudentComputers = line.Input.NeedsStudentComputers,
+                    StartDate = line.StartDate, EndDate = line.EndDate, CreatedById = UserId(current),
+                    Status = input.Submit ? PlanProposalStatus.Enviada : PlanProposalStatus.Rascunho,
+                    Resources = (line.Input.Resources ?? []).Select(r => new PlanProposalResource {
+                        ResourceCatalogItemId = r.ResourceCatalogItemId, Quantity = r.Quantity }).ToList() };
+                db.PlanProposals.Add(proposal); created.Add(proposal);
+            }
+            plan.Revision++;
+            await db.SaveChangesAsync();
+            foreach (var proposal in created)
+                AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Criada", UserId(current), null,
+                    new { proposal.AssignmentId, proposal.CurricularCapabilityId, proposal.WorkloadHours,
+                        proposal.WeekdaysMask, proposal.StartDate, proposal.EndDate, proposal.RoomId, proposal.IsEad });
+            await db.SaveChangesAsync(); await tx.CommitAsync();
+            return Results.Ok(new { Ids = created.Select(p => p.Id) });
+        });
+        api.MapPost("/{id:int}/proposals/{proposalId:int}/withdraw", async (int id, int proposalId, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var proposal = await db.PlanProposals.Include(p => p.SemesterPlan).Include(p => p.Assignment)
+                .FirstOrDefaultAsync(p => p.Id == proposalId && p.SemesterPlanId == id);
+            if (proposal is null) return Results.NotFound();
+            if (!current.IsInRole("Admin") && proposal.Assignment.TeacherId != UserId(current)) return Results.Forbid();
+            if (proposal.Status is not (PlanProposalStatus.Rejeitada or PlanProposalStatus.Rascunho))
+                return Results.Conflict(new ApiError("Somente rascunhos ou propostas rejeitadas podem ser retirados"));
+            var before = proposal.Status;
+            proposal.Status = PlanProposalStatus.Retirada; proposal.SemesterPlan.Revision++;
+            AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Retirada", UserId(current),
+                new { Status = before }, new { proposal.Status }, proposal.RejectionReason);
+            await db.SaveChangesAsync(); await tx.CommitAsync();
+            return Results.Ok(new { proposal.Id, proposal.Status });
+        });
+        api.MapGet("/online", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var proposals = await db.PlanProposals.AsNoTracking().Include(p => p.Meetings).Include(p => p.Shift)
+                .Include(p => p.Assignment).ThenInclude(a => a.ClassGroup)
+                .Where(p => p.SemesterPlan.SemesterId == semesterId && p.Status == PlanProposalStatus.Publicada &&
+                    p.IsEad && (current.IsInRole("Admin") || p.Assignment.TeacherId == UserId(current))).ToListAsync();
+            var generated = await db.ScheduleUnitMeetings.AsNoTracking().Include(m => m.Shift)
+                .Include(m => m.Plan).ThenInclude(p => p.Offering).ThenInclude(o => o.CurricularUnit)
+                .Include(m => m.Plan).ThenInclude(p => p.Offering).ThenInclude(o => o.ClassGroup)
+                .Where(m => m.RoomId == null && m.Plan.Schedule.SemesterId == semesterId &&
+                    m.Plan.Schedule.Status == ScheduleStatus.Publicada &&
+                    (current.IsInRole("Admin") || m.Plan.TeacherId == UserId(current))).ToListAsync();
+            var rows = proposals.SelectMany(p => p.Meetings.Select(m => new {
+                Key = $"p{p.Id}-{m.Id}", ProposalId = (int?)p.Id, Date = m.Date, Hours = m.Hours,
+                p.Assignment.TeacherId, ClassId = p.Assignment.ClassGroupId, ClassName = p.Assignment.ClassGroup.Name,
+                Unit = p.Assignment.DisciplineName, Start = m.Date == null ? (TimeOnly?)null : p.Shift.StartsAt,
+                End = m.Date == null ? (TimeOnly?)null : p.Shift.EndsAt }));
+            return Results.Ok(rows.Concat(generated.Select(m => new {
+                Key = $"g{m.Id}", ProposalId = (int?)null, Date = m.Date, Hours = m.PlannedHours,
+                TeacherId = m.Plan.TeacherId!, ClassId = m.Plan.ClassGroupId, ClassName = m.Plan.Offering.ClassGroup.Name,
+                Unit = m.Plan.Offering.CurricularUnit.Name, Start = m.Shift?.StartsAt, End = m.Shift?.EndsAt })));
+        });
+    }
+
+    private static Task<bool> MayPrepare(AppDbContext db, int assignmentId, ClaimsPrincipal current) =>
+        db.Assignments.AnyAsync(a => a.Id == assignmentId && (current.IsInRole("Admin") || a.TeacherId == UserId(current)));
+
+    private static async Task<PreparationResult> PreparePlanning(AppDbContext db, SemesterPlan plan,
+        PlanningPreparation input, bool rooms)
+    {
+        var blocks = new List<string>(); var warnings = new List<string>(); var lines = new List<PreparedLine>();
+        var assignment = await db.Assignments.AsNoTracking().Include(a => a.ClassGroup).Include(a => a.Software)
+            .Include(a => a.CurricularUnit).FirstOrDefaultAsync(a => a.Id == input.AssignmentId);
+        var shiftId = assignment?.PreferredShiftId ?? assignment?.ClassGroup.ShiftId;
+        var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
+        PreparationResult Result() => new(assignment, shift, lines, blocks, warnings);
+        if (assignment is null || assignment.EndedAtUtc != null || assignment.CurricularUnitId == null ||
+            assignment.ClassGroup.SemesterId != plan.SemesterId ||
+            assignment.ClassGroup.CourseModuleId != null && assignment.CurricularUnit!.CourseModuleId != assignment.ClassGroup.CourseModuleId)
+        { blocks.Add("Selecione uma UC atribuída e ativa do módulo atual da turma."); return Result(); }
+        if (shift is null || shift.EndsAt <= shift.StartsAt || shift.PedagogicalHours is not > 0)
+        { blocks.Add("Configure as horas pedagógicas do turno da turma."); return Result(); }
+        if (input.StartDate < plan.Semester.StartDate || input.StartDate > plan.Semester.EndDate ||
+            plan.Semester.EndDate.DayNumber - input.StartDate.DayNumber > 370 ||
+            input.WeekdaysMask <= 0 || (input.WeekdaysMask & ~62) != 0 ||
+            input.Lines is not { Count: > 0 and <= 100 })
+        { blocks.Add("Informe início dentro do semestre, dias úteis e ao menos uma capacidade."); return Result(); }
+        if (assignment.Weekday is int weekday && input.WeekdaysMask != (1 << weekday))
+        { blocks.Add("Os dias devem corresponder à atribuição que possui horário definido."); return Result(); }
+        var offer = await db.ClassUnitOfferings.AsNoTracking().FirstOrDefaultAsync(o =>
+            o.ClassGroupId == assignment.ClassGroupId && o.CurricularUnitId == assignment.CurricularUnitId);
+        var ead = offer?.DeliveryMode == UnitDeliveryMode.Ead;
+        var flexible = ead && offer?.EadScheduleMode == EadScheduleMode.SemHorarioFixo;
+        var capabilities = await db.CurricularCapabilities.AsNoTracking().Where(c => c.CurricularUnitId == assignment.CurricularUnitId).ToListAsync();
+        if (input.Lines.Any(l => l is null) || input.Lines.Select(l => l.CapabilityId).Distinct().Count() != input.Lines.Count || input.Lines.Any(l =>
+            !capabilities.Any(c => c.Id == l.CapabilityId) || l.Hours <= 0 || l.Hours > 10000 || decimal.Round(l.Hours, 2) != l.Hours))
+        { blocks.Add("Informe capacidades distintas da UC e CH positiva com até duas casas decimais."); return Result(); }
+        foreach (var line in input.Lines)
+            if (await BookingResourcesError(db, line.Resources) is string error) blocks.Add(error);
+        if (blocks.Count > 0) return Result();
+        if (!await db.TeacherUnitQualifications.AnyAsync(q => q.TeacherId == assignment.TeacherId && q.CurricularUnitId == assignment.CurricularUnitId))
+            warnings.Add("A UC não consta nas habilitações do instrutor; confira com a coordenação.");
+        var previousHours = (await db.PlanProposals.AsNoTracking().Where(p => p.SemesterPlanId == plan.Id &&
+            p.Assignment.ClassGroupId == assignment.ClassGroupId && p.Assignment.CurricularUnitId == assignment.CurricularUnitId &&
+            p.Id != input.ReplaceProposalId && p.Status != PlanProposalStatus.Retirada && p.Status != PlanProposalStatus.Rejeitada)
+            .Select(p => p.WorkloadHours ?? 0).ToListAsync()).Sum();
+        var total = previousHours + input.Lines.Sum(l => l.Hours);
+        if (assignment.CurricularUnit!.PlannedHours is decimal expected && total != expected)
+            warnings.Add($"Distribuição da UC: {total:0.##} de {expected:0.##} h; confira a diferença antes de publicar.");
+        var events = await EventsFor(db, plan.SemesterId, input.StartDate, plan.Semester.EndDate);
+        var exceptions = await ExceptionsFor(db, assignment.ClassGroupId, input.StartDate, plan.Semester.EndDate);
+        var calendar = AcademicCalendarRules.Preview(plan.Semester, input.StartDate, plan.Semester.EndDate,
+            input.WeekdaysMask, assignment.ClassGroup, events, exceptions).Dates;
+        var dates = calendar.Where(d => ead ? d.Kind is AcademicDayKind.Ead or AcademicDayKind.Presential : d.CountsAsPresential).Select(d => d.Date).ToList();
+        var cursor = 0;
+        foreach (var line in input.Lines)
+        {
+            var capability = capabilities.Single(c => c.Id == line.CapabilityId);
+            var needed = flexible ? 0 : (int)decimal.Ceiling(line.Hours / shift.PedagogicalHours.Value);
+            var chosen = dates.Skip(cursor).Take(needed).Select((date, index) => new PlanningDate(date,
+                Math.Min(shift.PedagogicalHours.Value, line.Hours - index * shift.PedagogicalHours.Value))).ToList();
+            if (chosen.Count < needed) blocks.Add($"{capability.Description}: faltam datas letivas antes do fim do semestre.");
+            cursor += needed;
+            var start = chosen.FirstOrDefault()?.Date ?? input.StartDate;
+            var end = chosen.LastOrDefault()?.Date ?? input.StartDate;
+            var suggestions = new List<PlanningRoom>();
+            if (ead && !flexible && rooms)
+                foreach (var date in chosen)
+                    if (await ReservationRules.ConflictAsync(db, 0, date.Date.ToDateTime(shift.StartsAt),
+                        date.Date.ToDateTime(shift.EndsAt), assignment.TeacherId, assignment.ClassGroupId) is string conflict)
+                        blocks.Add($"{date.Date:dd/MM}: {conflict}");
+            if (!ead && rooms && chosen.Count == needed)
+            {
+                var candidates = await RoomQuery(db).AsNoTracking().Where(r => r.Active).ToListAsync();
+                var requirement = await RequirementQuery(db).AsNoTracking().FirstOrDefaultAsync(r => r.CurricularCapabilityId == line.CapabilityId);
+                var unitResources = await db.CurricularUnitResourceRequirements.AsNoTracking().Include(r => r.ResourceCatalogItem)
+                    .Where(r => r.CurricularUnitId == assignment.CurricularUnitId).ToListAsync();
+                var booking = await PlanningBooking(db, assignment, line);
+                var need = Need(booking); var software = await BookingSoftwareNames(db, need);
+                foreach (var room in candidates)
+                {
+                    var reasons = new List<string>(); var classification = "Compatible"; var available = true;
+                    foreach (var date in chosen)
+                    {
+                        var technical = BookingEnvironment(booking, requirement, room, date.Date, need, unitResources, software);
+                        if (technical.Classification == "Incompatible" || classification == "Compatible") classification = technical.Classification;
+                        reasons.AddRange(technical.Findings.Where(f => f.Status != "Met").Select(f => f.Detail));
+                        var conflict = await ReservationRules.ConflictAsync(db, room.Id, date.Date.ToDateTime(shift.StartsAt),
+                            date.Date.ToDateTime(shift.EndsAt), assignment.TeacherId, assignment.ClassGroupId);
+                        if (conflict is not null) { available = false; reasons.Add($"{date.Date:dd/MM}: {conflict}"); }
+                    }
+                    suggestions.Add(new(room.Id, room.Name, classification, available, reasons.Distinct().ToArray()));
+                }
+            }
+            lines.Add(new(line, capability.Description, start, end, ead, flexible, chosen,
+                suggestions.OrderByDescending(r => r.Classification == "Compatible" && r.Available)
+                    .ThenByDescending(r => r.Classification == "Compatible").ThenBy(r => r.Name).ToList()));
+        }
+        return Result();
+    }
+
+    private static async Task<BookingRequest> PlanningBooking(AppDbContext db, TeachingAssignment assignment, PlanningLine line)
+    {
+        var ids = (line.Resources ?? []).Select(r => r.ResourceCatalogItemId).ToArray();
+        var catalog = await db.ResourceCatalog.AsNoTracking().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id);
+        var booking = new BookingRequest { TeacherId = assignment.TeacherId, ClassGroupId = assignment.ClassGroupId,
+            CurricularUnitId = assignment.CurricularUnitId, CurricularCapabilityId = line.CapabilityId,
+            Students = assignment.ClassGroup.Students, NeedsStudentComputers = line.NeedsStudentComputers,
+            StudentsPerComputer = 1, Resources = (line.Resources ?? []).Select(r => new BookingResourceRequirement {
+                ResourceCatalogItemId = r.ResourceCatalogItemId, ResourceCatalogItem = catalog[r.ResourceCatalogItemId], Quantity = r.Quantity }).ToList() };
+        await ApplyAssignmentNeeds(db, booking);
+        return booking;
+    }
+
+    private static async Task<string?> SavedProposalError(AppDbContext db, SemesterPlan plan, PlanProposal proposal, ClaimsPrincipal current)
+    {
+        if (proposal.WorkloadHours is null) return await ProposalInputError(db, plan, new ProposalInput(proposal.AssignmentId,
+            proposal.CurricularCapabilityId, proposal.RoomId ?? 0, proposal.ShiftId, proposal.StartDate, proposal.EndDate), current);
+        var resources = await db.Set<PlanProposalResource>().AsNoTracking().Where(r => r.PlanProposalId == proposal.Id).ToListAsync();
+        var prepared = await PreparePlanning(db, plan, new PlanningPreparation(proposal.AssignmentId, proposal.StartDate,
+            proposal.WeekdaysMask ?? 0, [new PlanningLine(proposal.CurricularCapabilityId ?? 0, proposal.WorkloadHours.Value,
+                proposal.RoomId, proposal.NeedsStudentComputers, resources.Select(r => new BookingResourceInput(r.ResourceCatalogItemId, r.Quantity)).ToList())], proposal.Id), false);
+        if (prepared.Blocks.Count > 0) return string.Join(" ", prepared.Blocks);
+        var line = prepared.Lines.Single();
+        if (line.IsEad != proposal.IsEad || line.FlexibleEad != proposal.FlexibleEad || prepared.Shift!.Id != proposal.ShiftId)
+            return "Modalidade ou turno mudou. Refaça a proposta antes de enviar.";
+        if (line.EndDate != proposal.EndDate) return "O calendário mudou e alterou o término. Refaça a proposta.";
+        return null;
+    }
+}

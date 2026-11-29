@@ -29,3 +29,18 @@
 .sgp table, .sgp thead, .sgp tbody, .sgp tr, .sgp th, .sgp td { line-height: 1.5; }
 :root[data-theme="light"] .sgp .reservation-env-chip.is-fail, :root[data-theme="light"] .sgp .reservation-env-result.is-fail, :root[data-theme="light"] .sgp .reservation-detail-issues p b { color: #a3182b; }
 .sgp .planning-page .grade-filters input, .sgp .planning-page .sgp-actions input { min-height: 36px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--field-surface, #141e2e); color: var(--text); font-size: 12px; }
+.sgp { --color-surface: var(--card); --color-ink: var(--text); --color-muted-ink: var(--muted); --color-line: var(--line); --color-canvas: var(--page); --field-surface: var(--card); }
+.sgp .planning-section-body { background: var(--card); color: var(--text); }
+.planning-composer { padding: 1rem; color: var(--text); background: var(--card); }
+.planning-composer-fields { min-width: 0; display: grid; gap: 1rem; }
+.planning-composer label { display: grid; gap: .4rem; font-size: .875rem; }
+.planning-composer input:not([type="checkbox"]), .planning-composer select { min-height: 44px; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: .5rem; padding: .6rem; background: var(--card); color: var(--text); font-size: 1rem; }
+.planning-composer :is(button, input, select, summary):focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: 3px; }
+.planning-weekday-choices { display: flex; flex-wrap: wrap; gap: .75rem; }
+.planning-composer .planning-weekday-choices label, .planning-composer .planning-checkbox { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.planning-capability { border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; margin-block: .75rem; overflow-wrap: anywhere; }
+.planning-capability-main { display: grid; gap: .75rem; align-items: center; }
+.planning-capability summary { cursor: pointer; padding-block: .75rem; font-size: .875rem; }
+.planning-resource { display: grid; gap: .75rem; align-items: end; margin-block: .75rem; }
+.planning-conference { margin-top: 1.5rem; }
+@media (min-width: 640px) { .planning-capability-main { grid-template-columns: 1fr 10rem; } .planning-resource { grid-template-columns: 1fr 8rem auto; } }

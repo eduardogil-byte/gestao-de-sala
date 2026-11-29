@@ -5,14 +5,15 @@ import { useData } from "../../lib/data";
 import { hour, localDate, nextDate } from "../../lib/utils";
 import type { AgendaOccupation, ScheduleDetails, Semester, User } from "../../types";
 import { dateLabel, formatNumber, isEad, mondayOf } from "./data";
+import { OnlineLessons } from "../OnlineLessons";
 
 type Lesson = { key: string; date: string; start: string; end: string; unit: string; classId: number | null; teacherId: string | null;
   roomId: number | null; room: string | null; ead: boolean; note?: string };
 const weekdays = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
 
-export function GradeTab({ semester, user, occupations, loading, error, versions, versionId, onVersion, grade, children }: {
+export function GradeTab({ semester, user, occupations, loading, error, versions, versionId, onVersion, grade, children, publicationRevision }: {
   semester: Semester; user: User; occupations: AgendaOccupation[]; loading: boolean; error: string;
-  versions: { id: number; status: string }[]; versionId: string; onVersion: (value: string) => void; grade: ScheduleDetails | null; children: ReactNode;
+  versions: { id: number; status: string }[]; versionId: string; onVersion: (value: string) => void; grade: ScheduleDetails | null; children: ReactNode; publicationRevision?: number;
 }) {
   const { data } = useData();
   const admin = user.roles.includes("Admin");
@@ -88,6 +89,7 @@ export function GradeTab({ semester, user, occupations, loading, error, versions
         {!!conflicts.length && <div className="planning-schedule-conflicts"><h4>Conflitos da agenda</h4>{conflicts.slice(0, 20).map((item) => <p key={item.id}>{dateLabel(item.date)} · {item.roomName} · conflito registrado</p>)}</div>}
       </div>
     </section>
+    {!showingVersion && filters.modality !== "presencial" && !filters.roomId && <OnlineLessons semester={semester} teacherId={admin ? filters.teacherId : user.id} classId={filters.classId} from={selectedWeek} to={nextDate(selectedWeek, 6)} refreshKey={publicationRevision} />}
     {children}
   </>;
 }

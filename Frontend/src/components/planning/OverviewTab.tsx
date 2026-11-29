@@ -16,7 +16,6 @@ export function OverviewTab({ semester, occupations, agendaReady, grade, proposa
   const classes = data.classes.filter((item) => item.semesterId === semester.id);
   const bookings = semesterBookings(data.bookings, semester);
   const confirmed = bookings.filter((item) => item.status === "Aprovada");
-  const requested = bookings.filter((item) => item.status !== "Rejeitada");
   const reserved = occupations.filter((item) => item.bookingRequestId != null);
   const attention = issueCount + bookings.filter((item) => item.status === "Pendente").length + proposals.filter((item) => item.status === "Enviada").length;
   const hoursOf = (rows: AgendaOccupation[]) => rows.reduce<number | null>((total, item) => {
@@ -28,7 +27,9 @@ export function OverviewTab({ semester, occupations, agendaReady, grade, proposa
   const eadDays = occupations.filter(isEad);
   const eadMeetings = (grade?.unitPlans ?? []).filter((plan) => plan.deliveryMode === "Ead");
   const eadClasses = new Set([...eadDays.map((item) => item.actualClassGroupId), ...eadMeetings.map((plan) => plan.classGroupId)].filter(Boolean));
-  const percent = requested.length ? Math.round(confirmed.length / requested.length * 100) : 0;
+  const activeProposals = proposals.filter(item => item.status !== "Retirada");
+  const published = activeProposals.filter(item => item.status === "Publicada").length;
+  const percent = activeProposals.length ? Math.round(published / activeProposals.length * 100) : 0;
 
   const latest: ReservationRow[] = [
     ...[...proposals].sort((a, b) => b.id - a.id).map((item) => ({ order: item.startDate, row: {
@@ -48,7 +49,7 @@ export function OverviewTab({ semester, occupations, agendaReady, grade, proposa
       <div className="planning-reference-card"><span>Programação EAD</span><CalendarDays className="planning-reference-card-icon" size={18} aria-hidden="true" /><strong>{eadDays.length + eadMeetings.reduce((sum, plan) => sum + plan.meetings.length, 0)}</strong><small>{eadClasses.size} turmas · dias EAD na agenda e encontros da grade</small></div>
     </section>
     <div className="planning-reference-grid2">
-      <section className="courses-panel planning-section"><div className="curriculum-section-head"><div><h3>Andamento do planejamento</h3><p>Acompanhe as reservas que compõem a grade do semestre.</p></div></div><div className="planning-section-body"><div className="planning-reference-between"><strong>Reservas válidas</strong><strong>{confirmed.length} de {requested.length}</strong></div><div className="planning-reference-progress" role="progressbar" aria-label="Reservas confirmadas" aria-valuenow={confirmed.length} aria-valuemin={0} aria-valuemax={requested.length || 1}><span style={{ width: `${percent}%` }} /></div><p>Reservas presenciais são confirmadas quando a sala é escolhida. O gestor acompanha e publica o planejamento ao final.</p><button type="button" className="course-secondary" onClick={() => onTab("reservations")}>Ver reservas</button></div></section>
+      <section className="courses-panel planning-section"><div className="curriculum-section-head"><div><h3>Andamento do planejamento</h3><p>Acompanhe as propostas e suas complementações.</p></div></div><div className="planning-section-body"><div className="planning-reference-between"><strong>Propostas publicadas</strong><strong>{published} de {activeProposals.length}</strong></div><div className="planning-reference-progress" role="progressbar" aria-label="Propostas publicadas" aria-valuenow={published} aria-valuemin={0} aria-valuemax={activeProposals.length || 1}><span style={{ width: `${percent}%` }} /></div><p>A aprovação não ocupa ambientes. A publicação cria apenas novos encontros aprovados; reservas cotidianas continuam independentes.</p><button type="button" className="course-secondary" onClick={() => onTab("reservations")}>Ver propostas</button></div></section>
       <section className="courses-panel planning-section"><div className="curriculum-section-head"><h3>Situação do semestre</h3></div><div className="planning-section-body"><div className="planning-reference-summaryrow"><span><i className="planning-reference-dot is-success" />Reservas confirmadas</span><strong>{confirmed.length}</strong></div><div className="planning-reference-summaryrow"><span><i className="planning-reference-dot is-warning" />Precisam de atenção</span><strong>{attention}</strong></div><div className="planning-reference-summaryrow"><span><i className="planning-reference-dot" />Grade semestral</span><span className="planning-reference-status is-pending">{gradeStatus}</span></div></div></section>
     </div>
     <section className="courses-panel planning-section"><div className="curriculum-section-head"><div><h3>Últimas reservas dos instrutores</h3><p>Solicitações e reservas do semestre, conforme a situação registrada no sistema.</p></div><button type="button" className="planning-text-button" onClick={() => onTab("reservations")}>Ver todas →</button></div><PlanningReservationTable rows={latest} /></section>

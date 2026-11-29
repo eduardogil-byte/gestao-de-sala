@@ -7,6 +7,7 @@ import { movePeriod, type TimelineView } from "../lib/roomTimeline";
 import { dateBR, formatMonthWeek, localDate, nextDate, statusText } from "../lib/utils";
 import { Busy, Card, Field, FilterBar, MetricCard, Modal, Notice, SearchableSelect, SectionHeading, Title } from "../components/UI";
 import type { AgendaOccupation, User } from "../types";
+import { OnlineLessons } from "../components/OnlineLessons";
 
 const viewNames: Record<TimelineView, string> = { week: "Semana", month: "Mês", semester: "Semestre" };
 const calendarNames: Record<string, string> = {
@@ -149,6 +150,7 @@ export function InstructorAgenda({ user, onOpenRelated, onManage }: { user: User
   return <>
     <Title title={admin ? "Agenda dos Instrutores" : "Minha Agenda"}
       action={<button type="button" className="btn-secondary min-h-11 min-w-11 !px-2" aria-label="Atualizar agenda" title="Atualizar agenda" aria-busy={loading} disabled={loading || catalogLoading} onClick={() => setRevision((value) => value + 1)}><RefreshCcw size={18} aria-hidden="true" className={loading ? "animate-spin" : ""} /></button>} />
+    {semester && <OnlineLessons semester={semester} teacherId={teacherId} from={view === "week" ? week : view === "month" ? monthStart : undefined} to={view === "week" ? nextDate(week, 6) : view === "month" ? nextDate(monthEnd, -1) : undefined} refreshKey={revision} />}
     <Card className="p-4 sm:p-5 mb-5 space-y-5">
       <SectionHeading title="Período da agenda" subtitle="Consulte semana, mês ou semestre mantendo o instrutor e o contexto selecionados." />
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

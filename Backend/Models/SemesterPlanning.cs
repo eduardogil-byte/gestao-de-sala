@@ -1,6 +1,6 @@
 namespace SalaGest.Api.Models;
 
-public enum PlanProposalStatus { Rascunho = 1, Enviada = 2, Aprovada = 3, Rejeitada = 4, Publicada = 5 }
+public enum PlanProposalStatus { Rascunho = 1, Enviada = 2, Aprovada = 3, Rejeitada = 4, Publicada = 5, Retirada = 6 }
 
 public sealed class SemesterPlan
 {
@@ -24,8 +24,8 @@ public sealed class PlanProposal
     public TeachingAssignment Assignment { get; set; } = null!;
     public int? CurricularCapabilityId { get; set; }
     public CurricularCapability? CurricularCapability { get; set; }
-    public int RoomId { get; set; }
-    public Room Room { get; set; } = null!;
+    public int? RoomId { get; set; }
+    public Room? Room { get; set; }
     public int ShiftId { get; set; }
     public SchoolShift Shift { get; set; } = null!;
     public DateOnly StartDate { get; set; }
@@ -36,4 +36,29 @@ public sealed class PlanProposal
     public string? DecidedById { get; set; }
     public DateTime? DecidedAtUtc { get; set; }
     public string? RejectionReason { get; set; }
+    public decimal? WorkloadHours { get; set; }
+    public int? WeekdaysMask { get; set; }
+    public bool IsEad { get; set; }
+    public bool FlexibleEad { get; set; }
+    public bool NeedsStudentComputers { get; set; }
+    public List<PlanProposalResource> Resources { get; set; } = new();
+    public List<PlanProposalMeeting> Meetings { get; set; } = new();
+}
+
+public sealed class PlanProposalResource
+{
+    public int PlanProposalId { get; set; }
+    public int ResourceCatalogItemId { get; set; }
+    public ResourceCatalogItem ResourceCatalogItem { get; set; } = null!;
+    public int Quantity { get; set; }
+}
+
+// Datas publicadas são preservadas mesmo quando o calendário muda posteriormente.
+public sealed class PlanProposalMeeting
+{
+    public int Id { get; set; }
+    public int PlanProposalId { get; set; }
+    public PlanProposal Proposal { get; set; } = null!;
+    public DateOnly? Date { get; set; }
+    public decimal Hours { get; set; }
 }

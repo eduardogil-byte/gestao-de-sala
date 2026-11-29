@@ -1110,11 +1110,20 @@ namespace SalaGest.Api.Migrations
                     b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
 
+                    b.Property<bool>("FlexibleEad")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsEad")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("NeedsStudentComputers")
+                        .HasColumnType("bit");
+
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<int>("RoomId")
+                    b.Property<int?>("RoomId")
                         .HasColumnType("int");
 
                     b.Property<int>("SemesterPlanId")
@@ -1129,6 +1138,13 @@ namespace SalaGest.Api.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<int?>("WeekdaysMask")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("WorkloadHours")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AssignmentId");
@@ -1142,6 +1158,51 @@ namespace SalaGest.Api.Migrations
                     b.HasIndex("SemesterPlanId", "Status");
 
                     b.ToTable("PlanProposals");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposalMeeting", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly?>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Hours")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
+                    b.Property<int>("PlanProposalId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlanProposalId", "Date")
+                        .IsUnique()
+                        .HasFilter("[Date] IS NOT NULL");
+
+                    b.ToTable("PlanProposalMeeting");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposalResource", b =>
+                {
+                    b.Property<int>("PlanProposalId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ResourceCatalogItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.HasKey("PlanProposalId", "ResourceCatalogItemId");
+
+                    b.HasIndex("ResourceCatalogItemId");
+
+                    b.ToTable("PlanProposalResource");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.ResourceCatalogItem", b =>
@@ -2278,8 +2339,7 @@ namespace SalaGest.Api.Migrations
                     b.HasOne("SalaGest.Api.Models.Room", "Room")
                         .WithMany()
                         .HasForeignKey("RoomId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("SalaGest.Api.Models.SemesterPlan", "SemesterPlan")
                         .WithMany("Proposals")
@@ -2302,6 +2362,34 @@ namespace SalaGest.Api.Migrations
                     b.Navigation("SemesterPlan");
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposalMeeting", b =>
+                {
+                    b.HasOne("SalaGest.Api.Models.PlanProposal", "Proposal")
+                        .WithMany("Meetings")
+                        .HasForeignKey("PlanProposalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Proposal");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposalResource", b =>
+                {
+                    b.HasOne("SalaGest.Api.Models.PlanProposal", null)
+                        .WithMany("Resources")
+                        .HasForeignKey("PlanProposalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SalaGest.Api.Models.ResourceCatalogItem", "ResourceCatalogItem")
+                        .WithMany()
+                        .HasForeignKey("ResourceCatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ResourceCatalogItem");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.RoomLoan", b =>
@@ -2653,6 +2741,13 @@ namespace SalaGest.Api.Migrations
                     b.Navigation("Capabilities");
 
                     b.Navigation("ResourceRequirements");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposal", b =>
+                {
+                    b.Navigation("Meetings");
+
+                    b.Navigation("Resources");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.Room", b =>

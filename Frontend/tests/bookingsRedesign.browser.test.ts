@@ -32,6 +32,79 @@ function setup(role = "Admin") {
 const row = "document.getElementById('booking-7').closest('.card')";
 const options = { skip: !chromePath, timeout: 60000 };
 
+test("aviso imediato de aula da turma mostra responsável, bloqueia datas ocupadas e permite datas livres", options, async () => {
+  const browser = await openAdminFixture('adminIntegrations');
+  const { evaluate, waitFor, command, close } = browser;
+  try {
+    await evaluate(setup('Professor'));
+    await waitFor("!!document.getElementById('booking-7')");
+    await evaluate(`(() => {
+      const original = window.fetch;
+      window.fetch = async (input, init) => {
+        if (String(input).startsWith('/api/bookings/class-conflicts?')) {
+          adminTest.calls.push({path:String(input), method:'GET', body:null});
+          return new Response(JSON.stringify([{date:'2027-03-01', startsAt:'2027-03-01T08:00:00',
+            endsAt:'2027-03-01T12:00:00', roomName:'Laboratório de Sistemas', teacherName:'Docente anterior', canReplace:false}]));
+        }
+        return original(input, init);
+      };
+    })()`);
+    await evaluate("adminTest.click('Nova reserva')");
+    await waitFor("[...document.querySelectorAll('[role=dialog] h2')].some(h=>h.textContent==='A turma já possui aula neste horário')");
+    assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), true);
+    assert.equal(await evaluate("document.querySelector('ul[aria-label=\"Aulas já agendadas\"]').innerText.includes('Docente anterior')"), true);
+    assert.equal(await evaluate("document.querySelector('ul[aria-label=\"Aulas já agendadas\"]').innerText.includes('Laboratório de Sistemas')"), true);
+    assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"), false);
+    await captureViews(browser, 'Professor-class-conflict');
+    await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor("document.querySelectorAll('[role=dialog]').length===1");
+    await evaluate("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    await evaluate("adminTest.click('Revisar datas')");
+    assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), false);
+    await evaluate("document.querySelector('button[aria-label=\"Seg, 01/03/2027\"]').click()");
+    await waitFor("!document.querySelector('form button[type=submit]').disabled");
+    assert.equal(await evaluate("document.body.innerText.includes('Ver aulas já agendadas')"), false);
+    assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"), false);
+  } finally { await close(); }
+});
+
+test("verificação da turma ignora resposta antiga e permite tentar novamente após falha", options, async () => {
+  const { evaluate, waitFor, close } = await openAdminFixture('adminIntegrations');
+  try {
+    await evaluate(setup('Professor')); await waitFor("!!document.getElementById('booking-7')");
+    await evaluate(`(() => {
+      const original = window.fetch;
+      window.classChecks = [];
+      window.fetch = (input, init) => String(input).startsWith('/api/bookings/class-conflicts?')
+        ? new Promise(resolve => window.classChecks.push({path:String(input), resolve})) : original(input, init);
+    })()`);
+    await evaluate("adminTest.click('Nova reserva')");
+    await waitFor("window.classChecks.length===1");
+    assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), true);
+    await evaluate("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').click()");
+    await waitFor("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').getAttribute('aria-pressed')==='true'");
+    await evaluate("document.querySelector('button[aria-label=\"Seg, 01/03/2027\"]').click()");
+    await waitFor("window.classChecks.length===2");
+    await evaluate("window.classChecks[1].resolve(new Response('[]'))");
+    await waitFor("!document.querySelector('form button[type=submit]').disabled");
+    await evaluate(`window.classChecks[0].resolve(new Response(JSON.stringify([{date:'2027-03-01',startsAt:'2027-03-01T08:00:00',endsAt:'2027-03-01T12:00:00',teacherName:'Resposta antiga',roomName:'Sala antiga',canReplace:false}])))`);
+    await evaluate("new Promise(r=>setTimeout(r,100))");
+    assert.equal(await evaluate("document.body.innerText.includes('Resposta antiga')"), false);
+    await evaluate("document.querySelector('button[aria-label=\"Qua, 03/03/2027\"]').click()");
+    await waitFor("window.classChecks.length===3");
+    await evaluate("window.classChecks[2].resolve(new Response(JSON.stringify({error:'Falha de consulta'}),{status:500}))");
+    await waitFor("document.body.innerText.includes('Não foi possível verificar as aulas da turma')");
+    assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), true);
+    await evaluate("adminTest.click('Verificar novamente')");
+    await waitFor("window.classChecks.length===4");
+    await evaluate(`window.classChecks[3].resolve(new Response(JSON.stringify([{date:'2027-03-02',startsAt:'2027-03-02T08:00:00',endsAt:'2027-03-02T12:00:00',teacherName:'Docente 0',roomName:'Sala própria',canReplace:true}])))`);
+    await waitFor("document.body.innerText.includes('Sala própria')");
+    assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), false);
+    assert.equal(await evaluate("document.body.innerText.includes('Alocações elegíveis do próprio instrutor')"), true);
+  } finally { await close(); }
+});
+
 async function captureViews(browser: Awaited<ReturnType<typeof openAdminFixture>>, name: string) {
   for (const theme of ['light','dark']) for (const width of [375,1366]) {
     await browser.evaluate(`document.documentElement.dataset.theme='${theme}'`);

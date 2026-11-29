@@ -544,7 +544,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
           ) : page === "teachers" ? (
             <Teachers user={user} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
           ) : page === "schedules" && admin ? (
-            <Schedules user={user} reloadAgenda={reloadAgenda} />
+            <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
             <SemesterPlanning user={user} reloadAgenda={reloadAgenda} onOpen={(target) => open(target)} />
           ) : page === "bookings" ? (

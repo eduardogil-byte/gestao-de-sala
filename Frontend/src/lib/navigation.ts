@@ -41,7 +41,7 @@ const sections: NavigationSection[] = [
       { page: "room-timeline", label: "Cronograma de Ambientes", icon: "timeline" },
       { page: "instructor-agenda", label: "Agenda dos Instrutores", teacherLabel: "Minha Agenda", icon: "instructor" },
       { page: "semester-planning", label: "Planejamento Semestral", icon: "planning" },
-      { page: "schedules", label: "Grades semanais", icon: "schedule", adminOnly: true },
+      { page: "schedules", label: "Geração avançada", icon: "schedule", adminOnly: true },
     ],
   },
   {

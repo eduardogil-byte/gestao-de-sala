@@ -22,6 +22,57 @@ namespace SalaGest.Backend.Tests;
 public sealed class PedagogicalBookingTests
 {
     [Fact]
+    public async Task ClassConflictPreviewReportsOtherTeacherAndIgnoresCancelledAndOtherShifts()
+    {
+        await using var host = await Host.CreateAsync(); host.AsTeacher();
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Users.FindAsync("other"))!.DisplayName = "Docente anterior";
+            foreach (var (day, hour, cancelled) in new[] { (1, 8, false), (2, 13, false), (3, 8, true), (4, 8, false) })
+                db.Occupations.Add(new RoomOccupation { RoomId = host.CompatibleRoomId,
+                    TeacherId = day == 4 ? "teacher" : "other", ClassGroupId = host.ClassId,
+                    StartsAt = new(2027, 3, day, hour, 0, 0), EndsAt = new(2027, 3, day, hour + 4, 0, 0),
+                    Kind = OccupationKind.Avulsa, CancelledAtUtc = cancelled ? DateTime.UtcNow : null });
+            await db.SaveChangesAsync();
+        }
+        var path = $"/api/bookings/class-conflicts?classGroupId={host.ClassId}&curricularUnitId={host.UnitId}&shiftId=1&from=2027-03-01&to=2027-03-04";
+        var rows = (await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(path))!;
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("2027-03-01", rows[0].GetProperty("date").GetString());
+        Assert.Equal("Docente anterior", rows[0].GetProperty("teacherName").GetString());
+        Assert.Equal("A", rows[0].GetProperty("roomName").GetString());
+        Assert.False(rows[0].GetProperty("canReplace").GetBoolean());
+        Assert.True(rows[1].GetProperty("canReplace").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.GetAsync(path.Replace("to=2027-03-04", "to=2029-03-04"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync(path.Replace("shiftId=1", "shiftId=999"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync(path + "&teacherId=other")).StatusCode);
+        host.AsOtherTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync(path)).StatusCode);
+        host.AsAdmin();
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync(path + "&teacherId=teacher")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ClassConflictPreviewUsesBorrowerClassAndTeacher()
+    {
+        await using var host = await Host.CreateAsync(); host.AsTeacher();
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var loan = await db.Loans.Include(l => l.BookingRequest).SingleAsync();
+            loan.BookingRequest.ClassGroupId = host.ClassId;
+            (await db.Users.FindAsync("other"))!.DisplayName = "Instrutor efetivo";
+            await db.SaveChangesAsync();
+        }
+        var rows = (await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(
+            $"/api/bookings/class-conflicts?classGroupId={host.ClassId}&curricularUnitId={host.UnitId}&shiftId=1&from=2027-03-08&to=2027-03-08"))!;
+        var row = Assert.Single(rows);
+        Assert.Equal("Instrutor efetivo", row.GetProperty("teacherName").GetString());
+        Assert.False(row.GetProperty("canReplace").GetBoolean());
+    }
+
+    [Fact]
     public async Task ChangingUnitToEadPreventsNewPhysicalBookingsAndPreservesConfirmedOnes()
     {
         await using var host = await Host.CreateAsync(); host.AsTeacher();

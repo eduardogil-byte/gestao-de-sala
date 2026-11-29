@@ -99,6 +99,16 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - Propostas de atribuições sem dia repetem o dia da semana da primeira aula. Reservas, publicação e indicadores descontam o calendário institucional.
 - Referências do escopo do coordenador, página 8, RF-P01, RF-P03 e RF-P06, e página 6, RN-15 e RN-17.
 
+## DC-17 — Planejamento Semestral do MVP (2026-11-29)
+
+- Pedido explícito do responsável: instrutor distribui CH por capacidade, informa recursos adicionais, início e dias; Admin revisa, aprova, rejeita, retira rejeitadas e publica complementações.
+- A CH informada pertence à proposta; não altera o catálogo. O cálculo usa as horas pedagógicas configuradas do turno e o calendário da turma. O último encontro pode ter CH pedagógica parcial, mas a ocupação física continua sendo do turno inteiro.
+- Publicadas permanecem imutáveis. Novas propostas complementam o mesmo semestre; somente novas aprovadas são publicadas. Retirada e substituição preservam dados, decisões e auditoria. Uma aprovada ainda não publicada pode ser rejeitada com motivo para correção.
+- EAD usa encontros próprios, sem criar RoomOccupation. Horário EAD definido participa dos conflitos de instrutor/turma; EAD sem horário não bloqueia turno. Reservas anteriores não são liberadas automaticamente.
+- A interface publica exclusivamente pelo Planejamento Semestral; a grade semanal é visualização e a geração é uma simulação avançada. O endpoint antigo é preservado para clientes legados somente enquanto não existir planejamento no semestre; criado o planejamento, ele recusa a publicação paralela.
+- A diferença entre CH distribuída e prevista continua como aviso (D-02); conflitos permanecem bloqueantes. Não se decidiu um limite universal docente nem se alterou a metodologia dos indicadores (D-03/D-04).
+- Referências: PDF do coordenador, p. 6 RN-04/05/09/17/18; p. 8 RF-P02/03/04/05, RF-I01/04; p. 25 D-02/D-03/D-08.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**
