@@ -50,7 +50,7 @@ import { Notifications } from "./pages/Notifications";
 import { DataProvider, useData } from "./lib/data";
 import { post, read, tokenStore } from "./lib/api";
 import { localDate, nextDate, resultMessage } from "./lib/utils";
-import { getNavigationSections, type NavigationItem, type Page } from "./lib/navigation";
+import { getNavigationSections, loansEnabled, type NavigationItem, type Page } from "./lib/navigation";
 import { Busy, Notice } from "./components/UI";
 import { weekStart } from "./components/BookingCalendars";
 import type { User, AgendaOccupation } from "./types";
@@ -551,8 +551,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             <Bookings user={user} reloadAgenda={reloadAgenda}
               focusId={related?.page === "bookings" ? related.id : null} />
           ) : page === "loans" ? (
-            <Loans user={user} reloadAgenda={reloadAgenda}
-              focusId={related?.page === "loans" ? related.id : null} />
+            loansEnabled ? <Loans user={user} reloadAgenda={reloadAgenda}
+              focusId={related?.page === "loans" ? related.id : null} /> : <Notice type="info" message="Empréstimos estão temporariamente desativados." />
           ) : page === "notifications" ? (
             <Notifications openRelated={(type, id) => {
               const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",

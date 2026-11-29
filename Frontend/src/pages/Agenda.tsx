@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { read, post, remove } from "../lib/api";
 import { useData } from "../lib/data";
+import { loansEnabled } from "../lib/navigation";
 import { dateBR, formatMonthWeek, hour, localDate, nextDate, resultMessage } from "../lib/utils";
 import {
   Card,
@@ -284,7 +285,7 @@ export function Agenda({
                             >
                               Gerenciar
                             </button>
-                            {!o.isBorrowed && !data.loans.some((l) => l.roomOccupationId === o.id && l.status !== "Rejeitado") && <label className="flex gap-1.5 items-center text-[10px]">
+                            {loansEnabled && !o.isBorrowed && !data.loans.some((l) => l.roomOccupationId === o.id && l.status !== "Rejeitado") && <label className="flex gap-1.5 items-center text-[10px]">
                               <input
                                 type="checkbox"
                                 checked={chosen.includes(o.id)}

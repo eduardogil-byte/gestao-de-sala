@@ -8,6 +8,7 @@ import { dateBR, formatMonthWeek, localDate, nextDate, statusText } from "../lib
 import { Busy, Card, Field, FilterBar, MetricCard, Modal, Notice, SearchableSelect, SectionHeading, Title } from "../components/UI";
 import type { AgendaOccupation, User } from "../types";
 import { OnlineLessons } from "../components/OnlineLessons";
+import { loansEnabled } from "../lib/navigation";
 
 const viewNames: Record<TimelineView, string> = { week: "Semana", month: "Mês", semester: "Semestre" };
 const calendarNames: Record<string, string> = {
@@ -260,7 +261,7 @@ export function InstructorAgenda({ user, onOpenRelated, onManage }: { user: User
         .filter((pair) => pair[1]).map(([label, value]) => <div key={label}><dt className="font-semibold text-slate-700">{label}</dt><dd>{value}</dd></div>)}
     </dl><div className="flex flex-wrap gap-2 mt-5">
       {selected.bookingRequestId && (admin || selected.originalTeacherId === user.id) && <button type="button" className="btn-secondary" onClick={() => onOpenRelated?.("Booking", selected.bookingRequestId!)}>Abrir reserva</button>}
-      {selected.loanId && <button type="button" className="btn-secondary" onClick={() => onOpenRelated?.("Loan", selected.loanId!)}>Abrir empréstimo</button>}
+      {loansEnabled && selected.loanId && <button type="button" className="btn-secondary" onClick={() => onOpenRelated?.("Loan", selected.loanId!)}>Abrir empréstimo</button>}
       {(admin || selected.originalTeacherId === user.id) && onManage && <button type="button" className="btn-secondary" onClick={() => onManage(selected.date, selected.roomId, selected.id)}>Gerenciar esta ocupação</button>}
     </div></Modal>}
   </>;

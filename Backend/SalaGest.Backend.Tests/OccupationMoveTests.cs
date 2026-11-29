@@ -22,6 +22,32 @@ namespace SalaGest.Backend.Tests;
 
 public sealed class OccupationMoveTests
 {
+    [Theory]
+    [InlineData("offer")]
+    [InlineData("1/accept")]
+    [InlineData("1/finalize")]
+    [InlineData("1/reject")]
+    public async Task LoansAreDisabledByDefaultWithoutChangingExistingData(string action)
+    {
+        await using var host = await Host.CreateAsync(loansEnabled: null);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var beforeLoans = await db.Loans.AsNoTracking().OrderBy(l => l.Id).Select(l => l.Status).ToListAsync();
+        var beforeBookings = await db.Bookings.CountAsync();
+        var beforeOccupations = await db.Occupations.CountAsync();
+        foreach (var admin in new[] { true, false })
+        {
+            if (admin) host.AsAdmin(); else host.AsTeacher();
+            var response = await host.Client.PostAsJsonAsync($"/api/loans/{action}", new { });
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Contains("temporariamente desativados", await response.Content.ReadAsStringAsync());
+            (await host.Client.GetAsync("/api/loans")).EnsureSuccessStatusCode();
+        }
+        Assert.Equal(beforeLoans, await db.Loans.AsNoTracking().OrderBy(l => l.Id).Select(l => l.Status).ToListAsync());
+        Assert.Equal(beforeBookings, await db.Bookings.CountAsync());
+        Assert.Equal(beforeOccupations, await db.Occupations.CountAsync());
+    }
+
     [Fact]
     public async Task UndoRedoPreserveOccurrenceAndHistoryAndRejectDuplicateConfirmation()
     {
@@ -719,11 +745,12 @@ public sealed class OccupationMoveTests
             Assert.Equal(startsAt, item.StartsAt);
             Assert.Null(item.CancelledAtUtc);
         }
-        public static async Task<Host> CreateAsync()
+        public static async Task<Host> CreateAsync(bool? loansEnabled = true)
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
             var builder = WebApplication.CreateBuilder();
+            if (loansEnabled is bool enabled) builder.Configuration["Features:LoansEnabled"] = enabled.ToString();
             builder.WebHost.UseTestServer();
             builder.Logging.ClearProviders();
             builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));

@@ -5,6 +5,7 @@ import { useData } from "../lib/data";
 import { dateTimeBR } from "../lib/utils";
 import { Card, Empty, Title } from "../components/UI";
 import { ManagerDashboard } from "../components/ManagerDashboard";
+import { loansEnabled } from "../lib/navigation";
 import type { AgendaOccupation, User } from "../types";
 
 export function Dashboard({
@@ -48,7 +49,7 @@ export function Dashboard({
         <button type="button" className="btn-primary" onClick={() => navigate("bookings")}>Criar reserva <ArrowUpRight size={16} /></button>
         <button type="button" className="btn-secondary" onClick={() => navigate("instructor-agenda")}>Minha agenda</button>
         <button type="button" className="btn-secondary" onClick={() => navigate("agenda")}>Disponibilidade dos ambientes</button>
-        <button type="button" className="btn-secondary" onClick={() => navigate("loans")}>Acompanhar empréstimos</button>
+        {loansEnabled && <button type="button" className="btn-secondary" onClick={() => navigate("loans")}>Acompanhar empréstimos</button>}
       </div>
       <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
         <Card className="overflow-hidden">
@@ -68,11 +69,11 @@ export function Dashboard({
             <p className="text-sm text-muted-ink mt-3">{pending.length} aguardando escolha de sala · {data.bookings.filter((b) => b.status === "Aprovada").length} confirmadas</p>
             <button type="button" className="btn-secondary mt-4" onClick={() => navigate("bookings")}>Acompanhar reservas</button>
           </Card>
-          <Card className="p-5"><h2 className="section-title">Empréstimos</h2>
+          {loansEnabled && <Card className="p-5"><h2 className="section-title">Empréstimos</h2>
             <p className="text-sm text-muted-ink mt-3">{received.length} recebidos · {sent.length} enviados</p>
             {(needsReply > 0 || needsDisposition > 0) && <p className="text-sm font-medium text-amber-800 mt-2">{needsReply} para responder · {needsDisposition} para definir a situação da turma</p>}
             <button type="button" className="btn-secondary mt-4" onClick={() => navigate("loans")}>Ver solicitações</button>
-          </Card>
+          </Card>}
           <Card className="p-5"><h2 className="section-title">Notificações</h2>
             <p className="text-sm text-muted-ink mt-3">{unread === null ? "Não foi possível consultar avisos agora." : unread > 0 ? `${unread} aviso(s) não lido(s) que podem precisar de atenção.` : "Nenhum aviso não lido."}</p>
             <button type="button" className="btn-secondary mt-4" onClick={() => navigate("notifications")}>Abrir notificações</button>

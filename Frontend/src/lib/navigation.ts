@@ -1,3 +1,6 @@
+// Suspensão temporária: mantém os registros e permite reativar a interface depois.
+export const loansEnabled = false;
+
 export type Page =
   | "dashboard"
   | "agenda"
@@ -49,7 +52,7 @@ const sections: NavigationSection[] = [
     items: [
       { page: "pedagogical-catalog", label: "Catálogo Pedagógico", icon: "catalog" },
       { page: "academic", label: "Turmas e semestres", teacherLabel: "Minhas turmas", icon: "course" },
-      { page: "teachers", label: "Instrutores", teacherLabel: "Meu perfil", icon: "people" },
+      { page: "teachers", label: "Instrutores", icon: "people", adminOnly: true },
     ],
   },
   {
@@ -82,14 +85,14 @@ export function getNavigationSections(isAdmin: boolean): NavigationSection[] {
       { title: "Visão geral", items: [item("dashboard")] },
       { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
       { title: "Planejamento", icon: "planning", items: [item("semester-planning"), item("schedules")] },
-      { title: "Agenda", icon: "calendar", items: [item("room-timeline"), item("instructor-agenda"), item("bookings"), item("loans")] },
+      { title: "Agenda", icon: "calendar", items: [item("room-timeline"), item("instructor-agenda"), item("bookings"), ...(loansEnabled ? [item("loans")] : [])] },
       { title: "Gestão", icon: "opportunity", items: [item("opportunities"), item("imports"), item("exports")] },
       { title: "Notificações", items: [item("notifications")] },
     ];
   }
   return sections
     .map((section) => {
-      const items = section.items.filter((item) => isAdmin || !item.adminOnly);
+      const items = section.items.filter((item) => (isAdmin || !item.adminOnly) && (loansEnabled || item.page !== "loans"));
       const agenda = items.findIndex((item) => item.page === "instructor-agenda");
       const timeline = items.findIndex((item) => item.page === "room-timeline");
       if (!isAdmin && agenda > timeline && timeline >= 0) {

@@ -17,15 +17,22 @@ test("admin encontra as áreas de gestão, inclusive grades semanais", () => {
 
 test("menu de professor mantém tarefas cotidianas e oculta áreas administrativas", () => {
   const items = itemsFor(false);
-  for (const page of ["bookings", "room-timeline", "instructor-agenda", "loans", "teachers", "academic"]) {
+  for (const page of ["bookings", "room-timeline", "instructor-agenda", "academic"]) {
     assert.ok(items.includes(page), `menu de professor deve incluir ${page}`);
   }
   assert.ok(!items.includes("agenda"));
   assert.equal(items.filter((page) => page === "instructor-agenda").length, 1);
   assert.ok(items.indexOf("instructor-agenda") < items.indexOf("room-timeline"));
-  for (const page of ["schedules", "opportunities", "imports", "exports"]) {
+  for (const page of ["schedules", "opportunities", "imports", "exports", "loans", "teachers"]) {
     assert.ok(!items.includes(page), `menu de professor não deve incluir ${page}`);
   }
+});
+
+test("empréstimos ficam fora dos dois menus e Instrutores permanece para Admin", () => {
+  assert.ok(!itemsFor(true).includes("loans"));
+  assert.ok(!itemsFor(false).includes("loans"));
+  assert.ok(itemsFor(true).includes("teachers"));
+  assert.ok(!getNavigationSections(false).some(section => section.title === "Colaboração"));
 });
 
 test("rótulo da agenda docente depende do perfil", () => {
