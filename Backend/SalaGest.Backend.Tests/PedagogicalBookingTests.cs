@@ -296,6 +296,66 @@ public sealed class PedagogicalBookingTests
             StartsAt = new(2027, 3, 1, 13, 0, 0), EndsAt = new(2027, 3, 1, 17, 0, 0), TurnExceptionConfirmed = true })).StatusCode);
     }
     [Theory]
+    [InlineData("seats", "Lugares")]
+    [InlineData("computers", "Computadores")]
+    [InlineData("unit-resource", "Kit obrigatório")]
+    [InlineData("capability-resource", "Kit obrigatório")]
+    [InlineData("software", "Editor técnico")]
+    [InlineData("licenses", "Licenças")]
+    public async Task TechnicalShortagesCanBeConfirmedAfterAcceptingCurrentWarnings(string shortage, string label)
+    {
+        await using var host = await Host.CreateAsync(); host.AsTeacher();
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var room = (await db.Rooms.FindAsync(host.CompatibleRoomId))!;
+            var computers = await db.ComputerGroups.SingleAsync(g => g.RoomId == room.Id);
+            var requirement = await db.CapabilityEnvironmentRequirements.SingleAsync();
+            if (shortage == "seats") room.Seats = 1;
+            if (shortage == "computers") computers.OperationalQuantity = 1;
+            if (shortage == "unit-resource")
+                db.CurricularUnitResourceRequirements.Add(new CurricularUnitResourceRequirement {
+                    CurricularUnitId = host.UnitId, Quantity = 1,
+                    ResourceCatalogItem = new ResourceCatalogItem { Name = "Kit obrigatório", NormalizedName = "KIT OBRIGATÓRIO", Category = "Equipamento" } });
+            if (shortage == "capability-resource") requirement.Resources.Add(new CapabilityResourceRequirement {
+                Name = "Kit obrigatório", NormalizedName = "KIT OBRIGATÓRIO", Type = "Equipamento", NormalizedType = "EQUIPAMENTO", Quantity = 1, Critical = true });
+            if (shortage is "software" or "licenses")
+            {
+                var software = new Software { Name = "Editor técnico" };
+                requirement.Software.Add(new CapabilitySoftwareRequirement { Software = software, RequiredLicenses = 20 });
+                if (shortage == "licenses") computers.Software.Add(new GroupSoftware { Software = software, InstalledQuantity = 20, LicenseQuantity = 1 });
+            }
+            await db.SaveChangesAsync();
+        }
+        var input = host.Request() with { Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null,
+            WeekdaysMask = 0, CurricularCapabilityId = shortage is "seats" or "unit-resource" ? null : host.CapabilityId };
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", input);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        var suggestions = (await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>($"/api/bookings/{id}/suggestions"))!;
+        var suggested = suggestions.Single(s => s.GetProperty("id").GetInt32() == host.CompatibleRoomId);
+        Assert.False(suggested.GetProperty("compatible").GetBoolean());
+        Assert.True(suggested.GetProperty("technicalExceptionAvailable").GetBoolean());
+        var confirm = new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]);
+        var warned = await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm);
+        Assert.Equal(HttpStatusCode.Conflict, warned.StatusCode);
+        var reasons = (await warned.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())
+            .GetProperty("technicalReasons").EnumerateArray().Select(r => r.GetString()!).ToList();
+        Assert.Contains(reasons, r => r.Contains(label));
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm",
+            confirm with { AcceptedTechnicalReasons = ["aviso antigo"] })).StatusCode);
+        using (var scope = host.App.Services.CreateScope())
+            Assert.False(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Occupations.AnyAsync(o => o.BookingRequestId == id));
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm",
+            confirm with { AcceptedTechnicalReasons = reasons })).StatusCode);
+        using var check = host.App.Services.CreateScope();
+        var context = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Single(await context.Occupations.Where(o => o.BookingRequestId == id).ToListAsync());
+        var audit = await context.AuditEntries.SingleAsync(a => a.EntityType == "Booking" && a.EntityId == id.ToString() && a.Action == "Confirmada");
+        Assert.Contains("AcceptedTechnicalReasons", audit.AfterJson);
+    }
+
+    [Theory]
     [InlineData(true)]
     public async Task TechnicalException_RequiresCurrentReasons_AndAuditsBothBookingModes(bool pedagogical)
     {
@@ -665,7 +725,7 @@ public sealed class PedagogicalBookingTests
         Assert.Equal("Partial", room.GetProperty("technicalClassification").GetString());
         var unknown = await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm);
         Assert.Equal(HttpStatusCode.Conflict, unknown.StatusCode);
-        Assert.Contains("Faltam dados", await unknown.Content.ReadAsStringAsync());
+        Assert.Contains("technicalReasons", await unknown.Content.ReadAsStringAsync());
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

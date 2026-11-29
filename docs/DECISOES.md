@@ -111,6 +111,12 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - A diferença entre CH distribuída e prevista continua como aviso (D-02); conflitos permanecem bloqueantes. Não se decidiu um limite universal docente nem se alterou a metodologia dos indicadores (D-03/D-04).
 - Referências: PDF do coordenador, p. 6 RN-04/05/09/17/18; p. 8 RF-P02/03/04/05, RF-I01/04; p. 25 D-02/D-03/D-08.
 
+## DC-18 — Avisos técnicos nas reservas (2026-11-29)
+
+- Pedido explícito do responsável: falta de recursos exigidos pela UC/capacidade, lugares, computadores ou licenças não impede a confirmação de uma reserva cotidiana após aceite explícito dos avisos.
+- A classificação de compatibilidade e os detalhes das insuficiências permanecem visíveis. O aceite usa a confirmação técnica existente e é registrado na auditoria; informações de quantidade não comprovadas nesses itens também exigem aceite.
+- Sala inativa, tipo de ambiente incompatível, conflitos de sala/instrutor/turma, calendário, datas e autorizações continuam sujeitos às validações existentes. A regra não altera a publicação do planejamento semestral nem o banco.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**
