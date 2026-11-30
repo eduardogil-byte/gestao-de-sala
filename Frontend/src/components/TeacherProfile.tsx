@@ -136,13 +136,13 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
   return <div className="space-y-6">
     {loading && <Busy />}{!editing && !managing && error && <Notice message={error} />}{!editing && !managing && success && <Notice type="success" message={success} />}
     {profile && <>
-      <section className="space-y-4" aria-label="Informações profissionais">
+      {admin && <section className="space-y-4" aria-label="Informações profissionais">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-semibold text-ink">Informações profissionais</h3>
-          {admin && !editing && <button ref={editButton} type="button" className="btn-secondary" disabled={busy} aria-haspopup="dialog"
+          {!editing && <button ref={editButton} type="button" className="btn-secondary" disabled={busy} aria-haspopup="dialog"
             onClick={() => { setError(""); setSuccess(""); setEditing(true); }}>Editar informações</button>}
         </div>
-      {editing && admin && <Modal title="Editar informações profissionais" width="max-w-xl" onClose={() => void cancelEditing()}>
+      {editing && <Modal title="Editar informações profissionais" width="max-w-xl" onClose={() => void cancelEditing()}>
         <p className="mb-4 text-sm text-muted-ink">{profile.displayName}</p>
         {error && <div className="mb-4"><Notice message={error} /></div>}
         <form onSubmit={(event) => void save(event)} className="space-y-4">
@@ -165,8 +165,8 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
           <div key={label}><dt className="mb-1 font-medium text-muted-ink">{label}</dt>
             <dd className="whitespace-pre-wrap break-words text-ink">{value?.trim() || "Não informado."}</dd></div>)}
       </dl>
-      </section>
-      <section className="border-t border-line pt-5 space-y-3" aria-label="Habilitações">
+      </section>}
+      <section className={`space-y-3 ${admin ? "border-t border-line pt-5" : ""}`} aria-label="Habilitações">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2"><h3 className="font-semibold text-ink">Habilitações</h3>
             <InfoTooltip label="Sobre habilitações">Habilitações registram cursos e UCs do perfil. O Admin pode atribuir uma UC mesmo quando a habilitação ainda não foi cadastrada.</InfoTooltip>
@@ -174,7 +174,8 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
           {admin && <button type="button" className="btn-secondary" disabled={busy} aria-haspopup="dialog"
             onClick={() => { setError(""); setSuccess(""); setManaging(true); }}>Gerenciar habilitações</button>}
         </div>
-        {profile.courses.length ? <div className="space-y-2">{profile.courses.map((course) => {
+        {profile.courses.length ? <div role="region" aria-label="Cursos habilitados" tabIndex={0}
+          className="max-h-64 space-y-2 rounded-xl p-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">{profile.courses.map((course) => {
           const qualified = profile.curricularUnits.filter((unit) => unit.courseId === course.courseId);
           return <details key={course.courseId} className="rounded-xl border border-line p-3 sm:p-4">
             <summary className="cursor-pointer rounded text-sm font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
@@ -186,7 +187,8 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
         })}</div> : <p className="text-sm text-muted-ink">Nenhum curso habilitado.</p>}
         <details className="text-sm">
           <summary className="cursor-pointer rounded py-2 text-muted-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">Capacidades vinculadas ({profile.capabilities.length})</summary>
-          {profile.capabilities.length ? <ul className="mt-2 space-y-2 text-ink">{profile.capabilities.map((item) => <li key={item.curricularCapabilityId}>{item.description}</li>)}</ul>
+          {profile.capabilities.length ? <ul aria-label="Lista de capacidades vinculadas" tabIndex={0}
+            className="mt-2 max-h-48 space-y-2 break-words rounded-xl border border-line p-3 text-ink overflow-y-auto overscroll-contain [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">{profile.capabilities.map((item) => <li key={item.curricularCapabilityId}>{item.description}</li>)}</ul>
             : <p className="text-muted-ink">Nenhuma capacidade registrada.</p>}
         </details>
       {admin && managing && <Modal title="Gerenciar habilitações" onClose={() => { if (!busy) { setManaging(false); setError(""); } }}>

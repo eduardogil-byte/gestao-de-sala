@@ -115,7 +115,8 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await evaluate("adminTest.reply('/api/auth/register', {role: 'Professor'}, 201)");
     await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('Instrutor cadastrado')");
     await evaluate("adminTest.reset('teachers', 'Professor')");
-    await waitFor("document.body.innerText.includes('Meu perfil') && document.body.innerText.includes('Formação registrada')");
+    await waitFor("document.body.innerText.includes('Meu perfil') && document.body.innerText.includes('Habilitações')");
+    assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Informações profissionais\"]') || document.body.innerText.includes('Formação registrada')"), false);
     assert.equal(await evaluate("document.body.innerText.includes('Cadastrar instrutor') || !!document.querySelector('input[type=search]')"), false);
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 0);
     assert.equal(await evaluate("document.querySelectorAll('textarea').length"), 0);
