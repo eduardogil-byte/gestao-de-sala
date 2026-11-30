@@ -98,6 +98,8 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const officialShift = selectedClass?.shiftId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
   const [dirty, setDirty] = useState(false);
   useEffect(() => { onStateChange?.({ dirty, busy }); }, [dirty, busy, onStateChange]);
   const classAssignments = data.assignments.filter((assignment) => assignment.classGroupId === Number(classGroupId) &&
@@ -298,8 +300,14 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     ...classAssignments.flatMap(item => (item.softwareIds ?? []).map(id => data.software.find(software => software.id === id)?.name ?? `Software #${id}`))
   ].filter(Boolean);
   return (
-    <form onSubmit={submit} onChange={(event) => { if ((event.target as HTMLInputElement).type !== "search") setDirty(true); }} className="space-y-5 [&_input]:scroll-mb-32 [&_select]:scroll-mb-32 [&_summary]:scroll-mb-32 [&_button]:scroll-mb-32">
-      {error && <Notice message={error} />}
+    <form onSubmit={submit} onInvalidCapture={(event) => {
+      let section = (event.target as HTMLElement).closest("details");
+      while (section) { section.open = true; section = section.parentElement?.closest("details") ?? null; }
+    }} onChange={(event) => { if ((event.target as HTMLInputElement).type !== "search") setDirty(true); }} className="space-y-5 [&_input]:scroll-mb-32 [&_select]:scroll-mb-32 [&_summary]:scroll-mb-32 [&_button]:scroll-mb-32">
+      {!editing && <ol aria-label="Etapas da reserva" className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-ink">
+        <li aria-current="step" className="font-semibold text-ink">1. Dados da aula</li><li>2. Escolher sala</li><li>3. Confirmar</li>
+      </ol>}
+      {error && <div ref={errorRef} tabIndex={-1} className="rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"><Notice message={error} /></div>}
       <fieldset disabled={busy} className="space-y-5">
       <section aria-label="Turma e atividade" className="space-y-3">
       <h3 className="font-semibold text-ink">Turma e atividade</h3>
@@ -309,7 +317,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         onChange={(value) => {
           setTeacherId(value); setOptions([]); setClassGroupId(""); setUnitId(""); setCapabilityId(""); setExceptionConfirmed(false); setShiftId("");
         }} />}
-      {pedagogical && optionsBusy && <p className="text-sm text-slate-500">Carregando atribuições...</p>}
+      {pedagogical && optionsBusy && <p className="text-sm text-muted-ink">Carregando atribuições...</p>}
       {pedagogical && optionsError && <Notice message={optionsError} />}
       {pedagogical && (!admin || teacherId) && !optionsBusy && options.length === 0 && !optionsError &&
         <Notice type="info" message={admin
@@ -374,6 +382,12 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         {selectedUnit && <p className="text-sm text-muted-ink">{selectedUnitDay == null
           ? unitAssignments.every((item) => item.weekday == null) ? "Selecione as datas da reserva." : "Há mais de um dia atribuído; selecione as datas correspondentes."
           : `Dia atribuído: ${names[selectedUnitDay]}.`}</p>}
+      <Checkbox
+        label="Repetir semanalmente"
+        checked={recurring}
+        onChange={(value) => { if (value && exceptionConfirmed) { setError("Exceção de turno não pode ser recorrente. Volte ao turno oficial para repetir."); return; } if (!value) setSelectedDates([date]); setRecurring(value); }}
+      />
+      <p className="text-sm text-muted-ink">{recurring ? "Selecione os dias da semana que deseja repetir e informe até quando." : "Datas específicas: selecione uma ou mais datas da mesma semana. Escolher outra semana substitui a seleção anterior."}</p>
         <WeeklyCalendar selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} earliest={earliest} latest={latest} onSelect={async (selected) => {
           if (!recurring && selectedDates.length > 0 && weekStart(selectedDates[0]) !== weekStart(selected) &&
             !await confirm({ title: "Substituir as datas selecionadas?", message: "As datas avulsas são selecionadas em uma semana por vez. Ao escolher esta data, a seleção da semana anterior será substituída.", confirmLabel: "Substituir datas" })) return;
@@ -396,11 +410,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           setError("");
         }} />
       {!recurring && <p className="text-sm text-muted-ink" role="status">Datas selecionadas: {selectedDates.length ? selectedDates.map(dateBR).join(", ") : "Nenhuma"}.</p>}
-      <Checkbox
-        label="Repetir semanalmente"
-        checked={recurring}
-        onChange={(value) => { if (value && exceptionConfirmed) { setError("Exceção de turno não pode ser recorrente. Volte ao turno oficial para repetir."); return; } if (!value) setSelectedDates([date]); setRecurring(value); }}
-      />
       {recurring && (
         <div className="bg-surface rounded-xl border border-line p-4 space-y-3">
           <button type="button" className="field text-left" aria-label="Repetir até" aria-haspopup="dialog" onClick={() => setUntilOpen(true)}>
@@ -455,8 +464,10 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       </Modal>}
       </section>
       <section aria-label="Equipamentos, recursos e softwares" className="space-y-2">
-      <h3 className="font-semibold text-ink">Equipamentos, recursos e softwares</h3>
       {inheritedSummary.length > 0 && <p className="break-words text-sm text-muted-ink"><strong className="text-ink">Da UC, capacidade ou atribuição:</strong> {[...new Set(inheritedSummary)].join(", ")}</p>}
+      <details open={editing ? true : undefined}>
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-ink">Recursos adicionais (opcional)</summary>
+      <div className="space-y-3">
       {(resourceSummary || resources.length === 0) && <p className="break-words text-sm text-muted-ink">{resourceSummary ? `Nesta reserva: ${resourceSummary}` : "Nenhum recurso adicional selecionado."}</p>}
       {resources.map(resource => <div key={resource.resourceCatalogItemId} className="grid gap-3 rounded-panel border border-line p-3 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
         <p className="min-w-0 break-words font-medium text-ink">{resource.name} <span className="text-sm font-normal text-muted-ink">· {resource.category}</span></p>
@@ -498,6 +509,8 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         )}
       </div>
       </details>
+      </div>
+      </details>
       <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-muted-ink">Informações adicionais</summary>
       <Field label="Link do plano de ensino (opcional)">
         <input
@@ -510,9 +523,12 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       </Field>
       </details>
       </section>
-      <div className={`sticky bottom-0 z-10 gap-2 border-t border-line bg-surface py-3 ${onCancel ? "grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:justify-end" : "flex justify-end"}`}>
+      <div className="sticky bottom-0 z-10 space-y-2 border-t border-line bg-surface py-3">
+      {!editing && <p className="text-sm text-muted-ink">A reserva será confirmada após escolher a sala.</p>}
+      <div className={`gap-2 ${onCancel ? "grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:justify-end" : "flex justify-end"}`}>
         {onCancel && <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Cancelar</button>}
-        <SubmitButton busy={busy} disabled={checkingClass || !!classCheckError || allClassDatesBlocked}>{editing ? "Salvar alterações" : "Continuar para escolha da sala"}</SubmitButton>
+        <SubmitButton busy={busy} disabled={checkingClass || !!classCheckError || allClassDatesBlocked}>{editing ? "Salvar alterações" : "Escolher sala"}</SubmitButton>
+      </div>
       </div>
       </fieldset>
     </form>

@@ -22,6 +22,7 @@ test("datas específicas podem ser marcadas, desmarcadas e enviadas sem recorrê
     await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')[1].click()");
     assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length"), 1);
     await evaluate(`${freeDay}.click()`);
+    await waitFor("!document.querySelector('button[type=submit]').disabled");
     await evaluate("document.querySelector('form').requestSubmit()");
     await waitFor("adminTest.requests.length === 1");
     const payload = await evaluate<{ recurrence: string; repeatUntil: string; weekdaysMask: number; startsAt: string }>("adminTest.requests[0]");
@@ -77,6 +78,8 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     await evaluate("adminTest.click('Aplicar data')");
     assert.notEqual(await evaluate<string>("document.querySelector('button[aria-haspopup=dialog]')?.textContent ?? ''"), originalUntil);
     assert.equal(await evaluate("document.querySelector('form').innerText.includes('Esta aula não precisa')"), false);
+    assert.equal(await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Recursos adicionais (opcional)').parentElement.open"), false);
+    await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Recursos adicionais (opcional)').click()");
     await evaluate("adminTest.click('Adicionar recurso')");
     await waitFor("document.querySelector('button[aria-controls=\"booking-resources\"]').getAttribute('aria-expanded')==='true'");
     await waitFor("[...document.querySelectorAll('label')].some(l=>l.textContent.includes('Equipamento ou recurso'))");
@@ -86,11 +89,13 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     await evaluate("adminTest.click('Adicionar software')");
     await evaluate("adminTest.select('Software do catálogo', '1')");
     await waitFor("!!document.querySelector('button[aria-label=\"Remover CAD\"]')");
+    await waitFor("!document.querySelector('button[type=submit]').disabled");
     await evaluate("document.querySelector('form')?.requestSubmit()");
     await waitFor("adminTest.requests.length === 1");
     assert.deepEqual(await evaluate("({ ids: adminTest.requests[0].softwareIds, ram: adminTest.requests[0].minRamGb })"), { ids: [1], ram: 0 });
     assert.deepEqual(await evaluate("adminTest.requests[0].resources"), [{resourceCatalogItemId:7,quantity:1}]);
     await evaluate("document.querySelector('button[aria-label=\"Remover CAD\"]')?.click()");
+    await waitFor("!document.querySelector('button[type=submit]').disabled");
     await evaluate("document.querySelector('form')?.requestSubmit()");
     await waitFor("adminTest.requests.length === 2");
     assert.equal(await evaluate("adminTest.requests[1].minRamGb"), 0);
@@ -123,6 +128,7 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     await waitFor("document.querySelector('[role=alert]')?.textContent.includes('Exceção de turno')");
     assert.equal(await evaluate("[...document.querySelectorAll('label')].find(x => x.querySelector('span')?.textContent === 'Turno completo')?.querySelector('select')?.value"), "1");
     assert.match(await evaluate<string>("document.querySelector('[role=alert]')?.textContent ?? ''"), /Exceção de turno/);
+    await waitFor("!document.querySelector('button[type=submit]').disabled");
     await evaluate("document.querySelector('form')?.requestSubmit()");
     await waitFor("adminTest.requests.length === 3");
     assert.deepEqual(await evaluate("({ ram: adminTest.requests[2].minRamGb, capacity: adminTest.requests[2].curricularCapabilityId })"), { ram: 0, capacity: 50 });

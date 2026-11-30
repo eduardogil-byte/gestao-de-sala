@@ -54,6 +54,6 @@ test("recorrência começa na data escolhida e propõe apenas os dias selecionad
     assert.match(markup, /Unidade curricular/);
     assert.match(markup, /Capacidade \(opcional\)/);
     assert.doesNotMatch(markup, /Atividade \/ justificativa|Vincular ao planejamento/);
-    assert.match(markup, /Continuar para escolha da sala/);
+    assert.match(markup, /Escolher sala/);
   } finally { await server.close(); }
 });
