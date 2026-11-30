@@ -1,8 +1,8 @@
+import { InfoTooltip } from "./InfoTooltip";
 import { ComputerGroupFields } from "./ComputerGroupFields";
 import { QuickResourceCreate } from "./QuickResourceCreate";
 import { RemoveIconButton } from "./RemoveIconButton";
-import { useId, useState } from "react";
-import { Info } from "lucide-react";
+import { useState } from "react";
 import type { ComputerGroup, ResourceCatalogItem, RoomResource, Software } from "../types";
 import { Checkbox, Field, SectionHeading } from "./UI";
 
@@ -15,10 +15,6 @@ export function RoomInventoryFields({ groups, resources, software, catalog, onGr
   onRemoveGroup: (index: number) => void; onRemoveSoftware: (index: number, softwareId: number) => void;
 }) {
   const [quantityMode, setQuantityMode] = useState<Record<string, boolean>>({});
-  const [inventoryHelpOpen, setInventoryHelpOpen] = useState(false);
-  const inventoryHelpId = useId();
-  const [resourceHelpOpen, setResourceHelpOpen] = useState(false);
-  const resourceHelpId = useId();
   const nextGroupName = () => {
     let number = 1;
     while (groups.some((group) => group.description.trim().toLocaleLowerCase("pt-BR") === `grupo ${number}`)) number++;
@@ -37,18 +33,8 @@ export function RoomInventoryFields({ groups, resources, software, catalog, onGr
     <div className="flex flex-wrap justify-between gap-3 items-center mt-4">
       <div className="flex items-center gap-2">
         <SectionHeading title="Grupos de computadores" />
-        <span className="relative inline-flex" onMouseEnter={() => setInventoryHelpOpen(true)} onMouseLeave={() => setInventoryHelpOpen(false)}>
-          <button type="button" aria-label="Informações sobre os computadores" aria-describedby={inventoryHelpOpen ? inventoryHelpId : undefined}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-ink hover:bg-action-soft hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"
-            onFocus={() => setInventoryHelpOpen(true)} onBlur={() => setInventoryHelpOpen(false)}
-            onClick={() => setInventoryHelpOpen(true)} onKeyDown={(event) => { if (event.key === "Escape" && inventoryHelpOpen) { event.stopPropagation(); setInventoryHelpOpen(false); } }}>
-            <Info size={17} aria-hidden="true" />
-          </button>
-          {inventoryHelpOpen && <span id={inventoryHelpId} role="tooltip" className="absolute right-0 top-full z-20 w-64 max-w-[calc(100vw-3rem)] rounded-lg border border-line bg-surface p-3 text-left text-sm font-normal text-ink shadow-lg">
-            Equipamentos cadastrados, condições operacionais e especificações técnicas.
-            <br />Deixe em branco o que não foi verificado. Quantidade cadastrada não comprova quantidade operacional. Validade em branco significa prazo não informado.
-          </span>}
-        </span>
+        <InfoTooltip label="Informações sobre os computadores">Equipamentos cadastrados, condições operacionais e especificações técnicas.
+            <br />Deixe em branco o que não foi verificado. Quantidade cadastrada não comprova quantidade operacional. Validade em branco significa prazo não informado.</InfoTooltip>
       </div>
       <button type="button" className="btn-secondary" onClick={() => onGroups([...groups, {
         description: nextGroupName(), operatingSystem: "Windows 11", quantity: 1, operationalQuantity: 1, ramGb: 8, storage: "256 GB", graphicsCard: "Integrada", tier: "Basico", dedicatedGpu: false, software: [],
@@ -68,17 +54,7 @@ export function RoomInventoryFields({ groups, resources, software, catalog, onGr
     <div className="flex flex-wrap justify-between gap-3 items-center border-t border-line pt-5">
       <div className="flex items-center gap-2">
         <SectionHeading title="Equipamentos e recursos" />
-        <span className="relative inline-flex" onMouseEnter={() => setResourceHelpOpen(true)} onMouseLeave={() => setResourceHelpOpen(false)}>
-          <button type="button" aria-label="Informações sobre equipamentos e recursos" aria-describedby={resourceHelpOpen ? resourceHelpId : undefined}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-ink hover:bg-action-soft hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"
-            onFocus={() => setResourceHelpOpen(true)} onBlur={() => setResourceHelpOpen(false)}
-            onClick={() => setResourceHelpOpen(true)} onKeyDown={(event) => { if (event.key === "Escape" && resourceHelpOpen) { event.stopPropagation(); setResourceHelpOpen(false); } }}>
-            <Info size={17} aria-hidden="true" />
-          </button>
-          {resourceHelpOpen && <span id={resourceHelpId} role="tooltip" className="absolute right-0 top-full z-20 w-64 max-w-[calc(100vw-3rem)] rounded-lg border border-line bg-surface p-3 text-left text-sm font-normal text-ink shadow-lg">
-            Máquinas, ferramentas, mobiliário e demais recursos do ambiente.
-          </span>}
-        </span>
+        <InfoTooltip label="Informações sobre equipamentos e recursos">Máquinas, ferramentas, mobiliário e demais recursos do ambiente.</InfoTooltip>
       </div>
       <Field label="Adicionar recurso do catálogo"><select className="field" value="" onChange={(event) => {
         const selected = catalog.find((item) => item.id === Number(event.target.value));

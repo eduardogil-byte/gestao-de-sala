@@ -1,5 +1,6 @@
-import { useId, useState, type FormEvent } from "react";
-import { Info, Plus, Search } from "lucide-react";
+import { InfoTooltip } from "../components/InfoTooltip";
+import { useState, type FormEvent } from "react";
+import { Plus, Search } from "lucide-react";
 import { useData } from "../lib/data";
 import { register } from "../lib/api";
 import { resultMessage } from "../lib/utils";
@@ -21,8 +22,6 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
     setProfileState({ busy: false, dirty: false });
   }
   const [createOpen, setCreateOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const helpId = useId();
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -62,12 +61,7 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
     <Card className="p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2"><SectionHeading title="Instrutores cadastrados" />
-          <span className="relative inline-flex" onMouseEnter={() => setHelpOpen(true)} onMouseLeave={() => setHelpOpen(false)}>
-            <button type="button" aria-label="Informações sobre os instrutores" aria-describedby={helpOpen ? helpId : undefined}
-              className="flex h-11 w-11 items-center justify-center rounded-full text-muted-ink hover:bg-canvas hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"
-              onFocus={() => setHelpOpen(true)} onBlur={() => setHelpOpen(false)} onClick={() => setHelpOpen(true)} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setHelpOpen(false); } }}><Info size={17} aria-hidden="true" /></button>
-            {helpOpen && <span id={helpId} role="tooltip" className="absolute right-0 top-full z-20 w-64 max-w-[calc(100vw-3rem)] rounded-lg border border-line bg-surface p-3 text-sm text-ink shadow-soft">Selecione um instrutor para consultar o perfil.</span>}
-          </span>
+          <InfoTooltip label="Informações sobre os instrutores">Selecione um instrutor para consultar o perfil.</InfoTooltip>
         </div>
         {admin && <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
           <label className="relative min-w-0"><span className="sr-only">Buscar docente</span><Search size={17} aria-hidden="true" className="absolute left-3 top-3.5 text-muted-ink" /><input aria-label="Buscar docente" className="field !pl-10" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nome ou e-mail" /></label>

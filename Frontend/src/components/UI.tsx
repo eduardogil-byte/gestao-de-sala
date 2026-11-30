@@ -222,6 +222,7 @@ export function Modal({
   onClose,
   width = "max-w-2xl",
   descriptionId,
+  titleAction,
   footer,
 }: {
   title: string;
@@ -229,6 +230,7 @@ export function Modal({
   onClose: () => void;
   width?: string;
   descriptionId?: string;
+  titleAction?: ReactNode;
   footer?: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -301,7 +303,7 @@ export function Modal({
         className={`bg-surface text-ink rounded-panel shadow-xl w-full ${width} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col min-h-0`}
       >
         <div className="flex shrink-0 justify-between items-center border-b border-line px-4 sm:px-6 py-3 sm:py-4 gap-3">
-          <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
+          <div className="flex min-w-0 items-center gap-2"><h2 id={titleId} className="text-lg font-semibold">{title}</h2>{titleAction}</div>
           <button
             type="button"
             aria-label="Fechar"

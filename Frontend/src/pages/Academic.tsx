@@ -1,3 +1,4 @@
+import { InfoTooltip } from "../components/InfoTooltip";
 import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
@@ -7,7 +8,6 @@ import {
   Search,
   SlidersHorizontal,
   ChevronDown,
-  Info,
   CalendarDays,
 } from "lucide-react";
 import { useData } from "../lib/data";
@@ -567,8 +567,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
           </div>
           {eligibleTeachers.find(item => item.teacherId === assignmentTeacherId)?.qualificationWarning &&
             <Notice type="info" message="Habilitação desta UC não cadastrada no perfil. Você pode atribuir o instrutor." />}
-          <details className="text-sm"><summary aria-label="Sobre o instrutor da UC" className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded text-muted-ink"><Info size={18} aria-hidden="true" /></summary>
-            <p className="text-muted-ink">Este vínculo é usado nas turmas, reservas e planejamento. Habilitações podem ser atualizadas no perfil do instrutor.</p></details>
+          <InfoTooltip label="Sobre o instrutor da UC">Este vínculo é usado nas turmas, reservas e planejamento. Habilitações podem ser atualizadas no perfil do instrutor.</InfoTooltip>
           {offeredUnits?.legacyWithoutModule && <Notice type="info" message="Turma anterior sem módulo vinculado; suas atribuições existentes permanecem disponíveis abaixo." />}
           {eligibleLoading && <p role="status" className="muted">Carregando instrutores…</p>}
           {assignmentUnitId && !eligibleLoading && eligibleTeachers.length === 0 && !offeringError && <p className="muted">Nenhum instrutor cadastrado. Cadastre um instrutor para continuar.</p>}

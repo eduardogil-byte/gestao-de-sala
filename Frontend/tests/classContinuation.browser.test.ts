@@ -33,6 +33,30 @@ test("continuar turma mantém módulo, confirma descarte, preserva rascunho apó
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
       await command('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width===375});
       assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).scrollWidth <= [...document.querySelectorAll('[role=dialog]')].at(-1).clientWidth + 1"), true);
+      const help = "[aria-label='Sobre a continuidade da turma']";
+      assert.equal(await evaluate(`(() => {
+        const button = document.querySelector(${JSON.stringify(help)});
+        const title = button.parentElement.parentElement.querySelector('h2');
+        const a = title.getBoundingClientRect(), b = button.getBoundingClientRect();
+        return title.textContent === 'Continuar turma' && b.left >= a.right && Math.abs((a.top+a.bottom-b.top-b.bottom)/2) < 2;
+      })()`), true);
+      const point = await evaluate<{x:number;y:number}>(`(() => {const r=document.querySelector(${JSON.stringify(help)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+      await command('Input.dispatchMouseEvent', {type:'mouseMoved', ...point});
+      await waitFor("!!document.querySelector('[role=tooltip]')");
+      assert.equal(await evaluate("(() => {const t=document.querySelector('[role=tooltip]'),r=t.getBoundingClientRect();return t.textContent.includes('novo semestre') && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight;})()"), true);
+      await command('Input.dispatchMouseEvent', {type:'mouseMoved', x:1, y:1});
+      await waitFor("!document.querySelector('[role=tooltip]')");
+      await evaluate(`document.querySelector(${JSON.stringify(help)}).focus()`);
+      await waitFor("!!document.querySelector('[role=tooltip]')");
+      await command('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await command('Input.dispatchKeyEvent', {type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await waitFor("!document.querySelector('[role=tooltip]')");
+      assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 2);
+      await evaluate(`document.querySelector(${JSON.stringify(help)}).blur();document.querySelector(${JSON.stringify(help)}).click()`);
+      await waitFor("!!document.querySelector('[role=tooltip]')");
+      await command('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await command('Input.dispatchKeyEvent', {type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await waitFor("!document.querySelector('[role=tooltip]')");
       const folder = process.env.SALAGEST_CONTINUATION_CAPTURES;
       if (folder) {
         await mkdir(folder,{recursive:true}); await new Promise(r=>setTimeout(r,350));

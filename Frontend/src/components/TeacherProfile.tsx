@@ -1,5 +1,6 @@
+import { InfoTooltip } from "./InfoTooltip";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Check, Info } from "lucide-react";
+import { Check } from "lucide-react";
 import { post, put, read, remove } from "../lib/api";
 import { resultMessage } from "../lib/utils";
 import { Busy, Field, Modal, Notice, SubmitButton, useConfirmation } from "./UI";
@@ -186,8 +187,7 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
           {profile.capabilities.length ? <ul className="mt-2 space-y-2 text-ink">{profile.capabilities.map((item) => <li key={item.curricularCapabilityId}>{item.description}</li>)}</ul>
             : <p className="text-muted-ink">Nenhuma capacidade registrada.</p>}
         </details>
-        <details className="text-sm"><summary aria-label="Sobre habilitações" className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded text-muted-ink"><Info size={18} aria-hidden="true" /></summary>
-          <p className="text-muted-ink">Habilitações registram cursos e UCs do perfil. O Admin pode atribuir uma UC mesmo quando a habilitação ainda não foi cadastrada.</p></details>
+        <InfoTooltip label="Sobre habilitações">Habilitações registram cursos e UCs do perfil. O Admin pode atribuir uma UC mesmo quando a habilitação ainda não foi cadastrada.</InfoTooltip>
       {admin && managing && <Modal title="Gerenciar habilitações" onClose={() => { if (!busy) { setManaging(false); setError(""); } }}>
       <section id={managerId} className="space-y-4" aria-label="Gerenciar habilitações">
         <div><p className="font-medium text-ink">{profile.displayName}</p>
