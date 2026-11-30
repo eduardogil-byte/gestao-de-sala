@@ -58,6 +58,7 @@ public sealed class PlanProposalResource
     public int Quantity { get; set; }
 }
 
+// Datas escolhidas pertencem à proposta; somente a publicação cria ocupações.
 // Datas publicadas são preservadas mesmo quando o calendário muda posteriormente.
 public sealed class PlanProposalMeeting
 {

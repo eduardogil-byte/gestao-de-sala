@@ -11,6 +11,14 @@
 - Publicação única na interface. Grade semanal continua disponível como visualização da agenda; geração avançada simula a distribuição e direciona ao Planejamento. Compatibilidade HTTP antiga mantida apenas para semestres sem planejamento; com planejamento, a publicação antiga retorna 409.
 - CH inconsistente permanece aviso, conforme D-02. Horas pedagógicas e ocupação física por turno continuam distintas; não há teto docente inventado.
 
+## Complemento de UX — 30/11/2026
+
+- Novo planejamento com menos textos, encontros e dias abaixo da CH, recursos recolhidos e escolha de sala em cartões com busca, disponibilidade e avisos.
+- Calendário reutiliza `SemesterCalendar` e a prévia letiva existente. Datas avulsas são opcionais no contrato; recorrência continua disponível. O cálculo usa as horas pedagógicas do turno e admite CH parcial no último encontro.
+- Início por capacidade e dias da semana sempre visíveis. A prévia `prepare?includeRooms=false` calcula as datas durante o preenchimento, sem consultar salas. O calendário abre nas datas sugeridas e permite selecionar/desselecionar; respostas antigas são descartadas após uma edição.
+- Datas explícitas ficam em `PlanProposalMeeting` no rascunho, sem ocupações. Envio/aprovação/publicação revalidam a seleção; publicação utiliza somente essas datas, preservando a sequência e os conflitos. Sem migration. Consulte DC-22.
+- Validação: builds frontend/backend aprovados; 44 testes de planejamento e 40 de calendário/remanejamento passaram em SQLite. Sete testes de navegador passaram com respostas sintéticas; calendário e salas verificados em claro/escuro, desktop, celular e paisagem, com capturas revisadas. Integração com API e SQL Server permanece pendente.
+
 ## Banco e preservação
 
 Migration `20261129181815_MvpSemesterPlanning`, gerada pelo EF Core. Acrescenta CH, dias, modalidade, recursos e encontros às propostas; RoomId passa a aceitar nulo para EAD. As propostas antigas mantêm seus intervalos e comportamento, sem conversão ou exclusão de dados. Snapshot atualizado exclusivamente pela ferramenta oficial.

@@ -58,6 +58,22 @@
 .sgp .planning-composer { margin: 0; box-shadow: none; }
 .sgp .planning-capability { margin: 0; border-radius: 0; border: 0; border-top: 1px solid var(--line); padding: 20px 0; }
 .sgp .planning-capability-main { margin-bottom: 12px; }
+.sgp .planning-capability-main { align-items: start; }
+.planning-capability-hours { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 4px 12px; }
+.planning-capability-hours .planning-meeting-count { grid-column: 1; grid-row: 2; align-self: center; }
+.planning-capability-hours .planning-selected-days { grid-column: 1 / -1; grid-row: 3; }
+.planning-capability-hours .planning-text-button { grid-column: 2; grid-row: 2; }
+@media (min-width: 640px) { .sgp .planning-capability-main { grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem); } }
+.sgp .planning-capability-hours .planning-text-button { min-height: 44px; font-size: .875rem; text-align: left; justify-self: start; }
+.sgp .planning-composer :is(.course-primary, .course-secondary) { min-height: 44px; font-size: .875rem; }
+.sgp .planning-days-summary { margin: 0; font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
+.sgp .planning-workload-summary { display: flex; align-items: center; gap: 8px; }
+.sgp .planning-workload-summary p { margin: 0; }
+.sgp .planning-room-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px; background: var(--subtle); border: 1px solid var(--line); border-radius: 8px; }
+.sgp .planning-room-summary strong { display: block; color: var(--text); }
+.sgp .planning-room-summary > div { min-width: 0; }
+.sgp .planning-room-summary button { flex-shrink: 0; }
+@media (max-width: 639px) { .sgp .planning-room-summary { align-items: start; flex-direction: column; } }
 .sgp .planning-capability-resources { margin-top: 16px; }
 .sgp .planning-capability-resources h4 { margin-bottom: 8px; font-size: 14px; }
 .sgp .planning-group { border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--card); overflow: hidden; }

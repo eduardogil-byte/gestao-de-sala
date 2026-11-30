@@ -22,6 +22,7 @@ type Proposal = {
   capabilityName?: string | null; workloadHours?: number | null; weekdaysMask?: number | null;
   localCapabilityDescription?: string | null; catalogRequestStatus?: string; registeredCapabilityId?: number | null;
   isEad?: boolean; flexibleEad?: boolean;
+  selectedDates?: string[] | null;
   useResourceOverrides?: boolean; resources?: { resourceCatalogItemId: number; name: string; quantity: number }[];
 };
 type Plan = { id: number; semesterId: number; published: boolean; revision: number;

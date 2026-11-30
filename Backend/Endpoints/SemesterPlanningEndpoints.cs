@@ -86,6 +86,8 @@ public static partial class ApiEndpoints
                         p.ShiftId, ShiftName = p.Shift.Name, p.StartDate, p.EndDate,
                         p.Status, p.DecidedById, p.DecidedAtUtc, p.RejectionReason,
                         p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers, p.UseResourceOverrides,
+                        SelectedDates = p.WorkloadHours != null && p.Meetings.Count > 0 && !p.FlexibleEad
+                            ? p.Meetings.Where(m => m.Date != null).OrderBy(m => m.Date).Select(m => m.Date).ToArray() : null,
                         Resources = p.Resources.Select(r => new { r.ResourceCatalogItemId, r.ResourceCatalogItem.Name, r.Quantity }) }) });
         });
         api.MapGet("/{id:int}/capabilities", async (int id, int assignmentId,
@@ -268,7 +270,7 @@ public static partial class ApiEndpoints
                 }
                 foreach (var proposal in plan.Proposals.Where(p => p.Status == PlanProposalStatus.Aprovada))
                 {
-                    if (proposal.WorkloadHours != null)
+                    if (proposal.WorkloadHours != null && proposal.Meetings.Count == 0)
                     {
                         if (proposal.FlexibleEad)
                             proposal.Meetings.Add(new PlanProposalMeeting { Hours = proposal.WorkloadHours.Value });
@@ -455,6 +457,7 @@ public static partial class ApiEndpoints
             decimal remaining = proposal.WorkloadHours ?? decimal.MaxValue;
             for (var date = proposal.StartDate; date <= proposal.EndDate; date = date.AddDays(1))
             {
+                if (proposal.WorkloadHours != null && proposal.Meetings.Count > 0 && !proposal.Meetings.Any(m => m.Date == date)) continue;
                 if (!calendar.TryGetValue(date, out var day)) continue;
                 var currentBlocks = new List<string>(proposalBlocks);
                 if (proposal.IsEad ? day.Kind is not (AcademicDayKind.Presential or AcademicDayKind.Ead) : !day.CountsAsPresential) continue;
