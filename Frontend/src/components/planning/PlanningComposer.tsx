@@ -8,8 +8,8 @@ import type { Semester } from "../../types";
 type Resource = { resourceCatalogItemId: number; quantity: number };
 type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[] };
 type Option = { id: number; classGroupId: number; className: string; unitName: string; plannedHours: number | null;
-  weekday: number | null; isEad: boolean; capabilities: Capability[]; nextStartDate?: string | null; alreadyPlannedHours?: number };
-type Line = { capabilityId: number; hours: number; roomId: number | null; needsStudentComputers: boolean; resources: Resource[]; weekdaysMask: number; useResourceOverrides: boolean };
+  weekday: number | null; isEad: boolean; capabilities: Capability[]; resources?: Resource[]; nextStartDate?: string | null; alreadyPlannedHours?: number };
+type Line = { capabilityId: number; hours: number; roomId: number | null; needsStudentComputers: boolean; resources: Resource[]; weekdaysMask: number; useResourceOverrides: boolean; localCapabilityDescription?: string };
 type Suggestion = { id: number; name: string; classification: string; available: boolean; reasons: string[]; technicalExceptionAvailable?: boolean; technicalReasons?: string[] };
 const canChooseRoom = (room: Suggestion) => room.available && (room.classification === "Compatible" || room.technicalExceptionAvailable === true);
 type Prepared = { capabilityId: number; capabilityName: string; hours: number; startDate: string; endDate: string;
@@ -17,7 +17,7 @@ type Prepared = { capabilityId: number; capabilityName: string; hours: number; s
 type Preview = { allowed: boolean; blocks: string[]; warnings: string[]; lines: Prepared[] };
 export type PlanningEdit = { id: number; assignmentId: number; curricularCapabilityId: number | null;
   workloadHours?: number | null; startDate: string; weekdaysMask?: number | null; roomId: number | null;
-  needsStudentComputers?: boolean; resources?: Resource[]; useResourceOverrides?: boolean };
+  needsStudentComputers?: boolean; resources?: Resource[]; useResourceOverrides?: boolean; localCapabilityDescription?: string | null };
 
 export function PlanningComposer({ planId, semester, editing, onSaved, onCancel }: {
   planId: number; semester: Semester; editing?: PlanningEdit | null; onSaved: () => Promise<void>; onCancel: () => void;
@@ -54,13 +54,14 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
     if (item && editing) {
       setClassId(String(item.classGroupId)); setAssignmentId(String(item.id));
       setStartDate(editing.startDate); setMask(editing.weekdaysMask ?? 2);
-      const defaults = item.capabilities.find(c => c.id === editing.curricularCapabilityId)?.resources ?? [];
+      const defaults = editing.localCapabilityDescription ? item.resources ?? [] : item.capabilities.find(c => c.id === editing.curricularCapabilityId)?.resources ?? [];
       const inherited = new Map(defaults.map(r => [r.resourceCatalogItemId, { ...r }]));
       for (const resource of editing.resources ?? []) inherited.set(resource.resourceCatalogItemId, {
         ...resource, quantity: Math.max(resource.quantity, inherited.get(resource.resourceCatalogItemId)?.quantity ?? 0)
       });
       const resources = editing.useResourceOverrides ? editing.resources ?? [] : [...inherited.values()];
-      setLines([{ capabilityId: editing.curricularCapabilityId!, hours: editing.workloadHours!, roomId: editing.roomId,
+      setLines([{ capabilityId: editing.curricularCapabilityId ?? -editing.id, hours: editing.workloadHours!, roomId: editing.roomId,
+        localCapabilityDescription: editing.localCapabilityDescription ?? undefined,
         needsStudentComputers: editing.needsStudentComputers ?? false, resources,
         weekdaysMask: editing.weekdaysMask ?? 2, useResourceOverrides: true }]);
       setPreview(null); setError("");
@@ -73,11 +74,19 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
     if (item) { setClassId(String(item.classGroupId)); setMask(1 << (item.weekday ?? 1));
       if (item.nextStartDate) setStartDate(item.nextStartDate <= semester.endDate ? item.nextStartDate : semester.endDate);
     }
-    setLines(item?.capabilities.map(c => ({ capabilityId: c.id, hours: c.remainingHours ?? c.requiredHours, roomId: null,
+    setLines(item?.capabilities.map(c => ({ capabilityId: c.id, hours: c.requiredHours, roomId: null,
       needsStudentComputers: false, resources: (c.resources ?? []).map(r => ({ ...r })),
       weekdaysMask: 1 << (item.weekday ?? 1), useResourceOverrides: true })) ?? []);
   }
   function update(id: number, value: Partial<Line>) { invalidate(); setLines(old => old.map(l => l.capabilityId === id ? { ...l, ...value } : l)); }
+  function addCapability() {
+    if (!option) return;
+    invalidate();
+    setLines(old => [...old, { capabilityId: Math.min(0, ...old.map(l => l.capabilityId)) - 1,
+      localCapabilityDescription: "", hours: 4, roomId: null, needsStudentComputers: false,
+      weekdaysMask: old[old.length - 1]?.weekdaysMask ?? mask, useResourceOverrides: true,
+      resources: (option.resources ?? []).map(r => ({ ...r })) }]);
+  }
   const payload = () => ({ assignmentId: Number(assignmentId), startDate, weekdaysMask: mask,
     lines: lines.filter(l => l.hours > 0).map(l => ({ ...l, resources: l.resources.filter(r => r.resourceCatalogItemId > 0) })), replaceProposalId: editing?.id ?? null });
   async function check() {
@@ -132,9 +141,13 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
         {option && <>
           <p className="academic-note">{option.isEad ? "EAD, sem ocupação de sala." : "Presencial, 4 h por encontro quando o turno não tem configuração própria."} Planejando <strong>{formatNumber(lines.reduce((sum, l) => sum + (Number(l.hours) || 0), 0))} h</strong> de {option.plannedHours ?? "—"} h da UC. Já planejadas: {option.alreadyPlannedHours ?? 0} h.</p>
           <p className="academic-note">As capacidades seguem a ordem abaixo. Use 0 h para planejar uma capacidade depois.</p>
-          {!lines.length && <p className="course-error">Cadastre as capacidades da UC antes de planejar.</p>}
+          {!lines.length && <p className="academic-note">Esta UC ainda não tem capacidades. Adicione uma para começar.</p>}
           {lines.map(line => <article className="planning-capability" key={line.capabilityId}>
-            <div className="planning-capability-main"><strong>{option.capabilities.find(c => c.id === line.capabilityId)?.description ?? `Capacidade ${line.capabilityId}`}</strong><label>CH planejada<input type="number" min="0" max="10000" step="0.01" value={line.hours} onChange={e => update(line.capabilityId, { hours: Number(e.target.value) })} /></label></div>
+            <div className="planning-capability-main">{line.capabilityId < 0
+              ? <label>Descrição da capacidade adicional<input type="text" autoFocus maxLength={300} value={line.localCapabilityDescription ?? ""} onChange={e => update(line.capabilityId, { localCapabilityDescription: e.target.value })} /></label>
+              : <strong>{option.capabilities.find(c => c.id === line.capabilityId)?.description ?? `Capacidade ${line.capabilityId}`}</strong>}
+              <label>CH planejada<input type="number" min="0" max="10000" step="4" value={line.hours} onChange={e => update(line.capabilityId, { hours: Number(e.target.value) })} /></label></div>
+            {line.capabilityId < 0 && <div className="planning-local-capability"><p className="academic-note">Somente neste planejamento. Após salvar, você pode solicitar o cadastro na UC.</p><button type="button" className="course-secondary" onClick={() => { invalidate(); setLines(old => old.filter(l => l.capabilityId !== line.capabilityId)); }}>Remover capacidade adicional</button></div>}
             <fieldset className="planning-weekday-choices"><legend>Dias desta capacidade{option.weekday != null && " (definidos na atribuição)"}</legend>{["Seg", "Ter", "Qua", "Qui", "Sex"].map((day, i) => <label key={day}><input type="checkbox" disabled={option.weekday != null} checked={!!(line.weekdaysMask & (1 << (i + 1)))} onChange={() => update(line.capabilityId, { weekdaysMask: line.weekdaysMask ^ (1 << (i + 1)) })} />{day}</label>)}</fieldset>
             {lines.length > 1 && line === lines[0] && option.weekday == null && <button type="button" className="planning-text-button" onClick={() => { invalidate(); setLines(old => old.map(l => ({ ...l, weekdaysMask: line.weekdaysMask }))); }}>Usar estes dias nas outras capacidades</button>}
             {!option.isEad && <div className="planning-capability-resources"><h4>Recursos desta capacidade</h4><p className="academic-note">Preenchidos pelo cadastro do Admin. Ajustes e remoções valem somente neste planejamento.</p>
@@ -148,8 +161,9 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
               <details><summary>Computadores para os alunos</summary><label className="planning-checkbox"><input type="checkbox" checked={line.needsStudentComputers} onChange={e => update(line.capabilityId, { needsStudentComputers: e.target.checked })} />Um computador por aluno</label></details>
             </div>}
           </article>)}
+          <button type="button" className="course-secondary" disabled={lines.length >= 100} onClick={addCapability}>Adicionar capacidade</button>
         </>}
-        {!preview && <button type="button" className="course-primary" disabled={!option || !lines.some(l => l.hours > 0) || lines.some(l => l.hours > 0 && !l.weekdaysMask)} onClick={() => void check()}>{busy ? "Conferindo…" : "Conferir datas e ambientes"}</button>}
+        {!preview && <button type="button" className="course-primary" disabled={!option || !lines.some(l => l.hours > 0) || lines.some(l => l.hours > 0 && (!l.weekdaysMask || l.capabilityId < 0 && !l.localCapabilityDescription?.trim()))} onClick={() => void check()}>{busy ? "Conferindo…" : "Conferir datas e ambientes"}</button>}
       </fieldset>
       {preview && <div className="planning-conference">
         <h4>Conferência do planejamento</h4>

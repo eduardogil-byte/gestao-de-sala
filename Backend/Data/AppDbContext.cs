@@ -215,6 +215,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<PlanProposal>().Property(x => x.RejectionReason).HasMaxLength(500);
         b.Entity<PlanProposal>().HasIndex(x => new { x.SemesterPlanId, x.Status });
         b.Entity<PlanProposal>().Property(x => x.WorkloadHours).HasPrecision(9, 2);
+        b.Entity<PlanProposal>().Property(x => x.LocalCapabilityDescription).HasMaxLength(300);
+        b.Entity<PlanProposal>().HasOne<CurricularCapability>().WithMany()
+            .HasForeignKey(x => x.RegisteredCapabilityId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<PlanProposalResource>().HasKey(x => new { x.PlanProposalId, x.ResourceCatalogItemId });
         b.Entity<PlanProposalResource>().HasOne<PlanProposal>().WithMany(x => x.Resources)
             .HasForeignKey(x => x.PlanProposalId).OnDelete(DeleteBehavior.Restrict);

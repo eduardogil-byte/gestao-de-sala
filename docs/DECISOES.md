@@ -129,6 +129,14 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - Os recursos catalogados da UC/capacidade preenchem o planejamento com a maior quantidade exigida por item. O instrutor pode ajustar ou remover esses itens somente na proposta. As exigências técnicas restantes, permissões, calendário e conflitos continuam validados.
 - Novas propostas guardam a escolha completa dos recursos; propostas existentes continuam herdando os requisitos anteriores até serem corrigidas. Reservas e catálogo não mudam. A migration `PlanningCapabilityResourceOverrides` acrescenta o indicador dessa escolha, com padrão falso para preservar os registros existentes.
 
+## DC-21 — Capacidades adicionadas pelo instrutor (2026-11-29)
+
+- **Situação:** confirmada por solicitação explícita do responsável pelo projeto; complemento da Etapa 3.
+- O instrutor pode acrescentar uma capacidade com descrição e CH somente ao planejamento, inclusive quando a UC não tem capacidades cadastradas. Dias, recursos, calendário, conflitos e aprovação/publicação seguem o fluxo existente.
+- Após salvar, pode solicitar o cadastro da capacidade e sua CH na UC. Somente Admin aprova ou recusa; essa decisão é independente da aprovação das aulas e pode ocorrer após a publicação. Sem solicitação/aprovação, o catálogo permanece intacto.
+- Na aprovação, uma capacidade com a mesma descrição normalizada e CH é reutilizada. Se a CH cadastrada for diferente, a operação é recusada sem sobrescrever o catálogo. O vínculo de cadastro não muda requisitos ou encontros de propostas existentes.
+- Solicitações de propostas retiradas/substituídas não podem ser aprovadas. Auditoria e histórico são preservados. A migration aditiva `PlanningLocalCapabilities` foi gerada pelo EF; sua aplicação e a validação em SQL Server ficam pendentes do ambiente autorizado.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**

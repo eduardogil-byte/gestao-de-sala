@@ -68,4 +68,8 @@
 .sgp .planning-group .reservation-panel-head h4 { margin: 0; font-size: 14px; }
 .sgp .planning-composer .grade-filters input { min-height: 44px; font-size: 14px; }
 .sgp .planning-composer .grade-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.sgp .planning-local-capability { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+.sgp .planning-local-capability .academic-note { flex: 1 1 240px; margin: 0; padding: 0; border: 0; }
+.sgp .planning-catalog-request { margin-block: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
+.sgp .planning-catalog-request p { margin: 0 0 8px; }
 @media (max-width: 639px) { .sgp .planning-context label, .sgp .planning-context-dates { width: 100%; } }

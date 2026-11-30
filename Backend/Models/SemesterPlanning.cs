@@ -1,6 +1,7 @@
 namespace SalaGest.Api.Models;
 
 public enum PlanProposalStatus { Rascunho = 1, Enviada = 2, Aprovada = 3, Rejeitada = 4, Publicada = 5, Retirada = 6 }
+public enum CapabilityCatalogRequestStatus { None = 0, Requested = 1, Approved = 2, Rejected = 3 }
 
 public sealed class SemesterPlan
 {
@@ -24,6 +25,9 @@ public sealed class PlanProposal
     public TeachingAssignment Assignment { get; set; } = null!;
     public int? CurricularCapabilityId { get; set; }
     public CurricularCapability? CurricularCapability { get; set; }
+    public string? LocalCapabilityDescription { get; set; }
+    public CapabilityCatalogRequestStatus CatalogRequestStatus { get; set; }
+    public int? RegisteredCapabilityId { get; set; }
     public int? RoomId { get; set; }
     public Room? Room { get; set; }
     public int ShiftId { get; set; }

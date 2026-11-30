@@ -568,6 +568,118 @@ public sealed class SemesterPlanningTests
         Assert.Empty(await db.PlanProposals.ToListAsync());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LocalCapabilityPublishesAndCanBeRegisteredLaterOnlyByAdmin(bool ead)
+    {
+        await using var host = await Host.CreateAsync();
+        await ConfigurePreparation(host, ead);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.CurricularCapabilities.RemoveRange(await db.CurricularCapabilities.ToListAsync());
+        await db.SaveChangesAsync();
+        var plan = await host.CreatePlan(); host.AsTeacher();
+        var input = new { assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 2,
+            lines = new[] { new { capabilityId = -1, localCapabilityDescription = "Capacidade do instrutor", hours = 8,
+                roomId = host.RoomId, useResourceOverrides = true } } };
+        var preview = await (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepare", input)).Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(preview.GetProperty("allowed").GetBoolean());
+        Assert.Equal(-1, preview.GetProperty("lines")[0].GetProperty("capabilityId").GetInt32());
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", input)).EnsureSuccessStatusCode();
+        var proposal = await db.PlanProposals.SingleAsync();
+        Assert.Null(proposal.CurricularCapabilityId);
+        Assert.Equal("Capacidade do instrutor", proposal.LocalCapabilityDescription);
+        Assert.Empty(await db.CurricularCapabilities.ToListAsync());
+        var url = $"/api/semester-plans/{plan}/proposals/{proposal.Id}";
+        host.AsOther();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsync(url + "/catalog-request", null)).StatusCode);
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsync(url + "/catalog-decision?decision=approve", null)).StatusCode);
+        (await host.Client.PostAsync(url + "/submit", null)).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+        Assert.Equal(ead ? 0 : 2, await db.Occupations.CountAsync());
+        Assert.Equal(2, await db.Set<PlanProposalMeeting>().CountAsync());
+        host.AsTeacher();
+        (await host.Client.PostAsync(url + "/catalog-request", null)).EnsureSuccessStatusCode();
+        (await host.Client.PostAsync(url + "/catalog-request", null)).EnsureSuccessStatusCode();
+        host.AsAdmin();
+        (await host.Client.PostAsync(url + "/catalog-decision?decision=reject", null)).EnsureSuccessStatusCode();
+        Assert.Empty(await db.CurricularCapabilities.ToListAsync());
+        host.AsTeacher();
+        (await host.Client.PostAsync(url + "/catalog-request", null)).EnsureSuccessStatusCode();
+        host.AsAdmin();
+        (await host.Client.PostAsync(url + "/catalog-decision?decision=approve", null)).EnsureSuccessStatusCode();
+        (await host.Client.PostAsync(url + "/catalog-decision?decision=approve", null)).EnsureSuccessStatusCode();
+        db.ChangeTracker.Clear();
+        var capability = await db.CurricularCapabilities.SingleAsync();
+        Assert.Equal("Capacidade do instrutor", capability.Description); Assert.Equal(8, capability.RequiredHours);
+        proposal = await db.PlanProposals.SingleAsync();
+        Assert.Equal(capability.Id, proposal.RegisteredCapabilityId);
+        Assert.Null(proposal.CurricularCapabilityId); Assert.Equal(PlanProposalStatus.Publicada, proposal.Status);
+        Assert.Equal(CapabilityCatalogRequestStatus.Approved, proposal.CatalogRequestStatus);
+        Assert.Equal(ead ? 0 : 2, await db.Occupations.CountAsync());
+        Assert.Equal(2, await db.Set<PlanProposalMeeting>().CountAsync());
+    }
+
+    [Fact]
+    public async Task LocalCapabilitiesRejectInvalidInputAndReuseOnlyMatchingCatalogHours()
+    {
+        await using var host = await Host.CreateAsync();
+        await ConfigurePreparation(host, ead: true, flexible: true);
+        var plan = await host.CreatePlan(); host.AsTeacher();
+        object Input(string? description, decimal hours = 4, int capabilityId = -1) => new {
+            assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 2,
+            lines = new[] { new { capabilityId, localCapabilityDescription = description, hours, useResourceOverrides = true } } };
+        foreach (var invalid in new[] { Input(null), Input(" "), Input(new string('a', 301)), Input("Teste", 0),
+            Input("Teste", 4.001m), Input("Teste", 4, 0), Input("Teste", 4, 999) })
+            Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", invalid)).StatusCode);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Empty(await db.PlanProposals.ToListAsync());
+        foreach (var hours in new[] { 4, 4, 8 })
+        {
+            host.AsTeacher();
+            (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", Input("Nova capacidade", hours))).EnsureSuccessStatusCode();
+            var id = await db.PlanProposals.MaxAsync(p => p.Id);
+            var url = $"/api/semester-plans/{plan}/proposals/{id}";
+            (await host.Client.PostAsync(url + "/catalog-request", null)).EnsureSuccessStatusCode();
+            host.AsAdmin();
+            var decision = await host.Client.PostAsync(url + "/catalog-decision?decision=approve", null);
+            Assert.Equal(hours == 8 ? HttpStatusCode.Conflict : HttpStatusCode.OK, decision.StatusCode);
+        }
+        Assert.Single(await db.CurricularCapabilities.Where(c => c.Description == "Nova capacidade").ToListAsync());
+        Assert.Equal(4, (await db.CurricularCapabilities.SingleAsync(c => c.Description == "Nova capacidade")).RequiredHours);
+    }
+
+    [Fact]
+    public async Task ReplacingLocalCapabilityPreservesHistoryAndBlocksTheOldCatalogRequest()
+    {
+        await using var host = await Host.CreateAsync();
+        await ConfigurePreparation(host, ead: true, flexible: true);
+        var plan = await host.CreatePlan(); host.AsTeacher();
+        object Input(string name, int? replace = null) => new {
+            assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 2, replaceProposalId = replace,
+            lines = new[] { new { capabilityId = -1, localCapabilityDescription = name, hours = 4, useResourceOverrides = true } } };
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", Input("Antes"))).EnsureSuccessStatusCode();
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var oldId = await db.PlanProposals.Select(p => p.Id).SingleAsync();
+        (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{oldId}/catalog-request", null)).EnsureSuccessStatusCode();
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", Input("Depois", oldId))).EnsureSuccessStatusCode();
+        host.AsAdmin();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{oldId}/catalog-decision?decision=approve", null)).StatusCode);
+        var rows = await db.PlanProposals.OrderBy(p => p.Id).ToListAsync();
+        Assert.Equal(PlanProposalStatus.Retirada, rows[0].Status); Assert.Equal("Antes", rows[0].LocalCapabilityDescription);
+        Assert.Equal(PlanProposalStatus.Rascunho, rows[1].Status); Assert.Equal("Depois", rows[1].LocalCapabilityDescription);
+        var detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/{plan}");
+        Assert.Equal("Depois", detail.GetProperty("proposals")[1].GetProperty("capabilityName").GetString());
+        host.AsTeacher();
+        (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{rows[1].Id}/submit", null)).EnsureSuccessStatusCode();
+        Assert.False(await db.CurricularCapabilities.AnyAsync(c => c.Description == "Antes" || c.Description == "Depois"));
+    }
+
     private static async Task<int[]> ConfigurePreparation(Host host, bool ead = false, bool flexible = false)
     {
         using var scope = host.App.Services.CreateScope();

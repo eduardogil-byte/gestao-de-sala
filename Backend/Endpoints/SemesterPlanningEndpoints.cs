@@ -80,7 +80,8 @@ public static partial class ApiEndpoints
                     .Where(p => admin || p.Assignment.TeacherId == me)
                     .OrderBy(p => p.Id).Select(p => new { p.Id, p.AssignmentId,
                         p.Assignment.TeacherId, p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId,
-                        p.CurricularCapabilityId, CapabilityName = p.CurricularCapability == null ? null : p.CurricularCapability.Description,
+                        p.CurricularCapabilityId, CapabilityName = p.LocalCapabilityDescription ?? (p.CurricularCapability == null ? null : p.CurricularCapability.Description),
+                        p.LocalCapabilityDescription, CatalogRequestStatus = p.CatalogRequestStatus.ToString(), p.RegisteredCapabilityId,
                         p.RoomId, RoomName = p.Room == null ? "Sem sala (EAD)" : p.Room.Name,
                         p.ShiftId, ShiftName = p.Shift.Name, p.StartDate, p.EndDate,
                         p.Status, p.DecidedById, p.DecidedAtUtc, p.RejectionReason,
@@ -467,7 +468,7 @@ public static partial class ApiEndpoints
                     (o.RoomId == proposal.RoomId || o.TeacherId == assignment.TeacherId ||
                         o.ClassGroupId == assignment.ClassGroupId)).ToListAsync();
                 int? equivalent = null;
-                if (occupied.Count == 1)
+                if (occupied.Count == 1 && proposal.LocalCapabilityDescription is null)
                 {
                     var o = occupied[0];
                     var trustedBooking = o.BookingRequestId is int bookingId &&

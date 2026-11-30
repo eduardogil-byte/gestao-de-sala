@@ -20,6 +20,7 @@ type Proposal = {
   roomId: number | null; roomName: string; shiftId: number; shiftName: string;
   startDate: string; endDate: string; status: string; rejectionReason: string | null;
   capabilityName?: string | null; workloadHours?: number | null; weekdaysMask?: number | null;
+  localCapabilityDescription?: string | null; catalogRequestStatus?: string; registeredCapabilityId?: number | null;
   isEad?: boolean; flexibleEad?: boolean;
   useResourceOverrides?: boolean; resources?: { resourceCatalogItemId: number; name: string; quantity: number }[];
 };
@@ -288,6 +289,23 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, onStat
               <p className="reservation-env-note">{item.status === "Aprovada" ? "Aprovada para publicação; ainda não ocupa ambiente." : item.status === "Publicada" ? "Publicada no planejamento." : statusLabel[item.status] ?? item.status}</p>
               {item.weekdaysMask != null && <p>Dias: {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => item.weekdaysMask! & (1 << day)).join(", ")}</p>}
               {!!item.resources?.length && <details><summary>Recursos planejados</summary><ul>{item.resources.map(resource => <li key={resource.resourceCatalogItemId}>{resource.name} — {resource.quantity}</li>)}</ul></details>}
+              {item.localCapabilityDescription && item.status !== "Retirada" && <aside className="planning-catalog-request" aria-label="Cadastro da capacidade na UC">
+                <p>{item.catalogRequestStatus === "Approved" ? "Capacidade cadastrada na UC." : item.catalogRequestStatus === "Requested" ? "Cadastro na UC solicitado. Aguardando o Admin." : item.catalogRequestStatus === "Rejected" ? "Cadastro na UC não aprovado. A capacidade continua neste planejamento." : "Capacidade somente deste planejamento. Você pode solicitar sua inclusão no catálogo da UC."}</p>
+                {(!item.catalogRequestStatus || item.catalogRequestStatus === "None" || item.catalogRequestStatus === "Rejected") && <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
+                  if (await ask({ title: "Solicitar cadastro na UC", message: `O Admin receberá a solicitação de incluir “${item.localCapabilityDescription}”, com ${item.workloadHours} h, no catálogo da UC. O planejamento continua disponível.`, confirmLabel: "Solicitar cadastro" }))
+                    void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/catalog-request`), "Solicitação de cadastro enviada ao Admin.");
+                }}>Solicitar cadastro na UC</button>}
+                {admin && item.catalogRequestStatus === "Requested" && <div className="sgp-actions">
+                  <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
+                    if (await ask({ title: "Adicionar capacidade à UC", message: `Incluir “${item.localCapabilityDescription}”, com ${item.workloadHours} h, no catálogo da UC para os próximos planejamentos? Esta ação não publica aulas.`, confirmLabel: "Adicionar à UC" }))
+                      void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/catalog-decision?decision=approve`), "Capacidade e CH cadastradas na UC.");
+                  }}>Adicionar à UC</button>
+                  <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
+                    if (await ask({ title: "Não adicionar ao catálogo", message: "A capacidade continuará neste planejamento. Somente a inclusão no catálogo da UC será recusada.", confirmLabel: "Não adicionar" }))
+                      void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/catalog-decision?decision=reject`), "Cadastro na UC não aprovado. O planejamento foi preservado.");
+                  }}>Não adicionar</button>
+                </div>}
+              </aside>}
               {item.rejectionReason && <p className="course-error">Motivo: {item.rejectionReason}</p>}
               {item.status === "Rejeitada" && <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/revise`), "Proposta reaberta como rascunho; a decisão anterior permanece no histórico.")}>Corrigir proposta</button></div>}
               {(item.status === "Rejeitada" || item.status === "Rascunho") && <button type="button" className="course-secondary" disabled={busy} onClick={async () => { if (await ask({ title: "Retirar proposta da publicação", message: "A proposta deixará de bloquear a publicação. Seus dados e decisões continuarão no histórico.", confirmLabel: "Retirar proposta" })) void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/withdraw`), "Proposta retirada. O histórico foi preservado."); }}>Retirar da publicação</button>}

@@ -12,7 +12,7 @@ public static partial class ApiEndpoints
 {
     private sealed record PlanningLine(int CapabilityId, decimal Hours, int? RoomId,
         bool NeedsStudentComputers, List<BookingResourceInput>? Resources, int? WeekdaysMask = null,
-        bool UseResourceOverrides = false);
+        bool UseResourceOverrides = false, string? LocalCapabilityDescription = null);
     private sealed record PlanningPreparation(int AssignmentId, DateOnly StartDate, int WeekdaysMask,
         List<PlanningLine>? Lines, int? ReplaceProposalId = null, bool Submit = false,
         List<string>? AcceptedTechnicalReasons = null);
@@ -27,6 +27,7 @@ public static partial class ApiEndpoints
 
     private static void MapPlanningPreparation(RouteGroupBuilder api)
     {
+        MapPlanningCapabilityRequests(api);
         api.MapGet("/options", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
         {
             var teacherId = UserId(current);
@@ -48,7 +49,8 @@ public static partial class ApiEndpoints
             var planned = await db.PlanProposals.AsNoTracking().Where(p => p.SemesterPlan.SemesterId == semesterId &&
                 p.Status != PlanProposalStatus.Retirada && p.Status != PlanProposalStatus.Rejeitada &&
                 (current.IsInRole("Admin") || p.Assignment.TeacherId == teacherId))
-                .Select(p => new { p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId, p.CurricularCapabilityId, p.WorkloadHours, p.EndDate }).ToListAsync();
+                .Select(p => new { p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId,
+                    CurricularCapabilityId = p.CurricularCapabilityId ?? p.RegisteredCapabilityId, p.WorkloadHours, p.EndDate }).ToListAsync();
             return Results.Ok(assignments.Select(a => new {
                 a.Id, a.ClassGroupId, ClassName = a.ClassGroup.Name, a.TeacherId,
                 a.CurricularUnitId, UnitName = a.DisciplineName, a.CurricularUnit!.PlannedHours,
@@ -57,6 +59,8 @@ public static partial class ApiEndpoints
                 NextStartDate = planned.Where(p => p.ClassGroupId == a.ClassGroupId && p.CurricularUnitId == a.CurricularUnitId)
                     .Select(p => (DateOnly?)p.EndDate.AddDays(1)).Max(),
                 IsEad = offerings.Any(o => o.ClassGroupId == a.ClassGroupId && o.CurricularUnitId == a.CurricularUnitId && o.DeliveryMode == UnitDeliveryMode.Ead),
+                Resources = unitResources.Where(r => r.CurricularUnitId == a.CurricularUnitId)
+                    .Select(r => new { r.ResourceCatalogItemId, r.Quantity }),
                 Capabilities = a.CurricularUnit.Capabilities.OrderBy(c => c.Order).Select(c => new { c.Id, c.Description, c.RequiredHours,
                     RemainingHours = Math.Max(0, c.RequiredHours - planned.Where(p => p.ClassGroupId == a.ClassGroupId &&
                         p.CurricularCapabilityId == c.Id).Sum(p => p.WorkloadHours ?? 0)),
@@ -115,7 +119,8 @@ public static partial class ApiEndpoints
             foreach (var line in result.Lines)
             {
                 var proposal = new PlanProposal { SemesterPlanId = id, AssignmentId = input.AssignmentId,
-                    CurricularCapabilityId = line.Input.CapabilityId, WorkloadHours = line.Input.Hours,
+                    CurricularCapabilityId = line.Input.CapabilityId > 0 ? line.Input.CapabilityId : null, WorkloadHours = line.Input.Hours,
+                    LocalCapabilityDescription = line.Input.CapabilityId < 0 ? line.CapabilityName : null,
                     WeekdaysMask = line.Input.WeekdaysMask ?? input.WeekdaysMask, ShiftId = result.Shift!.Id,
                     RoomId = line.IsEad ? null : line.Input.RoomId, IsEad = line.IsEad, FlexibleEad = line.FlexibleEad,
                     NeedsStudentComputers = line.Input.NeedsStudentComputers,
@@ -132,7 +137,8 @@ public static partial class ApiEndpoints
                 AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Criada", UserId(current), null,
                     new { proposal.AssignmentId, proposal.CurricularCapabilityId, proposal.WorkloadHours,
                         proposal.WeekdaysMask, proposal.StartDate, proposal.EndDate, proposal.RoomId, proposal.IsEad,
-                        proposal.UseResourceOverrides, Resources = proposal.Resources.Select(r => new { r.ResourceCatalogItemId, r.Quantity }),
+                        proposal.UseResourceOverrides, proposal.LocalCapabilityDescription,
+                        Resources = proposal.Resources.Select(r => new { r.ResourceCatalogItemId, r.Quantity }),
                         AcceptedTechnicalReasons = currentReasons });
             await db.SaveChangesAsync(); await tx.CommitAsync();
             return Results.Ok(new { Ids = created.Select(p => p.Id) });
@@ -207,8 +213,15 @@ public static partial class ApiEndpoints
         var flexible = ead && offer?.EadScheduleMode == EadScheduleMode.SemHorarioFixo;
         var capabilities = await db.CurricularCapabilities.AsNoTracking().Where(c => c.CurricularUnitId == assignment.CurricularUnitId).ToListAsync();
         if (input.Lines.Any(l => l is null) || input.Lines.Select(l => l.CapabilityId).Distinct().Count() != input.Lines.Count || input.Lines.Any(l =>
-            !capabilities.Any(c => c.Id == l.CapabilityId) || l.Hours <= 0 || l.Hours > 10000 || decimal.Round(l.Hours, 2) != l.Hours))
+            l.CapabilityId == 0 || (l.CapabilityId > 0
+                ? !capabilities.Any(c => c.Id == l.CapabilityId) || l.LocalCapabilityDescription is not null
+                : PedagogicalCatalogRules.ValidateCapability(l.LocalCapabilityDescription ?? "", null, l.Hours, 1) is not null) ||
+            l.Hours <= 0 || l.Hours > 10000 || decimal.Round(l.Hours, 2) != l.Hours))
         { blocks.Add("Informe capacidades distintas da UC e CH positiva com até duas casas decimais."); return Result(); }
+        var descriptions = input.Lines.Select(l => PedagogicalCatalogRules.NormalizeKey(l.CapabilityId > 0
+            ? capabilities.Single(c => c.Id == l.CapabilityId).Description : l.LocalCapabilityDescription!)).ToList();
+        if (descriptions.Distinct().Count() != descriptions.Count)
+        { blocks.Add("Não repita a mesma capacidade no planejamento."); return Result(); }
         foreach (var line in input.Lines)
         {
             var mask = line.WeekdaysMask ?? input.WeekdaysMask;
@@ -234,12 +247,12 @@ public static partial class ApiEndpoints
         var cursor = input.StartDate;
         foreach (var line in input.Lines)
         {
-            var capability = capabilities.Single(c => c.Id == line.CapabilityId);
+            var description = line.CapabilityId > 0 ? capabilities.Single(c => c.Id == line.CapabilityId).Description : line.LocalCapabilityDescription!.Trim();
             var needed = flexible ? 0 : (int)decimal.Ceiling(line.Hours / shift.PedagogicalHours.Value);
             var mask = line.WeekdaysMask ?? input.WeekdaysMask;
             var chosen = dates.Where(date => date >= cursor && (mask & (1 << (int)date.DayOfWeek)) != 0).Take(needed).Select((date, index) => new PlanningDate(date,
                 Math.Min(shift.PedagogicalHours.Value, line.Hours - index * shift.PedagogicalHours.Value))).ToList();
-            if (chosen.Count < needed) blocks.Add($"{capability.Description}: faltam datas letivas antes do fim do semestre.");
+            if (chosen.Count < needed) blocks.Add($"{description}: faltam datas letivas antes do fim do semestre.");
             if (chosen.Count > 0) cursor = chosen[^1].Date.AddDays(1);
             var start = chosen.FirstOrDefault()?.Date ?? input.StartDate;
             var end = chosen.LastOrDefault()?.Date ?? input.StartDate;
@@ -278,7 +291,7 @@ public static partial class ApiEndpoints
                         technicalExceptionAvailable, technicalReasons.Distinct().ToArray()));
                 }
             }
-            lines.Add(new(line, capability.Description, start, end, ead, flexible, chosen,
+            lines.Add(new(line, description, start, end, ead, flexible, chosen,
                 suggestions.OrderByDescending(r => r.Classification == "Compatible" && r.Available)
                     .ThenByDescending(r => r.Classification == "Compatible").ThenBy(r => r.Name).ToList()));
         }
@@ -290,7 +303,7 @@ public static partial class ApiEndpoints
         var ids = (line.Resources ?? []).Select(r => r.ResourceCatalogItemId).ToArray();
         var catalog = await db.ResourceCatalog.AsNoTracking().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id);
         var booking = new BookingRequest { TeacherId = assignment.TeacherId, ClassGroupId = assignment.ClassGroupId,
-            CurricularUnitId = assignment.CurricularUnitId, CurricularCapabilityId = line.CapabilityId,
+            CurricularUnitId = assignment.CurricularUnitId, CurricularCapabilityId = line.CapabilityId > 0 ? line.CapabilityId : null,
             Students = assignment.ClassGroup.Students, NeedsStudentComputers = line.NeedsStudentComputers,
             StudentsPerComputer = 1, Resources = (line.Resources ?? []).Select(r => new BookingResourceRequirement {
                 ResourceCatalogItemId = r.ResourceCatalogItemId, ResourceCatalogItem = catalog[r.ResourceCatalogItemId], Quantity = r.Quantity }).ToList() };
@@ -323,9 +336,9 @@ public static partial class ApiEndpoints
             proposal.CurricularCapabilityId, proposal.RoomId ?? 0, proposal.ShiftId, proposal.StartDate, proposal.EndDate), current);
         var resources = await db.Set<PlanProposalResource>().AsNoTracking().Where(r => r.PlanProposalId == proposal.Id).ToListAsync();
         var prepared = await PreparePlanning(db, plan, new PlanningPreparation(proposal.AssignmentId, proposal.StartDate,
-            proposal.WeekdaysMask ?? 0, [new PlanningLine(proposal.CurricularCapabilityId ?? 0, proposal.WorkloadHours.Value,
+            proposal.WeekdaysMask ?? 0, [new PlanningLine(proposal.CurricularCapabilityId ?? -proposal.Id, proposal.WorkloadHours.Value,
                 proposal.RoomId, proposal.NeedsStudentComputers, resources.Select(r => new BookingResourceInput(r.ResourceCatalogItemId, r.Quantity)).ToList(),
-                UseResourceOverrides: proposal.UseResourceOverrides)], proposal.Id), false);
+                UseResourceOverrides: proposal.UseResourceOverrides, LocalCapabilityDescription: proposal.LocalCapabilityDescription)], proposal.Id), false);
         if (prepared.Blocks.Count > 0) return string.Join(" ", prepared.Blocks);
         var line = prepared.Lines.Single();
         if (line.IsEad != proposal.IsEad || line.FlexibleEad != proposal.FlexibleEad || prepared.Shift!.Id != proposal.ShiftId)

@@ -1089,6 +1089,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<int>("AssignmentId")
                         .HasColumnType("int");
 
+                    b.Property<int>("CatalogRequestStatus")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -1116,8 +1119,15 @@ namespace SalaGest.Api.Migrations
                     b.Property<bool>("IsEad")
                         .HasColumnType("bit");
 
+                    b.Property<string>("LocalCapabilityDescription")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<bool>("NeedsStudentComputers")
                         .HasColumnType("bit");
+
+                    b.Property<int?>("RegisteredCapabilityId")
+                        .HasColumnType("int");
 
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(500)
@@ -1153,6 +1163,8 @@ namespace SalaGest.Api.Migrations
                     b.HasIndex("AssignmentId");
 
                     b.HasIndex("CurricularCapabilityId");
+
+                    b.HasIndex("RegisteredCapabilityId");
 
                     b.HasIndex("RoomId");
 
@@ -2337,6 +2349,11 @@ namespace SalaGest.Api.Migrations
                     b.HasOne("SalaGest.Api.Models.CurricularCapability", "CurricularCapability")
                         .WithMany()
                         .HasForeignKey("CurricularCapabilityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SalaGest.Api.Models.CurricularCapability", null)
+                        .WithMany()
+                        .HasForeignKey("RegisteredCapabilityId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("SalaGest.Api.Models.Room", "Room")
