@@ -560,22 +560,6 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <div className="flex flex-wrap gap-4">
               <Checkbox label="Ambiente ativo" checked={form.active} onChange={(v) => set("active", v)} />
             </div>
-            {editing && <details className="rounded-control border border-line p-3">
-              <summary className="cursor-pointer font-semibold">Campos legados de compatibilidade</summary>
-              <p className="muted mt-2">Mantidos para salas e importações anteriores. Recursos do catálogo com quantidade operacional informada passam a prevalecer.</p>
-              <div className="flex flex-wrap gap-4 mt-3">
-              <Checkbox
-                label="Projetor"
-                checked={form.hasProjector}
-                onChange={(v) => set("hasProjector", v)}
-              />
-              <Checkbox
-                label="PC do instrutor"
-                checked={form.hasTeacherComputer}
-                onChange={(v) => set("hasTeacherComputer", v)}
-              />
-              </div>
-            </details>}
             <RoomInventoryFields groups={groups} resources={form.resources} software={data.software} catalog={resourceCatalog} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
               onGroups={(next) => set("computerGroups", next)} onResources={(next) => set("resources", next)}
               onRemoveGroup={(index) => void removeGroup(index)} onRemoveSoftware={(index, id) => void removeSoftware(index, id)} />
