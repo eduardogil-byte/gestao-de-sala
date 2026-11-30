@@ -871,7 +871,9 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                             {unit.qualificationWarning && <Notice type="info" message="Habilitação desta UC não cadastrada no perfil do instrutor." />}
                             {unitSuccess?.id === unit.curricularUnitId && <p role="status" className="rounded-lg border border-line bg-canvas p-3 text-sm text-ink">{unitSuccess.message}</p>}
                             {admin && assignmentUnitId === String(unit.curricularUnitId) && <section aria-label={`Definir instrutor de ${unit.name}`}>{assignmentForm}</section>}
-                            {admin && <Field label={`Modalidade de ${unit.name}`}><select className="field" value={unit.deliveryMode === "Presencial" ? "Presencial" : unit.eadScheduleMode ?? "SemHorarioFixo"} disabled={!!action}
+                            {admin && <label className="flex min-w-0 items-center justify-between gap-3">
+                              <span className="min-w-0 break-words text-sm font-semibold text-muted-ink">Modalidade de {unit.name}</span>
+                              <select className="field w-auto min-w-0 max-w-[55%] shrink-0 border-0" value={unit.deliveryMode === "Presencial" ? "Presencial" : unit.eadScheduleMode ?? "SemHorarioFixo"} disabled={!!action}
                               onChange={async event => {
                                 const value = event.target.value;
                                 if (value !== "Presencial" && !await confirm({ title: "Definir UC em EAD?", message: "Novas reservas e publicações não ocuparão ambientes físicos para esta UC. As ocupações existentes serão preservadas.", confirmLabel: "Definir EAD" })) return;
@@ -879,7 +881,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                                 try { await put(`/classes/${selectedClass.id}/units/${unit.curricularUnitId}/delivery-mode`, { curricularUnitId: unit.curricularUnitId, deliveryMode: value === "Presencial" ? "Presencial" : "Ead", eadScheduleMode: value === "Presencial" ? null : value });
                                   setClassUnits(await read<ClassUnits>(`/classes/${selectedClass.id}/units`)); await reload();
                                 } catch (cause) { setClassUnitsError(resultMessage(cause)); } finally { setAction(""); }
-                              }}><option value="Presencial">Presencial</option><option value="SemHorarioFixo">EAD sem horário fixo</option><option value="HorarioDefinido">EAD com horário definido</option></select></Field>}
+                              }}><option value="Presencial">Presencial</option><option value="SemHorarioFixo">EAD sem horário fixo</option><option value="HorarioDefinido">EAD com horário definido</option></select></label>}
                             {unit.resources.length > 0 && <details className="text-sm">
                               <summary className="min-h-11 cursor-pointer rounded py-3 font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">Ver recursos ({unit.resources.length})</summary>
                               <ul className="space-y-2 pt-2 text-muted-ink">{unit.resources.map((resource) => <li key={resource.resourceCatalogItemId} className="break-words">{resource.name} · Quantidade: {resource.quantity}</li>)}</ul>
