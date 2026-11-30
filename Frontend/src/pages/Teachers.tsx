@@ -2,7 +2,7 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { useState, type FormEvent } from "react";
 import { Plus, Search } from "lucide-react";
 import { useData } from "../lib/data";
-import { register } from "../lib/api";
+import { put, register } from "../lib/api";
 import { resultMessage } from "../lib/utils";
 import { TeacherProfile } from "../components/TeacherProfile";
 import { Busy, Card, Empty, Field, MetricCard, Modal, Notice, SectionHeading, SubmitButton, Title, useConfirmation } from "../components/UI";
@@ -15,11 +15,38 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileState, setProfileState] = useState({ busy: false, dirty: false });
   const confirm = useConfirmation();
+  const [account, setAccount] = useState<{ name: string; email: string; registrationNumber: string } | null>(null);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const accountDirty = () => {
+    const current = data.teachers.find((item) => item.id === teacherId);
+    return !!account && !!current && (account.name !== current.displayName || account.email !== (current.email ?? "") ||
+      account.registrationNumber !== (current.registrationNumber ?? ""));
+  };
+  const discard = (message: string) => confirm({ title: "Descartar alterações?", message, confirmLabel: "Descartar alterações", danger: true });
   async function closeProfile() {
-    if (profileState.busy) return;
-    if (profileState.dirty && !await confirm({ title: "Descartar alterações?", message: "As alterações das informações profissionais ainda não foram salvas.", confirmLabel: "Descartar alterações", danger: true })) return;
+    if (profileState.busy || accountBusy) return;
+    if (accountDirty() && !await discard("As alterações dos dados do docente ainda não foram salvas.")) return;
+    if (profileState.dirty && !await discard("As alterações das informações profissionais ainda não foram salvas.")) return;
     setProfileOpen(false);
+    setAccount(null);
     setProfileState({ busy: false, dirty: false });
+  }
+  async function cancelAccount() {
+    if (accountBusy) return;
+    if (accountDirty() && !await discard("As alterações dos dados do docente ainda não foram salvas.")) return;
+    setAccount(null); setError("");
+  }
+  async function saveAccount(event: FormEvent) {
+    event.preventDefault();
+    if (!admin || accountBusy || !account) return;
+    setAccountBusy(true); setError(""); setSuccess("");
+    try {
+      await put(`/teachers/${encodeURIComponent(teacherId)}`, account);
+      await reload();
+      setAccount(null);
+      setSuccess("Dados do docente atualizados.");
+    } catch (cause) { setError(resultMessage(cause)); }
+    finally { setAccountBusy(false); }
   }
   const [createOpen, setCreateOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -81,11 +108,27 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
         </>}
     </Card>
     {profileOpen && teacherId && (selected || !admin) && <Modal title={selected?.displayName ?? user.displayName} width="max-w-2xl" onClose={() => void closeProfile()}><div className="space-y-4">
-      {admin && selected?.email && <p className="break-words text-sm text-muted-ink">{selected.email}</p>}
-      {error && <Notice message={error} />}
+      {admin && selected && <div className="space-y-1 break-words text-sm text-muted-ink">
+        {selected.email && <p>{selected.email}</p>}
+        <p>Matrícula: {selected.registrationNumber || "Não informada"}</p>
+      </div>}
+      {error && !account && <Notice message={error} />}
       {success && <Notice type="success" message={success} />}
-      <TeacherProfile key={teacherId} teacherId={teacherId} admin={admin} onStateChange={setProfileState} />
-      <div className="flex justify-end border-t border-line pt-4"><button type="button" className="btn-secondary" disabled={profileState.busy} onClick={() => void closeProfile()}>Fechar</button></div>
+      {admin && account && <Modal title="Editar dados do docente" width="max-w-xl" onClose={() => void cancelAccount()}>
+        {error && <div className="mb-4"><Notice message={error} /></div>}
+        <form onSubmit={(event) => void saveAccount(event)} aria-label="Editar dados do docente"><fieldset disabled={accountBusy} className="grid gap-3 sm:grid-cols-2">
+        <Field label="Nome do docente" className="sm:col-span-2"><input className="field" required maxLength={120} autoFocus value={account.name} onChange={(event) => setAccount({ ...account, name: event.target.value })} /></Field>
+        <Field label="E-mail"><input type="email" className="field" required maxLength={256} value={account.email} onChange={(event) => setAccount({ ...account, email: event.target.value })} /></Field>
+        <Field label="Matrícula"><input className="field" maxLength={30} value={account.registrationNumber} onChange={(event) => setAccount({ ...account, registrationNumber: event.target.value })} /></Field>
+        <p className="text-sm text-muted-ink sm:col-span-2">O e-mail é usado no login. Ao alterá-lo, o docente precisará entrar novamente com o novo endereço.</p>
+        <div className="flex flex-wrap justify-end gap-2 sm:col-span-2"><button type="button" className="btn-secondary" onClick={() => void cancelAccount()}>Cancelar</button><SubmitButton busy={accountBusy}>Salvar dados</SubmitButton></div>
+      </fieldset></form></Modal>}
+      <TeacherProfile key={`${teacherId}|${selected?.displayName ?? ""}`} teacherId={teacherId} admin={admin} onStateChange={setProfileState} />
+      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+        {admin && selected && <button type="button" className="btn-secondary" disabled={profileState.busy} aria-haspopup="dialog"
+          onClick={() => { setError(""); setSuccess(""); setAccount({ name: selected.displayName, email: selected.email ?? "", registrationNumber: selected.registrationNumber ?? "" }); }}>Editar</button>}
+        <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={() => void closeProfile()}>Fechar</button>
+      </div>
     </div></Modal>}
     {admin && createOpen && <Modal title="Cadastrar instrutor" width="max-w-xl" onClose={() => { if (!busy) { setCreateOpen(false); setPassword(""); setError(""); } }}>
       {error && <div className="mb-3"><Notice message={error} /></div>}

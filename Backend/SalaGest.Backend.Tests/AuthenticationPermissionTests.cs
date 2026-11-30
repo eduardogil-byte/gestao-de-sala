@@ -170,6 +170,62 @@ public sealed class AuthenticationPermissionTests
     }
 
     [Fact]
+    public async Task AdminUpdatesTeacherRegistrationDataAndEmailBecomesLogin()
+    {
+        await using var host = await Host.Create();
+        string teacherId, adminId, rolelessId;
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            teacherId = (await users.FindByEmailAsync("teacher@example.test"))!.Id;
+            adminId = (await users.FindByEmailAsync("admin@example.test"))!.Id;
+            rolelessId = (await users.FindByEmailAsync("roleless@example.test"))!.Id;
+        }
+        var path = $"/api/teachers/{teacherId}";
+        var input = new { name = " Docente Editado ", email = "edited@example.test", registrationNumber = " 12345 " };
+        await host.Login("teacher");
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(path, input)).StatusCode);
+        var teacherToken = host.Client.DefaultRequestHeaders.Authorization;
+        await host.Login("admin");
+        foreach (var invalid in new object[]
+        {
+            new { name = " ", input.email, input.registrationNumber },
+            new { input.name, email = "invalido", input.registrationNumber },
+            new { input.name, input.email, registrationNumber = new string('1', 31) }
+        })
+            Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(path, invalid)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync(path,
+            new { input.name, email = "admin@example.test", input.registrationNumber })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PutAsJsonAsync($"/api/teachers/{rolelessId}", input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PutAsJsonAsync($"/api/teachers/{adminId}", input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path, input)).StatusCode);
+        var listed = (await host.Client.GetFromJsonAsync<JsonElement>("/api/teachers")).EnumerateArray().Single();
+        Assert.Equal("Docente Editado", listed.GetProperty("displayName").GetString());
+        Assert.Equal("edited@example.test", listed.GetProperty("email").GetString());
+        Assert.Equal("12345", listed.GetProperty("registrationNumber").GetString());
+        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync("/api/auth/register",
+            new { name = "Outro", email = "other@example.test", password = "SalaGest123!" })).StatusCode);
+        string otherId;
+        using (var scope = host.App.Services.CreateScope())
+        {
+            otherId = (await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().FindByEmailAsync("other@example.test"))!.Id;
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(adminId, (await db.AuditEntries.SingleAsync(x => x.EntityType == "Teacher")).ActorId);
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync($"/api/teachers/{otherId}",
+            new { name = "Outro", email = "other@example.test", registrationNumber = "12345" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync($"/api/teachers/{otherId}",
+            new { name = "Outro", email = "other@example.test", registrationNumber = "  " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync($"/api/teachers/{otherId}",
+            new { name = "Outro", email = "other@example.test" })).StatusCode);
+        host.Client.DefaultRequestHeaders.Authorization = teacherToken;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+        await host.Login("edited");
+        var teacherView = (await host.Client.GetFromJsonAsync<JsonElement>("/api/teachers")).EnumerateArray().First();
+        Assert.Equal(JsonValueKind.Null, teacherView.GetProperty("registrationNumber").ValueKind);
+    }
+
+    [Fact]
     public async Task RoleAssignmentFailureRollsBackUserAndAllowsRetry()
     {
         await using var host = await Host.Create();

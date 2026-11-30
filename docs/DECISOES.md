@@ -149,3 +149,9 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**
+
+## Matrícula do docente
+
+- Data: 2026-11-30. Situação: **Proposta** (aguarda confirmação do responsável pelo produto).
+- A edição de nome, e-mail e matrícula do docente é restrita ao Admin. A matrícula é opcional (pedido do produto em 2026-11-30), texto de até 30 caracteres e única quando informada. Trocar o e-mail muda o login e encerra as sessões do docente.
+- Em aberto: formato oficial e inclusão na importação/exportação. A migration `TeacherRegistrationNumber` precisa ser aplicada no ambiente autorizado.

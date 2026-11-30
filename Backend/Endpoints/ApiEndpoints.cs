@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -148,9 +149,63 @@ public static partial class ApiEndpoints
             {
                 u.Id,
                 u.DisplayName,
-                Email = isAdmin ? u.Email : null
+                Email = isAdmin ? u.Email : null,
+                RegistrationNumber = isAdmin ? u.RegistrationNumber : null
             }));
         }).RequireAuthorization().WithTags("Instrutores");
+        app.MapPut("/api/teachers/{teacherId}", async (string teacherId, UpdateTeacher input,
+            UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current) =>
+        {
+            var name = input.Name?.Trim() ?? "";
+            var email = input.Email?.Trim() ?? "";
+            var registration = string.IsNullOrWhiteSpace(input.RegistrationNumber) ? null : input.RegistrationNumber.Trim();
+            if (name.Length is 0 or > 120) return Error("Informe um nome com até 120 caracteres.");
+            if (email.Length > 256 || !new EmailAddressAttribute().IsValid(email)) return Error("Informe um e-mail válido.");
+            if (registration?.Length > 30) return Error("A matrícula deve ter até 30 caracteres.");
+            try
+            {
+                var user = await manager.FindByIdAsync(teacherId);
+                if (user is null || !await manager.IsInRoleAsync(user, "Professor")) return Results.NotFound();
+                // Contas administrativas ficam fora desta edição: o e-mail também é o login e o vínculo do seed.
+                if (await manager.IsInRoleAsync(user, "Admin"))
+                    return Results.Conflict(new ApiError("Contas administrativas não podem ser alteradas por esta tela."));
+                var emailChanged = !string.Equals(user.Email, email, StringComparison.Ordinal);
+                if (emailChanged && await manager.FindByEmailAsync(email) is { } owner && owner.Id != user.Id)
+                    return Results.Conflict(new ApiError("Já existe uma conta com esse e-mail."));
+                if (registration is not null &&
+                    await db.Users.AnyAsync(u => u.Id != user.Id && u.RegistrationNumber == registration))
+                    return Results.Conflict(new ApiError("Já existe um docente com essa matrícula."));
+                var before = new { user.DisplayName, user.Email, user.RegistrationNumber };
+                user.DisplayName = name;
+                user.RegistrationNumber = registration;
+                if (emailChanged)
+                {
+                    user.Email = email;
+                    user.UserName = email;
+                    user.EmailConfirmed = false;
+                }
+                AuditTrail.Add(db, "Teacher", user.Id, "Dados cadastrais alterados", UserId(current), before,
+                    new { user.DisplayName, user.Email, user.RegistrationNumber });
+                // A troca do e-mail muda o login, por isso também encerra as sessões do docente.
+                var result = emailChanged
+                    ? await manager.UpdateSecurityStampAsync(user)
+                    : await manager.UpdateAsync(user);
+                if (result.Succeeded) return Results.NoContent();
+                if (result.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
+                    return Results.Conflict(new ApiError("Já existe uma conta com esse e-mail."));
+                if (result.Errors.Any(e => e.Code == "ConcurrencyFailure"))
+                    return Results.Conflict(new ApiError("O cadastro foi alterado por outra operação. Reabra e tente novamente."));
+                return Error(string.Join("; ", result.Errors.Select(e => e.Description)));
+            }
+            catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+            {
+                return Results.Conflict(new ApiError("E-mail ou matrícula já cadastrados em outra conta."));
+            }
+            catch (Exception exception) when (exception is DbUpdateException or DbException)
+            {
+                return Results.Problem("Não foi possível salvar o cadastro. Tente novamente.", statusCode: 503);
+            }
+        }).RequireAuthorization("Admin").WithTags("Instrutores");
     }
 
     private static void MapCatalog(IEndpointRouteBuilder app)

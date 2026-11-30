@@ -53,6 +53,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<AppUser>().Property(x => x.DisplayName).HasMaxLength(120);
         b.Entity<AppUser>().Property(x => x.Cpf).HasMaxLength(11);
         b.Entity<AppUser>().HasIndex(x => x.Cpf).IsUnique().HasFilter("[Cpf] IS NOT NULL");
+        b.Entity<AppUser>().Property(x => x.RegistrationNumber).HasMaxLength(30);
+        b.Entity<AppUser>().HasIndex(x => x.RegistrationNumber).IsUnique()
+            .HasFilter("[RegistrationNumber] IS NOT NULL");
         b.Entity<AppUser>().Property(x => x.Education).IsRequired().HasMaxLength(2000);
         b.Entity<AppUser>().Property(x => x.TechnicalSkills).IsRequired().HasMaxLength(2000);
         b.Entity<AppUser>().Property(x => x.ProfessionalKnowledge).IsRequired().HasMaxLength(2000);

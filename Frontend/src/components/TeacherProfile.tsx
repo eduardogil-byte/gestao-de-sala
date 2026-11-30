@@ -168,7 +168,9 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
       </section>
       <section className="border-t border-line pt-5 space-y-3" aria-label="Habilitações">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-semibold text-ink">Habilitações</h3>
+          <div className="flex items-center gap-2"><h3 className="font-semibold text-ink">Habilitações</h3>
+            <InfoTooltip label="Sobre habilitações">Habilitações registram cursos e UCs do perfil. O Admin pode atribuir uma UC mesmo quando a habilitação ainda não foi cadastrada.</InfoTooltip>
+          </div>
           {admin && <button type="button" className="btn-secondary" disabled={busy} aria-haspopup="dialog"
             onClick={() => { setError(""); setSuccess(""); setManaging(true); }}>Gerenciar habilitações</button>}
         </div>
@@ -187,11 +189,9 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
           {profile.capabilities.length ? <ul className="mt-2 space-y-2 text-ink">{profile.capabilities.map((item) => <li key={item.curricularCapabilityId}>{item.description}</li>)}</ul>
             : <p className="text-muted-ink">Nenhuma capacidade registrada.</p>}
         </details>
-        <InfoTooltip label="Sobre habilitações">Habilitações registram cursos e UCs do perfil. O Admin pode atribuir uma UC mesmo quando a habilitação ainda não foi cadastrada.</InfoTooltip>
       {admin && managing && <Modal title="Gerenciar habilitações" onClose={() => { if (!busy) { setManaging(false); setError(""); } }}>
       <section id={managerId} className="space-y-4" aria-label="Gerenciar habilitações">
-        <div><p className="font-medium text-ink">{profile.displayName}</p>
-          <p className="mt-1 text-sm text-muted-ink">Habilitações por curso e UC. Cada marcação é salva imediatamente.</p></div>
+        <p className="font-medium text-ink">{profile.displayName}</p>
         {error && <Notice message={error} />}{success && <Notice type="success" message={success} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Curso para habilitação"><select className="field" value={courseId} disabled={busy} onChange={(event) => setCourseId(event.target.value)}>

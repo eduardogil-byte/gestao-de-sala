@@ -34,6 +34,22 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     assert.equal(await evaluate("adminTest.calls.some(item => item.path.endsWith('/availability'))"), false);
     await evaluate("document.querySelector('details summary').click()");
     await waitFor("document.querySelector('details')?.open && document.body.innerText.includes('UC sintética')");
+    await evaluate("adminTest.click('Editar')");
+    await waitFor("!!document.querySelector('[role=dialog] form[aria-label=\"Editar dados do docente\"]')");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 2);
+    assert.equal(await evaluate("[...document.querySelectorAll('input')].find(item => item.closest('label')?.textContent.includes('Matrícula')).required"), false);
+    await evaluate("adminTest.input('Nome do docente', 'Docente renomeado'); adminTest.input('E-mail', 'novo@example.test'); adminTest.input('Matrícula', '12345')");
+    await checkLayouts('dados');
+    await evaluate("adminTest.click('Salvar dados')");
+    await waitFor("adminTest.pending.some(item => item.path === '/api/teachers/t0' && item.method === 'PUT')");
+    assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/teachers/t0').body"),
+      { name: 'Docente renomeado', email: 'novo@example.test', registrationNumber: '12345' });
+    await evaluate("adminTest.reply('/api/teachers/t0', { error: 'Já existe um docente com essa matrícula.' }, 409)");
+    await waitFor("document.body.innerText.includes('Já existe um docente com essa matrícula.')");
+    await evaluate("adminTest.click('Cancelar')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 3");
+    await evaluate("adminTest.click('Descartar alterações')");
+    await waitFor("!document.querySelector('form[aria-label=\"Editar dados do docente\"]') && document.querySelectorAll('[role=dialog]').length === 1");
     await evaluate("adminTest.click('Editar informações')");
     await waitFor("document.querySelector('textarea') === document.activeElement");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 2);
