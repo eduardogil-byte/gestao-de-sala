@@ -1,6 +1,6 @@
 namespace SalaGest.Api.Models;
 
-// Configuração explícita de oferta do ambiente; ausência significa capacidade desconhecida.
+// Exceção de oferta por ambiente/semestre; ausência usa o padrão institucional de três turnos.
 public sealed class RoomOperatingShift
 {
     public int SemesterId { get; set; }

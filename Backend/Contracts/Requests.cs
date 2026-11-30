@@ -11,7 +11,8 @@ public record ComputerGroupInput(string Description, int Quantity, int RamGb, Ha
 public record RoomInput(string Name, string Location, RoomKind Kind, int Seats, int? Desks,
     bool HasProjector, bool HasTeacherComputer, bool HasInternet, bool Active,
     List<ComputerGroupInput> ComputerGroups, string? Purpose = null, string? Code = null,
-    RoomInventoryInput? Inventory = null);
+    RoomInventoryInput? Inventory = null, RoomOperatingShiftSelection? OperatingShifts = null);
+public record RoomOperatingShiftSelection(int SemesterId, List<OperatingShiftInput>? Shifts);
 public record ShiftInput(string Name, TimeOnly StartsAt, TimeOnly EndsAt);
 public record ShiftPedagogicalHoursInput(decimal Hours);
 public record ScheduleMeetingAdjustmentInput(int? MeetingId, DateOnly Date, int ShiftId, int? RoomId);

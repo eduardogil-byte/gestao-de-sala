@@ -24,6 +24,50 @@ namespace SalaGest.Backend.Tests;
 public sealed class OccupancyIndicatorTests
 {
     [Fact]
+    public async Task DefaultShiftsIncludeThreePeriodsAndRoomEditSavesExceptionsAtomically()
+    {
+        await using var host = await Host.CreateAsync();
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Shifts.Add(new SchoolShift { Name = "Noite", StartsAt = new(18, 0), EndsAt = new(22, 0) });
+            await db.SaveChangesAsync();
+        }
+        var path = $"/api/semesters/{host.SemesterId}/rooms/{host.RoomAId}/operating-shifts";
+        var defaults = await host.Client.GetFromJsonAsync<List<OperatingShiftInput>>(path);
+        Assert.Equal(3, defaults!.Count);
+        Assert.All(defaults, row => Assert.Equal(62, row.WeekdaysMask));
+        Assert.Equal(66m, (await host.Report(host.RoomAId)).GetProperty("capacityHours").GetDecimal());
+        using (var scope = host.App.Services.CreateScope())
+            Assert.Empty(await scope.ServiceProvider.GetRequiredService<AppDbContext>().RoomOperatingShifts.ToListAsync());
+        RoomInput Input(List<OperatingShiftInput>? shifts, int? semesterId = null) => new(
+            "Ambiente editado", "Bloco A", RoomKind.Laboratorio, 30, null, false, false, false, true, [],
+            OperatingShifts: new(semesterId ?? host.SemesterId, shifts));
+        var roomPath = $"/api/rooms/{host.RoomAId}";
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(roomPath,
+            Input([new(999999, 62)]))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(roomPath,
+            Input([new(host.MorningId, 62), new(host.MorningId, 62)]))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(roomPath,
+            Input([new(host.MorningId, 0)]))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(roomPath, Input(null))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(roomPath,
+            Input([new(host.MorningId, 62)], 999999))).StatusCode);
+        var unchanged = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(roomPath);
+        Assert.Equal("A", unchanged.GetProperty("name").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(roomPath,
+            Input([new(host.MorningId, 6)]))).StatusCode);
+        var edited = await host.Client.GetFromJsonAsync<List<OperatingShiftInput>>(path);
+        Assert.Equal(new OperatingShiftInput(host.MorningId, 6), Assert.Single(edited!));
+        Assert.Equal(3, (await host.Client.GetFromJsonAsync<List<OperatingShiftInput>>(
+            $"/api/semesters/{host.SecondSemesterId}/rooms/{host.RoomAId}/operating-shifts"))!.Count);
+        Assert.Equal(12m, (await host.Report(host.RoomAId)).GetProperty("capacityHours").GetDecimal());
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(roomPath,
+            Input([new(host.AfternoonId, 62)]))).StatusCode);
+    }
+
+    [Fact]
     public async Task TimelineCapacityUsesConfiguredShiftsAndActualWeekMonthAndSemesterDates()
     {
         await using var host = await Host.CreateAsync();
@@ -99,9 +143,9 @@ public sealed class OccupancyIndicatorTests
         Assert.Equal(0, holiday.GetProperty("occupiedEligibleSlots").GetInt32());
         var unknown = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
             $"/api/occupancy-indicators/semesters/{host.SemesterId}?roomId={host.RoomBId}&from=2027-03-01&to=2027-03-07");
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, unknown.GetProperty("capacityHours").ValueKind);
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, unknown.GetProperty("eligibleSlots").ValueKind);
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, unknown.GetProperty("rooms")[0].GetProperty("eligibleDays").ValueKind);
+        Assert.Equal(35m, unknown.GetProperty("capacityHours").GetDecimal());
+        Assert.Equal(10, unknown.GetProperty("eligibleSlots").GetInt32());
+        Assert.Equal(5, unknown.GetProperty("rooms")[0].GetProperty("eligibleDays").GetInt32());
         Assert.Equal(21m, (await host.Report(host.RoomAId)).GetProperty("capacityHours").GetDecimal());
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(
             $"/api/semesters/{host.SemesterId}/rooms/{host.RoomAId}/operating-shifts",
@@ -223,7 +267,7 @@ public sealed class OccupancyIndicatorTests
         Assert.True((await host.Report(host.RoomAId)).GetProperty("capacityHours").GetDecimal() > 0);
         var otherSemester = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
             $"/api/semesters/{host.SecondSemesterId}/rooms/{host.RoomAId}/operating-shifts");
-        Assert.Equal(0, otherSemester.GetArrayLength());
+        Assert.Equal(2, otherSemester.GetArrayLength()); // Sem exceção, usa os turnos padrão cadastrados.
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -232,10 +276,10 @@ public sealed class OccupancyIndicatorTests
         }
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path, Array.Empty<object>())).StatusCode);
         var report = await host.Report(host.RoomAId);
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, report.GetProperty("capacityHours").ValueKind);
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, report.GetProperty("occupancyPercent").ValueKind);
+        Assert.Equal(42m, report.GetProperty("capacityHours").GetDecimal());
+        Assert.Equal(9.52m, report.GetProperty("occupancyPercent").GetDecimal());
         Assert.Equal(4m, report.GetProperty("physicalOccupiedHours").GetDecimal());
-        Assert.Equal(0, (await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(path)).GetArrayLength());
+        Assert.Equal(2, (await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(path)).GetArrayLength());
     }
 
     [Fact]
@@ -253,6 +297,7 @@ public sealed class OccupancyIndicatorTests
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var special = host.Occ(host.RoomAId, 8, 8, 12);
+            (await db.Rooms.FindAsync(host.RoomBId))!.Active = false; // Ambiente inativo continua sem capacidade conhecida.
             special.DayStatus = ClassDayStatus.Ead;
             db.Occupations.AddRange(
                 host.Occ(host.RoomAId, 1, 8, 12), host.Occ(host.RoomAId, 1, 8, 12),
@@ -329,8 +374,8 @@ public sealed class OccupancyIndicatorTests
         await host.Configure(host.RoomAId);
         var withoutSecondConfiguration = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
             $"/api/occupancy-indicators/compare?firstSemesterId={host.SemesterId}&secondSemesterId={host.SecondSemesterId}&roomId={host.RoomAId}");
-        Assert.Equal(System.Text.Json.JsonValueKind.Null,
-            withoutSecondConfiguration.GetProperty("second").GetProperty("capacityHours").ValueKind);
+        Assert.Equal(14m,
+            withoutSecondConfiguration.GetProperty("second").GetProperty("capacityHours").GetDecimal());
         await host.Configure(host.RoomAId, host.SecondSemesterId);
         using (var scope = host.App.Services.CreateScope())
         {

@@ -100,7 +100,7 @@ public static class OccupancyIndicators
                 if (!monthDays.TryGetValue(key, out var days)) monthDays[key] = days = new();
                 days.Add(date);
             }
-            var roomOfferings = offerings.Where(o => o.RoomId == room.Id).ToArray();
+            var roomOfferings = OperatingShiftRules.Resolve(semesterId, room.Id, offerings, shifts).ToArray();
             var warning = new List<string>();
             if (roomOfferings.Length == 0) warning.Add("Turnos oferecidos pelo ambiente não configurados");
             if (!room.Active) warning.Add("Ambiente inativo; capacidade histórica não comprovada");

@@ -64,49 +64,18 @@ public static partial class ApiEndpoints
         {
             if (!await db.Rooms.AnyAsync(r => r.Id == roomId) ||
                 !await db.Semesters.AnyAsync(s => s.Id == semesterId)) return Results.NotFound();
-            return Results.Ok(await db.RoomOperatingShifts.AsNoTracking()
-                .Where(x => x.SemesterId == semesterId && x.RoomId == roomId).OrderBy(x => x.ShiftId)
-                .Select(x => new { x.ShiftId, x.WeekdaysMask }).ToListAsync());
+            return Results.Ok((await OperatingShiftRules.ForRoom(db, semesterId, roomId))
+                .OrderBy(x => x.ShiftId).Select(x => new { x.ShiftId, x.WeekdaysMask }));
         });
         rooms.MapPut("", async (int semesterId, int roomId, List<OperatingShiftInput> input,
             ClaimsPrincipal currentUser, AppDbContext db) =>
         {
             if (!await db.Rooms.AnyAsync(r => r.Id == roomId) ||
                 !await db.Semesters.AnyAsync(s => s.Id == semesterId)) return Results.NotFound();
-            if (input.Count > 127 || input.Any(x => x.WeekdaysMask is < 1 or > 127) ||
-                input.Select(x => x.ShiftId).Distinct().Count() != input.Count)
-                return Error("Informe turnos distintos e dias da semana válidos");
-            var ids = input.Select(x => x.ShiftId).ToArray();
-            var shifts = await db.Shifts.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync();
-            if (shifts.Count != input.Count || shifts.Any(s => s.EndsAt <= s.StartsAt))
-                return Error("Turno não encontrado ou duração inválida");
-            for (var i = 0; i < input.Count; i++)
-                for (var j = i + 1; j < input.Count; j++)
-                {
-                    var a = shifts.Single(s => s.Id == input[i].ShiftId);
-                    var b = shifts.Single(s => s.Id == input[j].ShiftId);
-                    if ((input[i].WeekdaysMask & input[j].WeekdaysMask) != 0 &&
-                        a.StartsAt < b.EndsAt && b.StartsAt < a.EndsAt)
-                        return Error("Turnos oferecidos não podem se sobrepor nos mesmos dias");
-                }
+            var validation = await OperatingShiftRules.Validate(db, input);
+            if (validation is not null) return Error(validation);
             await using var tx = await db.Database.BeginTransactionAsync();
-            var current = await db.RoomOperatingShifts.Where(x => x.SemesterId == semesterId &&
-                x.RoomId == roomId).ToListAsync();
-            var before = current.OrderBy(x => x.ShiftId)
-                .Select(x => new OperatingShiftInput(x.ShiftId, x.WeekdaysMask)).ToArray();
-            foreach (var old in current)
-            {
-                var next = input.FirstOrDefault(x => x.ShiftId == old.ShiftId);
-                if (next is null) db.RoomOperatingShifts.Remove(old);
-                else old.WeekdaysMask = next.WeekdaysMask;
-            }
-            foreach (var next in input.Where(x => current.All(old => old.ShiftId != x.ShiftId)))
-                db.RoomOperatingShifts.Add(new RoomOperatingShift
-                { SemesterId = semesterId, RoomId = roomId, ShiftId = next.ShiftId,
-                    WeekdaysMask = next.WeekdaysMask });
-            AuditTrail.Add(db, "Room", roomId.ToString(), "Turnos oferecidos alterados", UserId(currentUser),
-                new { SemesterId = semesterId, OperatingShifts = before },
-                new { SemesterId = semesterId, OperatingShifts = input.OrderBy(x => x.ShiftId).ToArray() });
+            await OperatingShiftRules.Replace(db, semesterId, roomId, input, UserId(currentUser));
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return Results.NoContent();

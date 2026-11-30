@@ -13,8 +13,9 @@ import type { ResourceCatalogItem, Room, RoomInventory, RoomResource, User } fro
 import { useData } from "../lib/data";
 import { post, put, read } from "../lib/api";
 import { RoomInventoryFields } from "../components/RoomInventoryFields";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { ResourceCatalogManager } from "../components/ResourceCatalogManager";
-import { OperatingShiftEditor } from "../components/OperatingShiftEditor";
+import { defaultOperatingShifts, type OfferedShift } from "../lib/operatingShifts";
 import { indicatorPath, isBottleneck, isSemesterIndicators, type SemesterIndicators } from "../lib/occupancyIndicators";
 import { resultMessage, roomKind } from "../lib/utils";
 import {
@@ -33,7 +34,6 @@ import {
 } from "../components/UI";
 
 type RoomInput = Omit<Room, "id" | "desks"> & { resources: RoomResource[] };
-type OfferedShift = { shiftId: number; weekdaysMask: number };
 const stated = (value: string | null | undefined) => value?.trim() || "Não informado";
 const yesNoUnknown = (value: boolean | null | undefined) => value == null ? "Não informado" : value ? "Sim" : "Não";
 const emptyRoom: RoomInput = {
@@ -79,7 +79,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
   }, [filtersOpen]);
   const [semesterId, setSemesterId] = useState("");
-  const [shiftRoom, setShiftRoom] = useState<Room | null>(null);
+  const [editSemesterId, setEditSemesterId] = useState("");
+  const [editShifts, setEditShifts] = useState<OfferedShift[] | null>(null);
+  const [editShiftsError, setEditShiftsError] = useState("");
   const [indicatorRefresh, setIndicatorRefresh] = useState(0);
   const [indicators, setIndicators] = useState<SemesterIndicators | null>(null);
   const [indicatorState, setIndicatorState] = useState<"idle" | "loading" | "error">("idle");
@@ -110,6 +112,20 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   const set = <K extends keyof RoomInput>(k: K, v: RoomInput[K]) =>
     setForm((prev) => (prev ? { ...prev, [k]: v } : prev));
   const groups = form?.computerGroups || [];
+  useEffect(() => {
+    setEditShifts(null); setEditShiftsError("");
+    if (!form || !editing || !editSemesterId) return;
+    let active = true;
+    read<OfferedShift[]>(`/semesters/${editSemesterId}/rooms/${editing}/operating-shifts`)
+      .then(rows => {
+        if (!Array.isArray(rows) || rows.some(row => !data.shifts.some(shift => shift.id === row.shiftId) ||
+          !Number.isInteger(row.weekdaysMask) || row.weekdaysMask < 1 || row.weekdaysMask > 127))
+          throw new Error("Não foi possível carregar os turnos deste ambiente.");
+        if (active) setEditShifts(rows.length ? rows : defaultOperatingShifts(data.shifts));
+      })
+      .catch(cause => { if (active) setEditShiftsError(resultMessage(cause)); });
+    return () => { active = false; };
+  }, [!!form, editing, editSemesterId, data.shifts]);
   useEffect(() => {
     if (!admin || !semesterId) { setIndicators(null); setIndicatorState("idle"); return; }
     let active = true;
@@ -160,6 +176,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       persistedSoftware.current = Object.fromEntries(inventory.computerGroups.filter((g) => g.id != null)
         .map((g) => [g.id!, g.software.map((s) => s.softwareId)]));
       setEditing(room?.id ?? null);
+      setEditSemesterId(semesterId || [...data.semesters].sort((a, b) => b.startDate.localeCompare(a.startDate))[0]?.id.toString() || "");
       setForm(room ? { ...room, ...inventory } : { ...emptyRoom, computerGroups: [], resources: [] });
     } catch (cause) { if (request === openingRequest.current) setError(resultMessage(cause)); }
     finally { if (request === openingRequest.current) setOpening(false); }
@@ -179,7 +196,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!form) return;
+    if (!form || (editing && editSemesterId && data.shifts.length > 0 && (!editShifts?.length || editShiftsError))) return;
     setBusy(true);
     setError("");
     try {
@@ -187,6 +204,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       delete (room as Partial<Room>).desks;
       const body = {
         ...room,
+        ...(editing && editSemesterId && editShifts?.length ? {
+          operatingShifts: { semesterId: Number(editSemesterId), shifts: editShifts },
+        } : {}),
         computerGroups: [],
         inventory: {
           computerGroups: computerGroups.map(({ id, software, ...details }) => ({
@@ -202,6 +222,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       if (editing) await put(`/rooms/${editing}`, body);
       else await post("/rooms", body);
       await reload();
+      setIndicatorRefresh(value => value + 1);
       setForm(null);
     } catch (e) {
       setError(resultMessage(e));
@@ -253,7 +274,6 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   };
   const roomAction = (room: Room) => <div className="flex flex-wrap gap-2">
     {admin && <button type="button" className="btn-secondary" disabled={opening || detailLoading} onClick={() => void open(room)}><Settings2 size={15} /> Editar</button>}
-    {admin && semesterId && <button type="button" className="btn-secondary" onClick={() => setShiftRoom(room)}>Configurar turnos</button>}
   </div>;
   const roomInformation = (room: Room) => <button type="button" disabled={detailLoading || opening}
     aria-label={`Abrir informações de ${room.name}`} onClick={() => void showDetail(room)}
@@ -348,11 +368,11 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           <div role="region" aria-label="Lista de ambientes cadastrados" tabIndex={0}
             className="max-h-[min(60dvh,28rem)] overflow-y-auto overscroll-contain rounded-panel [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
           <div className="hidden lg:block table-wrap"><table className="w-full text-sm"><thead><tr className="text-left text-muted-ink border-b border-line">
-            <th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ambiente</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Tipo e localização</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Alunos</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Turnos configurados</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Turnos com ocupação</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Situação</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ações</th>
+            <th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ambiente</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Tipo e localização</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Alunos</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Situação</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ações</th>
           </tr></thead><tbody>{list.map((room) => <tr key={room.id} onClick={(event) => openRoomInformation(event, room)} className="cursor-pointer border-b border-line last:border-0 align-top transition-colors hover:bg-canvas focus-within:bg-canvas">
             <td className="p-3"><strong className="text-ink">{room.code || `#${room.id}`}</strong><span className="block">{roomInformation(room)}</span>{bottleneckLabel(room)}</td>
             <td className="p-3">{roomKind(room.kind)}<span className="block text-muted-ink">{room.location || "Localização não informada"}</span></td>
-            <td className="p-3 tabular-nums">{room.seats}</td><td className="p-3 text-muted-ink">{shiftLabel(room)}</td><td className="p-3 text-muted-ink">{occupiedShiftLabel(room)}</td>
+            <td className="p-3 tabular-nums">{room.seats}</td>
             <td className="p-3"><span className={`pill ${room.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{room.active ? "Ativa" : "Inativa"}</span></td>
             <td className="p-3">{roomAction(room)}</td>
           </tr>)}</tbody></table></div>
@@ -360,7 +380,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-ink">{room.code || `#${room.id}`}</p><h3 className="font-bold text-ink">{roomInformation(room)}</h3></div><span className={`pill ${room.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{room.active ? "Ativa" : "Inativa"}</span></div>
             <p className="muted">{roomKind(room.kind)} · {room.location || "Localização não informada"}</p>
             {bottleneckLabel(room)}
-            <dl className="grid grid-cols-2 gap-2 text-sm"><div><dt className="text-muted-ink">Capacidade</dt><dd>{room.seats} alunos</dd></div><div><dt className="text-muted-ink">Turnos configurados</dt><dd>{shiftLabel(room)}</dd></div><div className="col-span-2"><dt className="text-muted-ink">Turnos com ocupação</dt><dd>{occupiedShiftLabel(room)}</dd></div></dl>
+            <p className="text-sm text-ink">{room.seats} alunos</p>
             {roomAction(room)}
           </article>)}</div>
           </div>
@@ -405,9 +425,6 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           <Notice message={error} onClose={() => setError("")} />
         </div>
       )}
-      {shiftRoom && semesterId && <Modal width="max-w-2xl" title={`Turnos oferecidos · ${shiftRoom.name}`} onClose={() => setShiftRoom(null)}>
-        <OperatingShiftEditor key={`${semesterId}|${shiftRoom.id}`} semesterId={Number(semesterId)} roomId={String(shiftRoom.id)} onSaved={() => setIndicatorRefresh((value) => value + 1)} />
-      </Modal>}
       {detail && <Modal width="max-w-3xl" title={`${detail.room.code || `#${detail.room.id}`} · ${detail.room.name}`} onClose={() => setDetail(null)}>
         <div className="space-y-5">
           <p className="muted">Ficha técnica cadastrada. Os turnos oferecidos não comprovam disponibilidade para reserva.</p>
@@ -513,6 +530,33 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
 
               </div>
             </div>
+            {editing && <section aria-label="Turnos de funcionamento" className="space-y-3 rounded-panel border border-line p-4">
+              <div className="flex items-center justify-between gap-3">
+                <SectionHeading title="Turnos de funcionamento" />
+                <InfoTooltip label="Informações sobre os turnos de funcionamento">A seleção vale para este semestre. Configurações de outros semestres e reservas existentes são preservadas.</InfoTooltip>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Semestre dos turnos do ambiente">
+                  <select className="field" value={editSemesterId} onChange={event => { setEditShifts(null); setEditSemesterId(event.target.value); }} required={data.semesters.length > 0}>
+                    <option value="">Selecione o semestre</option>
+                    {data.semesters.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </Field>
+                <fieldset className="min-w-0 disabled:opacity-60" disabled={!editSemesterId || !editShifts || !!editShiftsError}>
+                  <legend className="field-label">Turnos oferecidos</legend>
+                  <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 [&>label]:min-h-11">
+                    {data.shifts.map(shift => <Checkbox key={shift.id} label={shift.name}
+                      checked={editShifts?.some(row => row.shiftId === shift.id) ?? false}
+                      onChange={checked => setEditShifts(current => checked
+                        ? [...(current ?? []), { shiftId: shift.id, weekdaysMask: 62 }].sort((a, b) => a.shiftId - b.shiftId)
+                        : (current ?? []).filter(row => row.shiftId !== shift.id))} />)}
+                  </div>
+                  {editSemesterId && !editShifts && !editShiftsError && <p role="status" className="muted">Carregando turnos…</p>}
+                  {editShifts?.length === 0 && data.shifts.length > 0 && <p role="alert" className="mt-2 text-sm text-[var(--color-remove-ink)]">Selecione pelo menos um turno.</p>}
+                </fieldset>
+              </div>
+              {editShiftsError && <Notice message={editShiftsError} />}
+            </section>}
             <div className="flex flex-wrap gap-4">
               <Checkbox label="Ambiente ativo" checked={form.active} onChange={(v) => set("active", v)} />
             </div>
@@ -543,7 +587,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
               >
                 Cancelar
               </button>
-              <SubmitButton busy={busy}>
+              <SubmitButton busy={busy} disabled={!!editing && data.semesters.length > 0 && data.shifts.length > 0 && (!editSemesterId || !editShifts?.length || !!editShiftsError)}>
                 {editing ? "Salvar alterações" : "Cadastrar sala"}
               </SubmitButton>
             </div>

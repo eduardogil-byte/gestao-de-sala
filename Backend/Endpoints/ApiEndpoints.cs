@@ -237,6 +237,8 @@ public static partial class ApiEndpoints
             if (input.Inventory is not null) ApplyInventory(db, room, input.Inventory, UserId(current));
             SyncLegacyResourceFlags(room);
             await db.SaveChangesAsync();
+            if (input.OperatingShifts is { } operating)
+                await OperatingShiftRules.Replace(db, operating.SemesterId, room.Id, operating.Shifts!, UserId(current));
             if (input.Inventory is not null) AuditNewInventory(db, room, UserId(current));
             AuditTrail.Add(db, "Room", room.Id.ToString(), "Criado", UserId(current), null,
                 new { room.Code, room.Name, room.Location, room.Kind, room.Seats, room.Desks,
@@ -286,6 +288,8 @@ public static partial class ApiEndpoints
             UpdateComputerGroups(existing.ComputerGroups, input.ComputerGroups);
             if (input.Inventory is not null) ApplyInventory(db, existing, input.Inventory, UserId(current));
             SyncLegacyResourceFlags(existing);
+            if (input.OperatingShifts is { } operating)
+                await OperatingShiftRules.Replace(db, operating.SemesterId, id, operating.Shifts!, UserId(current));
             var newGroups = existing.ComputerGroups.Where(g => g.Id == 0).ToList();
             var newResources = existing.Resources.Where(r => r.Id == 0).ToList();
             AuditTrail.Add(db, "Room", existing.Id.ToString(), "Alterado", UserId(current), before,
@@ -497,6 +501,12 @@ public static partial class ApiEndpoints
 
     private static async Task<string?> ValidateRoom(AppDbContext db, RoomInput input)
     {
+        if (input.OperatingShifts is { } operating)
+        {
+            if (!await db.Semesters.AnyAsync(s => s.Id == operating.SemesterId))
+                return "Semestre dos turnos não encontrado";
+            if (await OperatingShiftRules.Validate(db, operating.Shifts) is string shiftError) return shiftError;
+        }
         if (input.Inventory is not null && input.ComputerGroups is { Count: > 0 })
             return "Envie os grupos pelo inventário técnico ou pelo cadastro básico, sem misturar os dois contratos.";
         if ((input.Code?.Trim().Length ?? 0) > 30) return "O código do ambiente deve ter até 30 caracteres.";
