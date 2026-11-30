@@ -857,17 +857,17 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                             {classUnits.units.length === 0 && <p className="text-sm text-muted-ink">Nenhuma UC ofertada para esta turma.</p>}
                             {classUnits.units.length > 0 && <div className="divide-y divide-line border-y border-line">{classUnits.units.map((unit) => <article key={unit.curricularUnitId} className="py-4 space-y-2">
                               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
-                              <div className="min-w-0 space-y-1"><h4 className="break-words font-semibold text-ink">{unit.name}</h4>
+                              <div className="min-w-0 space-y-1"><div className="flex items-center gap-2"><h4 className="min-w-0 break-words font-semibold text-ink">{unit.name}</h4>
+                              {unit.qualificationWarning && <InfoTooltip variant="warning" label={`Alerta de habilitação de ${unit.name}`}>Habilitação desta UC não cadastrada no perfil do instrutor.</InfoTooltip>}</div>
                               <p className="break-words text-sm text-muted-ink">{unit.code} · {unit.deliveryMode === "Ead" ?
                                 `EAD ${unit.eadScheduleMode === "HorarioDefinido" ? "com horário" : "sem horário fixo"}` : "Presencial"}
-                              · {unit.plannedHours == null ? "Carga horária não informada" : `${unit.plannedHours} h`}
+                              · {unit.plannedHours == null ? "CH" : `${unit.plannedHours} h`}
                             </p></div>
                               <div className="min-w-0"><p className="text-sm text-muted-ink">Instrutor responsável</p><p className="break-words font-medium text-ink">{unit.teacherId
                                 ? data.teachers.find((teacher) => teacher.id === unit.teacherId)?.displayName ?? "Responsável registrado"
                                 : admin ? "Sem instrutor definido" : "Não informado"}</p></div>
                             {admin && assignmentUnitId !== String(unit.curricularUnitId) && <button type="button" className="btn-secondary justify-self-start sm:justify-self-end" disabled={!!action} onClick={async () => { if (!await discardChanges(!!assignmentTeacherId)) return; setOfferingError(""); setAssignmentUnitId(String(unit.curricularUnitId)); }}>{unit.teacherId ? "Alterar instrutor" : "Definir instrutor"}</button>}
                             </div>
-                            {unit.qualificationWarning && <Notice type="info" message="Habilitação desta UC não cadastrada no perfil do instrutor." />}
                             {unitSuccess?.id === unit.curricularUnitId && <p role="status" className="rounded-lg border border-line bg-canvas p-3 text-sm text-ink">{unitSuccess.message}</p>}
                             {admin && assignmentUnitId === String(unit.curricularUnitId) && <section aria-label={`Definir instrutor de ${unit.name}`}>{assignmentForm}</section>}
                             {admin && <label className="flex min-w-0 items-center justify-between gap-3">

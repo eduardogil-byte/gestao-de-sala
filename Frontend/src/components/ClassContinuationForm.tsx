@@ -115,13 +115,16 @@ export function ClassContinuationForm({ source, semesters, shifts, history, cour
           <h3 className="font-semibold text-ink">UCs e instrutores</h3>
           {!units.length && <p className="text-sm text-muted-ink">Este módulo não possui UCs cadastradas.</p>}
           {units.map((unit) => <div key={unit.curricularUnitId} className="rounded-panel border border-line p-3">
-            <Field label={`Instrutor de ${unit.name}`}><select className="field" value={teachers[unit.curricularUnitId] ?? ""}
+            <div className="grid min-w-0 grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1.5">
+            <label className="contents"><span className="field-label col-start-1 row-start-1 !mb-0 break-words">Instrutor de {unit.name}</span><select className="field col-span-2 row-start-2" value={teachers[unit.curricularUnitId] ?? ""}
               onChange={(event) => setTeachers({ ...teachers, [unit.curricularUnitId]: event.target.value })}>
               <option value="">Definir depois</option>{unit.teachers.map((teacher) => <option key={teacher.teacherId} value={teacher.teacherId}>{teacher.displayName}</option>)}
-            </select></Field>
-            {unit.teachers.find(teacher => teacher.teacherId === teachers[unit.curricularUnitId])?.qualificationWarning &&
-              <p role="status" className="mt-2 text-sm text-muted-ink">Habilitação desta UC não cadastrada. Você pode continuar.</p>}
-            {!unit.teachers.length && <p className="mt-2 text-sm text-muted-ink">Nenhum instrutor cadastrado.</p>}
+            </select></label>
+            {(!unit.teachers.length || unit.teachers.find(teacher => teacher.teacherId === teachers[unit.curricularUnitId])?.qualificationWarning) &&
+              <span className="col-start-2 row-start-1 inline-flex justify-self-start"><InfoTooltip variant="warning" label={`Alerta de instrutor de ${unit.name}`}>
+                {!unit.teachers.length ? "Nenhum instrutor cadastrado." : "Habilitação desta UC não cadastrada. Você pode continuar."}
+              </InfoTooltip></span>}
+            </div>
           </div>)}
         </section>}
         <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">

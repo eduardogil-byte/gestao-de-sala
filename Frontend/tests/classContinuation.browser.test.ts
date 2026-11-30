@@ -9,7 +9,7 @@ const setup = `adminTest.reset('academic','Admin',{
   '/api/courses/1/modules':[{id:2,name:'Modulo atual',courseId:1,order:1},{id:9,name:'Modulo seguinte',courseId:1,order:2}],
   '/api/classes/7/history':[{id:7,semesterId:1,semesterName:'2027 A',startDate:'2027-01-01',moduleName:'Modulo atual',shiftName:'Manha'}],
   '/api/classes/7/units':{legacyWithoutModule:false,presentialHours:8,eadHours:0,unitsWithoutHours:0,units:[]},
-  '/api/classes/7/continuation-options?moduleId=2':[{curricularUnitId:3,code:'UC',name:'UC atual',teachers:[{teacherId:'t0',displayName:'Docente 0'}]}],
+  '/api/classes/7/continuation-options?moduleId=2':[{curricularUnitId:3,code:'UC',name:'UC atual',teachers:[{teacherId:'t0',displayName:'Docente 0',qualificationWarning:true}]},{curricularUnitId:8,code:'UC8',name:'UC sem docente',teachers:[]}],
   '/api/classes/7/continuation-options?moduleId=9':[{curricularUnitId:6,code:'UC2',name:'UC seguinte',teachers:[]}]
 })`;
 
@@ -57,6 +57,20 @@ test("continuar turma mantém módulo, confirma descarte, preserva rascunho apó
       await command('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await command('Input.dispatchKeyEvent', {type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await waitFor("!document.querySelector('[role=tooltip]')");
+      for (const [name, message] of [['UC atual', 'Voc'+'\u00ea pode continuar.'], ['UC sem docente', 'Nenhum instrutor cadastrado.']]) {
+        const selector = `[aria-label="Alerta de instrutor de ${name}"]`;
+        const warning = await evaluate<{x:number;y:number}>(`(() => {
+          const b=document.querySelector(${JSON.stringify(selector)}), r=b.getBoundingClientRect();
+          const label=b.closest('.grid').querySelector('label span').getBoundingClientRect();
+          if (r.left<label.right || Math.abs((r.top+r.bottom-label.top-label.bottom)/2)>2) throw new Error('Alerta fora do nome da UC');
+          return {x:r.left+r.width/2,y:r.top+r.height/2};
+        })()`);
+        await command('Input.dispatchMouseEvent', {type:'mouseMoved', ...warning});
+        await waitFor(`document.querySelector('[role=tooltip]')?.textContent.includes(${JSON.stringify(message)})`);
+        assert.equal(await evaluate("(() => {const r=document.querySelector('[role=tooltip]').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;})()"), true);
+        await command('Input.dispatchMouseEvent', {type:'mouseMoved', x:1,y:1});
+        await waitFor("!document.querySelector('[role=tooltip]')");
+      }
       const folder = process.env.SALAGEST_CONTINUATION_CAPTURES;
       if (folder) {
         await mkdir(folder,{recursive:true}); await new Promise(r=>setTimeout(r,350));

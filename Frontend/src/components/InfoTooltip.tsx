@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Info } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 
-export function InfoTooltip({ label, children }: { label: string; children: ReactNode }) {
+export function InfoTooltip({ label, children, variant = "info" }: { label: string; children: ReactNode; variant?: "info" | "warning" }) {
   const id = useId();
   const area = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -51,8 +51,8 @@ export function InfoTooltip({ label, children }: { label: string; children: Reac
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false); }}>
     <button ref={trigger} type="button" aria-label={label} aria-describedby={open ? id : undefined}
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-ink hover:bg-action-soft hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-skybrand-500">
-      <Info size={18} aria-hidden="true" />
+      className={`inline-flex h-8 w-8 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-skybrand-500 ${variant === "warning" ? "bg-amber-50 text-amber-800 hover:bg-amber-100" : "text-muted-ink hover:bg-action-soft hover:text-ink"}`}>
+      {variant === "warning" ? <TriangleAlert size={18} aria-hidden="true" /> : <Info size={18} aria-hidden="true" />}
     </button>
     {open && <span ref={tooltip} id={id} role="tooltip" style={position}
       className="fixed z-[70] w-72 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto break-words rounded-lg border border-line bg-surface p-3 text-left text-sm font-normal leading-relaxed text-ink shadow-lg">
