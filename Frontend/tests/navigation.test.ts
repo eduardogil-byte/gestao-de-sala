@@ -1,18 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getNavigationSections } from "../src/lib/navigation.ts";
+import { getNavigationSections, getPageItem } from "../src/lib/navigation.ts";
 
 const itemsFor = (isAdmin: boolean): string[] => getNavigationSections(isAdmin)
   .flatMap((section) => section.items.map((item) => item.page));
 
-test("admin encontra as áreas de gestão, inclusive grades semanais", () => {
+test("admin encontra as áreas de gestão", () => {
   const items = itemsFor(true);
   assert.ok(!items.includes("agenda"));
   assert.equal(items.filter((page) => page === "instructor-agenda").length, 1);
   assert.ok(items.indexOf("room-timeline") < items.indexOf("instructor-agenda"));
-  for (const page of ["schedules", "opportunities", "imports", "exports", "academic"]) {
+  for (const page of ["imports", "exports", "academic"]) {
     assert.ok(items.includes(page), `menu administrativo deve incluir ${page}`);
   }
+});
+
+test("geração avançada e oportunidades ficam fora do menu sem perder o título", () => {
+  for (const isAdmin of [true, false]) {
+    assert.ok(!itemsFor(isAdmin).includes("schedules"));
+    assert.ok(!itemsFor(isAdmin).includes("opportunities"));
+  }
+  assert.equal(getPageItem("schedules")?.label, "Geração avançada");
+  assert.equal(getPageItem("opportunities")?.label, "Oportunidades de Ambientes");
 });
 
 test("menu de professor mantém tarefas cotidianas e oculta áreas administrativas", () => {

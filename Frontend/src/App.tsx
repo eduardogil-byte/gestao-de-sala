@@ -51,7 +51,7 @@ import { NotificationPopover } from "./components/NotificationPopover";
 import { DataProvider, useData } from "./lib/data";
 import { post, read, tokenStore } from "./lib/api";
 import { localDate, nextDate, resultMessage } from "./lib/utils";
-import { getNavigationSections, loansEnabled, type NavigationItem, type Page } from "./lib/navigation";
+import { getNavigationSections, getPageItem, loansEnabled, type NavigationItem, type Page } from "./lib/navigation";
 import { Busy, Notice } from "./components/UI";
 import { weekStart } from "./components/BookingCalendars";
 import type { User, AgendaOccupation } from "./types";
@@ -301,7 +301,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     scrollToTop();
   };
   const navigation = getNavigationSections(admin);
-  const current = navigation.flatMap((section) => section.items).find((item) => item.page === page);
+  const current = navigation.flatMap((section) => section.items).find((item) => item.page === page)
+    ?? (admin ? getPageItem(page) : undefined);
   const openAccount = () => {
     setNotificationsOpen(false);
     const next = !accountOpen;

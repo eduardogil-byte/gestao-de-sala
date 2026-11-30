@@ -1,5 +1,7 @@
 // Suspensão temporária: mantém os registros e permite reativar a interface depois.
 export const loansEnabled = false;
+// Ocultas apenas do menu lateral; remover daqui para voltar a exibir.
+const hiddenFromSidebar: Page[] = ["schedules", "opportunities"];
 
 export type Page =
   | "dashboard"
@@ -74,7 +76,18 @@ const sections: NavigationSection[] = [
   },
 ];
 
+/** Dados de uma página, mesmo quando ela não aparece no menu lateral. */
+export function getPageItem(page: Page): NavigationItem | undefined {
+  return sections.flatMap((section) => section.items).find((item) => item.page === page);
+}
+
 export function getNavigationSections(isAdmin: boolean): NavigationSection[] {
+  return buildSections(isAdmin)
+    .map((section) => ({ ...section, items: section.items.filter((item) => !hiddenFromSidebar.includes(item.page)) }))
+    .filter((section) => section.items.length > 0);
+}
+
+function buildSections(isAdmin: boolean): NavigationSection[] {
   if (isAdmin) {
     const item = (page: Page, label?: string): NavigationItem => {
       const existing = sections.flatMap((section) => section.items).find((entry) => entry.page === page)!;
@@ -97,6 +110,5 @@ export function getNavigationSections(isAdmin: boolean): NavigationSection[] {
         [items[timeline], items[agenda]] = [items[agenda], items[timeline]];
       }
       return { ...section, items };
-    })
-    .filter((section) => section.items.length > 0);
+    });
 }
