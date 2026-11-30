@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import {
   canEditCatalog, catalogErrorMessage, catalogPath, catalogLocationUrl, readCatalogLocation, formatHours, parseHours,
-  workloadText,
+  workloadText, nextCatalogCode,
 } from "../lib/pedagogicalCatalog";
 import { Badge, Busy, Card, Empty, Field, Modal, Notice, SubmitButton, Title, useUnsavedChanges } from "../components/UI";
 import { CapabilityRequirements } from "../components/CapabilityRequirements";
@@ -159,7 +159,9 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   const goUnits = (id: number) => navigate({ courseId, moduleId: id, unitId: null });
   const goCapabilities = (id: number) => navigate({ courseId, moduleId, unitId: id });
   const beginForm = (id: number | null = null, values: Partial<FormValues> = {}) => {
-    initialForm.current = { ...blankForm, ...values };
+    const suggestedCode = id === null && (level === "course" || level === "unit")
+      ? nextCatalogCode(level === "course" ? "C" : "UC", (level === "course" ? courses : units).map((item) => item.code)) : "";
+    initialForm.current = { ...blankForm, code: suggestedCode, ...values };
     setForm(initialForm.current);
     setEditId(id); setFormOpen(true); setError(""); setSuccess("");
     setHoursError("");

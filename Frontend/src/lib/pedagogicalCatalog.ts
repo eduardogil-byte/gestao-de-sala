@@ -77,3 +77,17 @@ export function catalogErrorMessage(error: unknown): string {
   }
   return error instanceof Error ? error.message : "Não foi possível concluir a operação.";
 }
+
+// Suggest the next code within the existing course/module scope.
+export function nextCatalogCode(prefix: "C" | "UC" | "T-", codes: string[], minimumDigits = 1): string {
+  let maximum = 0n;
+  for (const code of codes) {
+    const key = code.trim().toUpperCase();
+    if (!key.startsWith(prefix)) continue;
+    const suffix = key.slice(prefix.length);
+    if (!/^[0-9]+$/.test(suffix)) continue;
+    const number = BigInt(suffix);
+    if (number > maximum) maximum = number;
+  }
+  return `${prefix}${String(maximum + 1n).padStart(minimumDigits, "0")}`;
+}

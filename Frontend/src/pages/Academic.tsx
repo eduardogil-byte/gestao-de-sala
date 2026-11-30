@@ -15,6 +15,7 @@ import { post, put, read } from "../lib/api";
 import { dateBR, resultMessage } from "../lib/utils";
 import { NeedFields, defaultNeed } from "../components/NeedFields";
 import { semesterDates } from "../lib/semesterDates";
+import { nextCatalogCode } from "../lib/pedagogicalCatalog";
 import { AcademicCalendarEditor } from "../components/AcademicCalendarEditor";
 import { ClassContinuationForm } from "../components/ClassContinuationForm";
 import {
@@ -86,7 +87,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const [year, setYear] = useState(new Date().getFullYear());
   const [term, setTerm] = useState(new Date().getMonth() < 6 ? 1 : 2);
   const [semester, setSemester] = useState(() => semesterDates(year, term));
-  const [cls, setCls] = useState({ semesterId: "", code: "", name: "", students: 25, shiftId: "",
+  const [cls, setCls] = useState({ semesterId: "", code: "", name: "", students: 30, shiftId: "",
     courseId: "", courseModuleId: "" });
   const [courses, setCourses] = useState<Course[]>([]);
   const [modules, setModules] = useState<CourseModule[]>([]);
@@ -330,7 +331,8 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const openCreate = (kind: "class" | "semester") => {
     setError("");
     if (kind === "class") {
-      const next = { ...cls, semesterId: semesterFilter || cls.semesterId };
+      const next = { ...cls, semesterId: semesterFilter || cls.semesterId,
+        code: nextCatalogCode("T-", data.classes.map((item) => item.code ?? ""), 2), students: 30 };
       setCls(next); createBaseline.current = JSON.stringify({ cls: next, unitOfferings });
     } else {
       const next = semesterDates(year, term);
@@ -481,7 +483,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Código da turma">
                   <input className="field" maxLength={30} value={cls.code}
-                    onChange={(e) => setCls({ ...cls, code: e.target.value })} placeholder="001" />
+                    onChange={(e) => setCls({ ...cls, code: e.target.value })} placeholder="T-01" />
                 </Field>
                 <Field label="Turma">
                   <input
@@ -517,7 +519,14 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                 {units.map((unit) => {
                   const offer = unitOfferings.find((item) => item.curricularUnitId === unit.id);
                   return <details key={unit.id} className="rounded-panel border border-line p-3 space-y-2">
-                    <summary className="cursor-pointer font-medium text-ink">{unit.code} · {unit.name}</summary>
+                    <summary className="cursor-pointer rounded font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
+                      <span className="inline-flex max-w-full flex-wrap items-center gap-2 align-middle">
+                        <span className="break-words">{unit.code} · {unit.name}</span>
+                        <span className="inline-flex shrink-0 items-center rounded-full border border-line bg-surface px-2 py-0.5 text-xs font-medium text-ink">
+                          {offer?.deliveryMode === "Ead" ? "EAD" : "Presencial"}
+                        </span>
+                      </span>
+                    </summary>
                     <p className="font-medium text-ink">{unit.code} · {unit.name} · CH {unit.plannedHours == null ? "não informada" : `${unit.plannedHours} h`}</p>
                     <p className="muted text-sm">Recursos: {(unitResources[unit.id] ?? []).length
                       ? unitResources[unit.id].map((resource) => `${resource.name} (${resource.quantity})`).join(", ") : "nenhum requisito cadastrado"}</p>

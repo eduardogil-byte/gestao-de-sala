@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  canEditCatalog, catalogErrorMessage, catalogPath, parseHours, parseOrder,
+  nextCatalogCode, canEditCatalog, catalogErrorMessage, catalogPath, parseHours, parseOrder,
   shiftHours, workloadText,
   readCatalogLocation, catalogLocationUrl,
 } from "../src/lib/pedagogicalCatalog.ts";
@@ -65,4 +65,20 @@ test("escrita é mostrada só ao administrador e erros comuns têm mensagem clar
     "Código repetido");
   assert.equal(catalogErrorMessage(Object.assign(new Error("Campo inválido"), { status: 400 })),
     "Campo inválido");
+});
+
+test("novos códigos começam em 1 e avançam após o maior sufixo numérico", () => {
+  assert.equal(nextCatalogCode("C", []), "C1");
+  assert.equal(nextCatalogCode("UC", []), "UC1");
+  assert.equal(nextCatalogCode("C", ["C1", "C9", "C3"]), "C10");
+  assert.equal(nextCatalogCode("UC", ["UC1", "UC12", "UC3"]), "UC13");
+  assert.equal(nextCatalogCode("C", [" c02 ", "AUT", "C-7", "C1.5", "UC99", "C"]), "C3");
+  assert.equal(nextCatalogCode("UC", ["uc009", "UC+20", "UC1e3", "UC١٠"]), "UC10");
+  assert.equal(nextCatalogCode("C", ["C9007199254740993"]), "C9007199254740994");
+});
+
+test("código da turma usa dois dígitos sem truncar a sequência após 99", () => {
+  assert.equal(nextCatalogCode("T-", [], 2), "T-01");
+  assert.equal(nextCatalogCode("T-", ["T-01", " t-09 ", "T-03", "LEGADO", "T-X"], 2), "T-10");
+  assert.equal(nextCatalogCode("T-", ["T-99"], 2), "T-100");
 });
