@@ -114,7 +114,6 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
     return () => { active = false; };
   }, [expandedClassId, historyRetry]);
   const [classModuleName, setClassModuleName] = useState("");
-  const [unitSuccess, setUnitSuccess] = useState<{ id: number; message: string } | null>(null);
   const [assignmentClassId, setAssignmentClassId] = useState("");
   const [assignmentUnitId, setAssignmentUnitId] = useState("");
   const [assignmentTeacherId, setAssignmentTeacherId] = useState("");
@@ -165,7 +164,6 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   }, []);
   useEffect(() => {
     setClassUnits(null); setClassUnitsError("");
-    setUnitSuccess(null);
     setClassModuleName("");
     if (expandedClassId === null) return;
     let active = true;
@@ -204,7 +202,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   }, [assignmentClassId, assignmentUnitId, admin]);
   async function assignOfferedUnit() {
     if (!assignmentClassId || !assignmentUnitId || !assignmentTeacherId || action) return;
-    setAction("offered-unit"); setOfferingError(""); setSuccess(""); setUnitSuccess(null);
+    setAction("offered-unit"); setOfferingError(""); setSuccess("");
     try {
       const previousTeacher = offeredUnits?.units.find(unit => String(unit.curricularUnitId) === assignmentUnitId)?.teacherId;
       if (previousTeacher && previousTeacher !== assignmentTeacherId && !await confirm({ title: "Alterar instrutor?", message: "O novo instrutor será usado nas próximas reservas e propostas. Ocupações já confirmadas e o histórico serão preservados.", confirmLabel: "Alterar instrutor" })) return;
@@ -213,8 +211,6 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       await reload();
       setOfferedUnits(updated);
       if (expandedClassId === Number(assignmentClassId)) setClassUnits(updated);
-      const teacherName = eligibleTeachers.find((item) => item.teacherId === assignmentTeacherId)?.displayName ?? "Instrutor";
-      setUnitSuccess({ id: Number(assignmentUnitId), message: `${teacherName} definido como responsável.` });
       setAssignmentTeacherId("");
       setAssignmentUnitId("");
     } catch (cause) { setOfferingError(resultMessage(cause)); }
@@ -290,7 +286,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
           ...(curriculumChanged ? { courseId: Number(editingClass.courseId), courseModuleId: Number(editingClass.courseModuleId), curriculumChangeConfirmed: true } : {}) });
         await reload();
         if (curriculumChanged) {
-          setUnitSuccess(null); setAssignmentUnitId(""); setAssignmentTeacherId("");
+          setAssignmentUnitId(""); setAssignmentTeacherId("");
           const updated = await read<ClassUnits>(`/classes/${editingClass.id}/units`);
           setClassUnits(updated); setOfferedUnits(updated);
           setClassModuleName(editModules.find((item) => item.id === Number(editingClass.courseModuleId))?.name ?? "Não vinculado");
@@ -311,7 +307,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
           courseId: Number(editingClass.courseId), courseModuleId: Number(editingClass.courseModuleId),
           curriculumChangeConfirmed: true, shiftChangeConfirmed: true, shiftPreviewToken: shiftPreview.previewToken,
         });
-        setUnitSuccess(null); setAssignmentUnitId(""); setAssignmentTeacherId("");
+        setAssignmentUnitId(""); setAssignmentTeacherId("");
         const updated = await read<ClassUnits>(`/classes/${editingClass.id}/units`);
         setClassUnits(updated); setOfferedUnits(updated);
         setClassModuleName(editModules.find((item) => item.id === Number(editingClass.courseModuleId))?.name ?? "Não vinculado");
@@ -565,8 +561,6 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
               <option value="">Selecione o instrutor</option>{eligibleTeachers.map((item) =>
                 <option key={item.teacherId} value={item.teacherId}>{item.displayName}</option>)}</select></Field>
           </div>
-          {eligibleTeachers.find(item => item.teacherId === assignmentTeacherId)?.qualificationWarning &&
-            <Notice type="info" message="Habilitação desta UC não cadastrada no perfil. Você pode atribuir o instrutor." />}
           <InfoTooltip label="Sobre o instrutor da UC">Este vínculo é usado nas turmas, reservas e planejamento. Habilitações podem ser atualizadas no perfil do instrutor.</InfoTooltip>
           {offeredUnits?.legacyWithoutModule && <Notice type="info" message="Turma anterior sem módulo vinculado; suas atribuições existentes permanecem disponíveis abaixo." />}
           {eligibleLoading && <p role="status" className="muted">Carregando instrutores…</p>}
@@ -852,8 +846,8 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                           {!classUnits && !classUnitsError && <p className="muted">Carregando UCs da turma…</p>}
                           {classUnits?.legacyWithoutModule && <p className="muted">Turma anterior sem módulo vinculado. Atribuições e reservas existentes permanecem válidas.</p>}
                           {classUnits && !classUnits.legacyWithoutModule && <>
-                            <p className="text-sm text-muted-ink">Carga horária informada: presencial {classUnits.presentialHours} h · EAD {classUnits.eadHours} h
-                              {classUnits.unitsWithoutHours > 0 && ` · ${classUnits.unitsWithoutHours} UC(s) sem carga horária informada`}</p>
+                            <p className="text-sm text-muted-ink">presencial {classUnits.presentialHours} h · EAD {classUnits.eadHours} h
+                              {classUnits.unitsWithoutHours > 0 && ` · ${classUnits.unitsWithoutHours} UC(s) sem ch informada`}</p>
                             {classUnits.units.length === 0 && <p className="text-sm text-muted-ink">Nenhuma UC ofertada para esta turma.</p>}
                             {classUnits.units.length > 0 && <div className="divide-y divide-line border-y border-line">{classUnits.units.map((unit) => <article key={unit.curricularUnitId} className="py-4 space-y-2">
                               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
@@ -868,7 +862,6 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                                 : admin ? "Sem instrutor definido" : "Não informado"}</p></div>
                             {admin && assignmentUnitId !== String(unit.curricularUnitId) && <button type="button" className="btn-secondary justify-self-start sm:justify-self-end" disabled={!!action} onClick={async () => { if (!await discardChanges(!!assignmentTeacherId)) return; setOfferingError(""); setAssignmentUnitId(String(unit.curricularUnitId)); }}>{unit.teacherId ? "Alterar instrutor" : "Definir instrutor"}</button>}
                             </div>
-                            {unitSuccess?.id === unit.curricularUnitId && <p role="status" className="rounded-lg border border-line bg-canvas p-3 text-sm text-ink">{unitSuccess.message}</p>}
                             {admin && assignmentUnitId === String(unit.curricularUnitId) && <section aria-label={`Definir instrutor de ${unit.name}`}>{assignmentForm}</section>}
                             {admin && <label className="flex min-w-0 items-center justify-between gap-3">
                               <span className="min-w-0 break-words text-sm font-semibold text-muted-ink">Modalidade de {unit.name}</span>

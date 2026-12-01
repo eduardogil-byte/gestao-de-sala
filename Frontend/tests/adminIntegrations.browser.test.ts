@@ -212,7 +212,8 @@ test("integrações administrativas usam contratos existentes e preservam estado
       assert.deepEqual(await evaluate<any>(`adminTest.pending.find(r => r.path === ${JSON.stringify(path)}).body`),
         { teacherId: 't0' });
       await reply(path, null, 204);
-      await waitFor("document.body.innerText.includes('Docente 0 definido como responsável.')");
+      await waitFor("![...document.querySelectorAll('label')].some(item => item.textContent.includes('Instrutor responsável'))");
+      assert.equal(await evaluate("document.body.innerText.includes('Docente 0 definido como responsável.')"), false);
       await reset("academic", "Professor");
       assert.equal(await evaluate("document.body.innerText.includes('Salvar')"), false);
     });
