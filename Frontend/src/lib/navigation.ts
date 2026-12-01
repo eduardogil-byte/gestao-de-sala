@@ -96,7 +96,8 @@ function buildSections(isAdmin: boolean): NavigationSection[] {
     return [
       { title: "Visão geral", items: [item("dashboard")] },
       { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
-      { title: "Planejamento", icon: "planning", items: [item("semester-planning"), item("schedules")] },
+      // Sem ícone de grupo: o Planejamento Semestral aparece como item direto "Planejamento".
+      { title: "Planejamento", items: [item("semester-planning", "Planejamento"), item("schedules")] },
       { title: "Agenda", icon: "calendar", items: [item("room-timeline"), item("instructor-agenda"), item("bookings"), ...(loansEnabled ? [item("loans")] : [])] },
       { title: "Gestão", icon: "opportunity", items: [item("opportunities"), item("imports"), item("exports")] },
     ];
