@@ -21,8 +21,18 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: "Turma sintética", unitName: "UC sintética", plannedHours: 8,
       weekday: null, isEad: false, capabilities: [{ id: 40, description: "Desenvolver a capacidade", requiredHours: 8, remainingHours: 4, resources: [{resourceCatalogItemId:9,quantity:2}] }] }]);
     await evaluate("document.getElementById('planning-tab-reservations').click()");
+    assert.equal(await evaluate("document.querySelector('.planning-composer-shell').open"), false);
     await evaluate("document.querySelector('.planning-composer-shell').open = true");
     await waitFor("!!document.querySelector('.planning-composer input[type=number]')");
+    assert.equal(await evaluate("document.querySelector('.planning-flow-steps [aria-current=step]').textContent.includes('Escolher a UC')"), true);
+    assert.equal(await evaluate("document.querySelector('.planning-capability input').getClientRects().length"), 0);
+    await evaluate("adminTest.click('Continuar')");
+    await waitFor("document.activeElement?.textContent === 'Organizar as aulas'");
+    assert.equal(await evaluate("document.querySelector('.planning-composer select').getClientRects().length"), 0);
+    await evaluate("adminTest.click('Voltar')");
+    await waitFor("document.activeElement?.textContent === 'Escolher a UC'");
+    assert.equal(await evaluate("document.querySelector('.planning-composer select').value"), '20');
+    await evaluate("adminTest.click('Continuar')");
     assert.equal(await evaluate("document.querySelector('.planning-composer input[type=number]').value"), "8");
     assert.equal(await evaluate("(() => { const input = document.querySelector('.planning-composer input[type=number]'); input.stepUp(); return input.value; })()"), "8.01");
     assert.equal(await evaluate("(() => { const input = document.querySelector('.planning-composer input[type=number]'); input.stepDown(); return input.value; })()"), "8");
@@ -39,7 +49,7 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
       await writeFile(join(screenshots, `formulario-${theme}-${width}.png`), Buffer.from(shot.data, 'base64'));
     }
     await evaluate("document.querySelector('.planning-resource button').click(); [...document.querySelectorAll('.planning-weekday-choices label')].find(label => label.textContent.trim() === 'Qua').querySelector('input').click()");
-    await evaluate("document.querySelector('.planning-capability-resources').open = true; adminTest.click('Adicionar recurso')");
+    await evaluate("document.querySelector('.planning-capability-resources').open = true; adminTest.click('Selecionar recurso')");
     await waitFor("document.querySelector('.planning-resource select')?.value === '0'");
     await evaluate("adminTest.click('Conferir datas e ambientes')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/prepare')");
@@ -51,7 +61,7 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
       dates: [{ date: "2027-01-04", hours: 4 }, { date: "2027-01-11", hours: 4 }],
       rooms: [{ id: 10, name: "Sala livre", classification: "Incompatible", available: true, reasons: ["Lugares insuficientes"], technicalExceptionAvailable: true },
         { id: 11, name: "Sala ocupada", classification: "Compatible", available: false, reasons: ["Conflito de sala"] }] }] });
-    await waitFor("document.body.innerText.includes('Conferência do planejamento')");
+    await waitFor("document.querySelector('.planning-flow-steps [aria-current=step]').textContent.includes('Conferir e enviar')");
     await evaluate("adminTest.click('Escolher sala')");
     await waitFor("!!document.querySelector('[role=dialog] button[aria-pressed]')");
     assert.equal(await evaluate("document.querySelector('[role=dialog] button[aria-pressed=true]').innerText.includes('Sala livre')"), true);
@@ -78,7 +88,7 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await evaluate("adminTest.click('Enviar para revisão')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/prepared')");
     assert.deepEqual(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepared')).body.lines[0]"),
-      { capabilityId: 40, hours: 8, startDate: '2027-01-01', roomId: 10, needsStudentComputers: false, resources: [], weekdaysMask: 10, useResourceOverrides: true });
+      { capabilityId: 40, hours: 8, startDate: '2027-01-01', roomId: 10, needsStudentComputers: false, resources: [], weekdaysMask: 10, useResourceOverrides: true, dates: ['2027-01-04', '2027-01-11'] });
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepared')).body.submit"), true);
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/publish'))"), false);
     const reasons = ["Capacidade — Sala livre: Lugares insuficientes"];
@@ -104,7 +114,7 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 2, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
-    await waitFor("document.body.innerText.includes('Propostas salvas')");
+    await waitFor("document.body.innerText.includes('Enviado para revisão.')");
     console.log(`Capturas MVP: ${screenshots}`);
   } finally { await browser.close(); }
 });
@@ -123,6 +133,7 @@ test("calendário seleciona datas avulsas e respeita CH, feriados e cancelamento
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: 'Turma', unitName: 'UC', plannedHours: 7,
       weekday: null, isEad: false, pedagogicalHours: 3, capabilities: [{ id: 40, description: 'Capacidade', requiredHours: 7 }] }]);
     await evaluate("document.getElementById('planning-tab-reservations').click();document.querySelector('.planning-composer-shell').open=true");
+    await evaluate("adminTest.click('Continuar')");
     await waitFor("document.body.innerText.includes('3 encontros estimados')");
     const suggested = { allowed:true, blocks:[], warnings:[], lines:[{ capabilityId:40, capabilityName:'Capacidade', hours:7,
       startDate:'2027-01-04',endDate:'2027-01-18',meetings:3,isEad:false,flexibleEad:false,
@@ -131,17 +142,23 @@ test("calendário seleciona datas avulsas e respeita CH, feriados e cancelamento
     await waitFor("document.querySelector('.planning-capability-hours').innerText.includes('11/01/2027')");
     assert.equal(await evaluate("document.querySelector('.planning-weekday-settings').tagName==='DIV' && document.querySelector('.planning-weekday-choices').getClientRects().length>0"), true);
     assert.equal(await evaluate("document.querySelector('.grade-filters input[type=date]')===null && !!document.querySelector('.planning-capability input[type=date]')"), true);
-    const path = '/api/academic-calendar/preview?semesterId=1&from=2027-01-01&to=2027-06-30&weekdaysMask=62&classGroupId=20';
+    const path = '/api/academic-calendar/preview?semesterId=1&from=2027-01-01&to=2027-06-30&weekdaysMask=62&classGroupId=20&assignmentId=30';
     const calendar = { dates: [
       { date:'2027-01-01', kind:'Holiday', countsAsPresential:false, reason:'Feriado' },
-      ...['2027-01-04','2027-01-06','2027-01-11','2027-01-18'].map(date => ({date,kind:'Presential',countsAsPresential:true,reason:'Dia letivo'})),
+      { date:'2027-01-05', kind:'Presential', countsAsPresential:true, reason:'Dia letivo', unavailable:true, availabilityReason:'O instrutor já possui uma aula ou reserva nesse horário' },
+      ...['2027-01-04','2027-01-06','2027-01-11','2027-01-18'].map(date => ({date,kind:'Presential',countsAsPresential:true,reason:'Dia letivo',
+        unavailable:date==='2027-01-11',availabilityReason:date==='2027-01-11'?'O instrutor já possui uma aula ou reserva nesse horário':null})),
     ] };
     await evaluate(`adminTest.catalog[${JSON.stringify(path)}]=${JSON.stringify(calendar)}`);
     await evaluate("adminTest.click('Escolher dias')");
     await waitFor("!!document.querySelector('[data-date=\"2027-01-04\"]')");
     assert.equal(await evaluate("document.querySelector('[data-date=\"2027-01-01\"]').disabled"), true);
+    assert.equal(await evaluate("document.querySelector('[data-date=\"2027-01-05\"]').disabled"), true);
+    assert.equal(await evaluate("document.querySelector('[data-date=\"2027-01-05\"]').getAttribute('aria-label').includes('instrutor')"), true);
+    assert.equal(await evaluate("document.querySelector('[data-date=\"2027-01-05\"]').classList.contains('line-through')"), true);
     assert.equal(await evaluate("document.querySelector('[data-date=\"2027-01-04\"]').getAttribute('aria-pressed')"), 'true');
-    assert.equal(await evaluate("document.querySelector('[data-date=\"2027-01-11\"]').getAttribute('aria-pressed')"), 'true');
+    assert.equal(await evaluate("document.querySelector('[data-date=\"2027-01-11\"]').getAttribute('aria-pressed')"), 'false');
+    assert.equal(await evaluate("document.querySelector('[data-date=\"2027-01-11\"]').disabled"), true);
     await evaluate("document.querySelector('[data-date=\"2027-01-11\"]').click()");
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Aplicar dias').disabled"), true);
     await evaluate("document.querySelector('[data-date=\"2027-01-06\"]').click()");
@@ -188,6 +205,7 @@ test("cada capacidade mantém seu início e atualiza as datas sugeridas", { skip
     await reply('/api/semester-plans/options?semesterId=1', [{id:30,classGroupId:20,className:'Turma',unitName:'UC',plannedHours:8,weekday:null,isEad:false,
       capabilities:[{id:40,description:'Primeira',requiredHours:4},{id:41,description:'Segunda',requiredHours:4}]}]);
     await evaluate("document.getElementById('planning-tab-reservations').click();document.querySelector('.planning-composer-shell').open=true");
+    await evaluate("adminTest.click('Continuar'); document.querySelectorAll('.planning-capability').forEach(item => item.open = true)");
     await reply('/api/semester-plans/1/prepare?includeRooms=false', suggestions('2027-01-11'));
     await waitFor("document.querySelectorAll('.planning-capability input[type=date]').length===2");
     await evaluate("(() => {const input=document.querySelectorAll('.planning-capability input[type=date]')[1];Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'2027-01-22');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
@@ -223,6 +241,10 @@ test("MVP: capacidade local em UC vazia, solicitação e decisão do catálogo",
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 2, proposals });
     await reply('/api/semester-plans/1/history', []);
+    if (proposals.length) {
+      await waitFor("!!document.querySelector('.planning-proposal-details')");
+      await evaluate("document.querySelectorAll('.planning-proposal-details:not([open]) > summary').forEach(item => item.click())");
+    }
   };
   const capture = async (name: string, selector: string) => {
     for (const theme of ['light', 'dark']) for (const width of [375, 1440]) {
@@ -238,18 +260,31 @@ test("MVP: capacidade local em UC vazia, solicitação e decisão do catálogo",
     await evaluate("adminTest.reset('planning', 'Professor')");
     await load([]);
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: "Turma sintética", unitName: "UC sem capacidades", plannedHours: 4, weekday: null, isEad: true, capabilities: [] }]);
+    await evaluate("document.querySelector('.planning-composer-shell').open = true; adminTest.click('Continuar')");
     await waitFor("document.body.innerText.includes('Esta UC ainda não tem capacidades')");
-    await evaluate("adminTest.click('Adicionar capacidade')");
+    await evaluate("adminTest.click('Nova capacidade')");
     await waitFor("document.activeElement?.matches('.planning-capability input[type=text]')");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Conferir datas e ambientes').disabled"), true);
     await evaluate("(() => {const field=document.querySelector('.planning-capability input[type=text]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Capacidade adicional'); field.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    await evaluate("adminTest.click('Nova capacidade')");
+    await waitFor("document.querySelectorAll('.planning-capability').length === 2");
+    await waitFor("document.activeElement === document.querySelectorAll('.planning-capability input[type=text]')[1]");
+    await evaluate("document.querySelectorAll('.planning-capability-remove')[1].focus()");
+    await waitFor("document.activeElement === document.querySelectorAll('.planning-capability-remove')[1]");
+    await command('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r'});
+    await command('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13});
+    await waitFor("document.querySelectorAll('.planning-capability').length === 1");
+    assert.equal(await evaluate("document.querySelector('.planning-capability input[type=text]').value"), 'Capacidade adicional');
+    assert.equal(await evaluate("document.activeElement?.textContent"), 'Nova capacidade');
+    assert.equal(await evaluate("document.body.innerText.includes('Remover capacidade adicional')"), false);
     await capture('formulario', '.planning-composer');
+    assert.equal(await evaluate("(() => {const button=document.querySelector('.planning-capability-remove').getBoundingClientRect(); const header=document.querySelector('.planning-capability-summary').getBoundingClientRect(); return button.width>=44 && button.height>=44 && Math.abs(button.right-header.right)<2 && Math.abs(button.top-header.top)<2;})()"), true);
     await evaluate("adminTest.click('Conferir datas e ambientes')");
     await waitFor("adminTest.pending.some(r=>r.path.endsWith('/prepare'))");
     assert.equal(await evaluate("adminTest.calls.find(r=>r.path.endsWith('/prepare')).body.lines[0].localCapabilityDescription"), 'Capacidade adicional');
     assert.equal(await evaluate("adminTest.calls.find(r=>r.path.endsWith('/prepare')).body.lines[0].capabilityId"), -1);
     await reply('/api/semester-plans/1/prepare', { allowed: true, blocks: [], warnings: [], lines: [{ capabilityId: -1, capabilityName: 'Capacidade adicional', hours: 4, startDate: '2027-01-04', endDate: '2027-01-04', meetings: 1, isEad: true, flexibleEad: false, dates: [], rooms: [] }] });
-    await waitFor("document.body.innerText.includes('Conferência do planejamento')");
+    await waitFor("document.querySelector('.planning-flow-steps [aria-current=step]').textContent.includes('Conferir e enviar')");
     await evaluate("adminTest.click('Enviar para revisão')");
     await reply('/api/semester-plans/1/prepared', { ids: [101] });
     await load([proposal]);

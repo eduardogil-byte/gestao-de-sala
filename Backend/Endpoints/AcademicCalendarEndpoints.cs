@@ -189,7 +189,7 @@ public static partial class ApiEndpoints
         });
 
         app.MapGet("/api/academic-calendar/preview", async (int semesterId, DateOnly from,
-            DateOnly to, int weekdaysMask, int? classGroupId, int? requiredMeetings,
+            DateOnly to, int weekdaysMask, int? classGroupId, int? requiredMeetings, int? assignmentId,
             ClaimsPrincipal current, AppDbContext db) =>
         {
             if (!ValidPreviewRange(from, to) || weekdaysMask is < 1 or > 127 ||
@@ -211,8 +211,25 @@ public static partial class ApiEndpoints
             }
             var events = await EventsFor(db, semesterId, from, to);
             var exceptions = classGroup is null ? [] : await ExceptionsFor(db, classGroup.Id, from, to);
-            return Results.Ok(AcademicCalendarRules.Preview(semester, from, to, weekdaysMask,
-                classGroup, events, exceptions, requiredMeetings));
+            var preview = AcademicCalendarRules.Preview(semester, from, to, weekdaysMask,
+                classGroup, events, exceptions, requiredMeetings);
+            if (assignmentId is int assignedId)
+            {
+                if (!await MayPrepare(db, assignedId, current)) return Results.Forbid();
+                var assignment = await db.Assignments.AsNoTracking().Include(a => a.ClassGroup)
+                    .Include(a => a.CurricularUnit).FirstOrDefaultAsync(a => a.Id == assignedId);
+                if (assignment is null || assignment.EndedAtUtc is not null || classGroup is null || assignment.ClassGroupId != classGroup.Id ||
+                    assignment.ClassGroup.SemesterId != semesterId || assignment.CurricularUnitId is null ||
+                    assignment.ClassGroup.CourseModuleId != null && assignment.ClassGroup.CourseModuleId != assignment.CurricularUnit!.CourseModuleId)
+                    return Error("A atribuição não corresponde à turma e ao semestre selecionados");
+                var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == (assignment.PreferredShiftId ?? classGroup.ShiftId));
+                if (shift is null || shift.EndsAt <= shift.StartsAt) return Error("Configure o turno da turma");
+                var conflicts = await ReservationRules.AssignmentConflictsAsync(db, assignment.TeacherId,
+                    classGroup.Id, from, to, shift.StartsAt, shift.EndsAt);
+                preview = preview with { Dates = preview.Dates.Select(day => (day.CountsAsPresential || day.Kind == AcademicDayKind.Ead) && conflicts.TryGetValue(day.Date, out var reason)
+                    ? day with { Unavailable = true, AvailabilityReason = reason } : day).ToArray() };
+            }
+            return Results.Ok(preview);
         }).RequireAuthorization().WithTags("Calendário letivo");
     }
 

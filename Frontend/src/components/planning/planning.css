@@ -89,3 +89,36 @@
 .sgp .planning-catalog-request { margin-block: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
 .sgp .planning-catalog-request p { margin: 0 0 8px; }
 @media (max-width: 639px) { .sgp .planning-context label, .sgp .planning-context-dates { width: 100%; } }
+
+/* Preenchimento guiado: uma decisão por etapa, com detalhes sob demanda. */
+.sgp .planning-composer-shell > summary { width: fit-content; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.sgp .planning-composer-fields, .sgp .planning-conference, .sgp .planning-flow-steps { max-width: 56rem; }
+.sgp .planning-flow-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; list-style: none; padding: 0 0 16px; margin: 0 0 20px; border-bottom: 1px solid var(--line); }
+.sgp .planning-flow-steps li { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 14px; }
+.sgp .planning-flow-steps li > span { display: grid; place-items: center; flex: 0 0 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; }
+.sgp .planning-flow-steps li[aria-current="step"] { color: var(--text); font-weight: 600; }
+.sgp .planning-flow-steps li[aria-current="step"] > span { background: var(--color-action); border-color: var(--color-action); color: var(--color-canvas); }
+.sgp .planning-step-title { margin: 0 0 16px; font-size: 18px; }
+.sgp .planning-composer-fields > [hidden] { display: none; }
+.sgp .planning-composer .planning-capability-main { grid-template-columns: minmax(0, 1fr); }
+.sgp .planning-capability > .planning-capability-summary { min-height: 44px; font-size: 14px; }
+.sgp .planning-capability-summary > strong { overflow-wrap: anywhere; }
+.sgp .planning-capability-summary > span { display: inline-block; margin-left: 12px; color: var(--muted); white-space: nowrap; }
+.sgp .planning-capability-row { position: relative; min-width: 0; }
+.sgp .planning-add-capability { border-top: 1px solid var(--line); padding-top: 16px; }
+.sgp .planning-capability-summary.has-delete { padding-right: 56px; }
+.sgp .planning-composer .planning-capability-remove { position: absolute; top: 21px; right: 0; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; padding: 0; color: var(--color-remove-ink); }
+.sgp .planning-proposal-details > summary, .sgp .planning-rejection > summary, .sgp .planning-publication-details > summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.sgp .planning-proposal-details > summary { color: var(--primary); }
+.sgp .planning-proposal-details > p { margin-top: 12px; }
+.sgp .planning-proposal-details > .sgp-actions { align-items: flex-start; }
+.sgp .planning-rejection { min-width: 0; flex: 1 1 200px; }
+.sgp .planning-rejection[open] { flex-basis: 100%; }
+.sgp .planning-rejection label { display: grid; gap: 6px; max-width: 40rem; margin-bottom: 12px; font-size: 14px; }
+.sgp .planning-page .planning-rejection input { width: 100%; min-height: 44px; font-size: 1rem; }
+.sgp .planning-proposal-details :is(.course-primary, .course-secondary) { min-height: 44px; }
+.sgp .planning-page :is(.planning-proposal-details, .planning-rejection, .planning-publication-details) > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+@media (max-width: 639px) {
+  .sgp .planning-flow-steps { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sgp .planning-composer .sgp-actions > button { flex: 1 1 100%; }
+}

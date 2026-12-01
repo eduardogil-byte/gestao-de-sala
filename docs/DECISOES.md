@@ -146,6 +146,14 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - Datas explícitas ficam em `PlanProposalMeeting` desde o rascunho, sem criar ocupações. Envio, aprovação e publicação revalidam o calendário e a distribuição de horas; a publicação ocupa exatamente essas datas, sem duplicar encontros. Propostas antigas sem encontros salvos mantêm o cálculo recorrente existente.
 - A escolha de sala usa cartões com disponibilidade e compatibilidade, preservando conflitos bloqueantes e aceite explícito dos avisos técnicos. Reservas cotidianas e o catálogo não mudam. Sem migration ou alteração de esquema.
 
+## DC-23 — Disponibilidade do instrutor nas sugestões do planejamento (2026-12-01)
+
+- **Situação:** confirmada por pedido explícito do responsável pelo projeto.
+- As sugestões de datas do Planejamento Semestral desconsideram horários já ocupados pelo instrutor. A checagem usa o intervalo do turno, responsabilidades efetivas dos empréstimos aprovados e encontros EAD publicados com horário definido; reservas canceladas e encontros EAD sem horário não bloqueiam o instrutor. Conflitos de turma continuam bloqueantes.
+- O calendário de escolha mantém as datas ocupadas visíveis e indisponíveis para seleção, com o motivo acessível. A consulta é vinculada à atribuição ativa e autorizada, sem expor dados de outras turmas ou instrutores.
+- Datas manuais conflitantes são recusadas. A conferência não avança para a escolha de sala quando há impedimentos. As datas efetivamente conferidas são guardadas nos novos rascunhos estruturados e revalidadas no envio, aprovação e publicação; nenhuma ocupação é criada antes da publicação.
+- Não altera reservas existentes, recorrências antigas nem a estrutura do banco. Usa `PlanProposalMeeting` existente, sem migration. Referência: complemento da Etapa 3 e solicitação de 01/12/2026.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**
