@@ -351,6 +351,10 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       editingClass.courseId !== String(original.courseId ?? "") || editingClass.courseModuleId !== String(original.courseModuleId ?? ""));
   };
   const cancelEditing = async () => { if (!action && await discardChanges(editingDirty())) { setEditingClass(null); setError(""); } };
+  const closeAssignment = async () => {
+    if (action || !await discardChanges(!!assignmentTeacherId)) return;
+    setAssignmentUnitId(""); setAssignmentTeacherId(""); setOfferingError("");
+  };
   const closeClass = async () => {
     if (action || !await discardChanges(editingDirty() || !!assignmentTeacherId)) return false;
     setExpandedClassId(null); setAssignmentClassId(""); setEditingClass(null); return true;
@@ -554,14 +558,16 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
               </div>
             </form>
           </div>);
-  const assignmentForm = (<form className="border-t border-line pt-3 space-y-3" onSubmit={(event) => { event.preventDefault(); void assignOfferedUnit(); }}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Instrutor responsável"><select className="field" value={assignmentTeacherId} disabled={eligibleLoading || !!action}
+  const assignmentForm = (<form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void assignOfferedUnit(); }}>
+          <div className="grid grid-cols-[auto_1fr] items-center gap-x-1 gap-y-1">
+            <Field label="Instrutor responsável" className="contents [&>span]:!mb-0 [&>select]:col-span-2 [&>select]:row-start-2"><select className="field" value={assignmentTeacherId} disabled={eligibleLoading || !!action}
               onChange={(event) => setAssignmentTeacherId(event.target.value)}>
               <option value="">Selecione o instrutor</option>{eligibleTeachers.map((item) =>
                 <option key={item.teacherId} value={item.teacherId}>{item.displayName}</option>)}</select></Field>
+            <div className="col-start-2 row-start-1 flex">
+              <InfoTooltip label="Sobre o instrutor da UC">Este vínculo é usado nas turmas, reservas e planejamento. Habilitações podem ser atualizadas no perfil do instrutor.</InfoTooltip>
+            </div>
           </div>
-          <InfoTooltip label="Sobre o instrutor da UC">Este vínculo é usado nas turmas, reservas e planejamento. Habilitações podem ser atualizadas no perfil do instrutor.</InfoTooltip>
           {offeredUnits?.legacyWithoutModule && <Notice type="info" message="Turma anterior sem módulo vinculado; suas atribuições existentes permanecem disponíveis abaixo." />}
           {eligibleLoading && <p role="status" className="muted">Carregando instrutores…</p>}
           {assignmentUnitId && !eligibleLoading && eligibleTeachers.length === 0 && !offeringError && <p className="muted">Nenhum instrutor cadastrado. Cadastre um instrutor para continuar.</p>}
@@ -569,11 +575,9 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
             <p className="muted">Responsável atual: {data.teachers.find((teacher) => teacher.id === offeredUnits.units.find((item) =>
               item.curricularUnitId === Number(assignmentUnitId))?.teacherId)?.displayName ?? "Instrutor cadastrado"}</p>}
           {offeringError && <Notice message={offeringError} />}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+            <button type="button" className="btn-secondary" disabled={!!action} onClick={() => void closeAssignment()}>Cancelar</button>
             <SubmitButton busy={action === "offered-unit"} disabled={!assignmentTeacherId || eligibleLoading}>Salvar</SubmitButton>
-            <button type="button" className="btn-secondary" disabled={!!action} onClick={async () => {
-              if (await discardChanges(!!assignmentTeacherId)) { setAssignmentUnitId(""); setAssignmentTeacherId(""); setOfferingError(""); }
-            }}>Cancelar</button>
           </div>
         </form>);
   const legacyForm = (<Card className="p-5 mb-6">
@@ -755,6 +759,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
           )}
         </Card>);
   const selectedClass = data.classes.find((item) => item.id === expandedClassId);
+  const assignmentUnit = classUnits?.units.find((unit) => String(unit.curricularUnitId) === assignmentUnitId);
   const filterCount = Number(!!semesterFilter) + Number(!!shiftFilter) + Number(!!courseFilter);
   const accessibleClasses = data.classes.filter(item => admin || myClassIds.includes(item.id) ||
     data.assignments.some(a => a.classGroupId === item.id && a.teacherId === user.id && a.endedAtUtc == null));
@@ -860,9 +865,8 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                               <div className="min-w-0"><p className="text-sm text-muted-ink">Instrutor responsável</p><p className="break-words font-medium text-ink">{unit.teacherId
                                 ? data.teachers.find((teacher) => teacher.id === unit.teacherId)?.displayName ?? "Responsável registrado"
                                 : admin ? "Sem instrutor definido" : "Não informado"}</p></div>
-                            {admin && assignmentUnitId !== String(unit.curricularUnitId) && <button type="button" className="btn-secondary justify-self-start sm:justify-self-end" disabled={!!action} onClick={async () => { if (!await discardChanges(!!assignmentTeacherId)) return; setOfferingError(""); setAssignmentUnitId(String(unit.curricularUnitId)); }}>{unit.teacherId ? "Alterar instrutor" : "Definir instrutor"}</button>}
+                            {admin && <button type="button" className="btn-secondary justify-self-start sm:justify-self-end" aria-haspopup="dialog" disabled={!!action} onClick={() => { setOfferingError(""); setAssignmentUnitId(String(unit.curricularUnitId)); }}>{unit.teacherId ? "Alterar instrutor" : "Definir instrutor"}</button>}
                             </div>
-                            {admin && assignmentUnitId === String(unit.curricularUnitId) && <section aria-label={`Definir instrutor de ${unit.name}`}>{assignmentForm}</section>}
                             {admin && <label className="flex min-w-0 items-center justify-between gap-3">
                               <span className="min-w-0 break-words text-sm font-semibold text-muted-ink">Modalidade de {unit.name}</span>
                               <select className="field w-auto min-w-0 max-w-[55%] shrink-0 border-0" value={unit.deliveryMode === "Presencial" ? "Presencial" : unit.eadScheduleMode ?? "SemHorarioFixo"} disabled={!!action}
@@ -909,6 +913,15 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
           {onPlanning && <button type="button" className="btn-secondary" disabled={!!action} onClick={async () => { if (await closeClass()) onPlanning(); }}>Ir para Planejamento</button>}
         </div>}
       </div></Modal>}
+      {admin && selectedClass && assignmentUnit && <Modal title={assignmentUnit.teacherId ? "Alterar instrutor" : "Definir instrutor"} width="max-w-lg" onClose={() => void closeAssignment()}>
+        <div className="space-y-4">
+          <div className="min-w-0 rounded-panel border border-line bg-canvas p-3 text-sm">
+            <p className="break-words text-muted-ink">{selectedClass.name}</p>
+            <p className="break-words font-medium text-ink">{assignmentUnit.code} · {assignmentUnit.name}</p>
+          </div>
+          {assignmentForm}
+        </div>
+      </Modal>}
       <details className="mt-5 rounded-panel border border-line bg-surface p-4" onToggle={(event) => setLegacyOpen(event.currentTarget.open)}><summary className="cursor-pointer font-semibold text-ink">Registros anteriores</summary>{legacyOpen && <div className="mt-4 space-y-4">{admin && legacyForm}{legacyHistory}</div>}</details>
     </section>
     <section role="tabpanel" id="academic-panel-semesters" aria-labelledby="academic-tab-semesters" hidden={tab !== "semesters"}>

@@ -35,7 +35,12 @@ test("Turmas e Semestres usam listas, modais e atribuição contextual", { skip:
     await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Turma atualizada')");
     await evaluate("adminTest.click('Definir instrutor')");
     await waitFor("[...document.querySelectorAll('label')].find(item => item.textContent.includes('Instrutor responsável'))?.querySelectorAll('option').length === 2");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 2);
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('h2').textContent"), 'Definir instrutor');
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText.includes('UC teste')"), true);
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('button[type=submit]').disabled"), true);
     await evaluate("adminTest.click('Cancelar')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     await waitFor("!document.querySelector('[role=dialog] article form')");
     assert.equal(await evaluate("adminTest.calls.some(item => item.method === 'PUT' && item.path.endsWith('/teacher'))"), false);
     await evaluate("adminTest.click('Definir instrutor')");
@@ -45,16 +50,28 @@ test("Turmas e Semestres usam listas, modais e atribuição contextual", { skip:
     await evaluate("adminTest.click('Salvar')");
     await waitFor("adminTest.pending.some(item => item.path === '/api/classes/7/units/3/teacher')");
     assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/classes/7/units/3/teacher').body"), {teacherId: 't0'});
+    await evaluate("adminTest.reply('/api/classes/7/units/3/teacher', {error: 'Falha ao atribuir instrutor'}, 409)");
+    await waitFor("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText.includes('Falha ao atribuir instrutor')");
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('select').value"), 't0');
+    await evaluate("adminTest.click('Salvar')");
+    await waitFor("adminTest.pending.some(item => item.path === '/api/classes/7/units/3/teacher')");
     await evaluate("adminTest.catalog['/api/classes/7/units'].units[0].teacherId = 't0'; adminTest.reply('/api/classes/7/units/3/teacher', null, 204)");
     await waitFor("![...document.querySelectorAll('label')].some(item => item.textContent.includes('Instrutor responsável'))");
     assert.equal(await evaluate("document.body.innerText.includes('Docente 0 definido como responsável.')"), false);
     assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('Todas as UCs possuem instrutor definido.')"), true);
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].some(item => item.textContent === 'Alterar instrutor')"), true);
+    await evaluate("[...document.querySelectorAll('button')].find(item => item.textContent === 'Alterar instrutor').focus(); adminTest.click('Alterar instrutor')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('h2').textContent"), 'Alterar instrutor');
     for (const theme of ['light', 'dark']) for (const width of [360, 1366]) {
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
       await command('Emulation.setDeviceMetricsOverride', {width, height: 850, deviceScaleFactor: 1, mobile: width === 360});
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).scrollWidth <= [...document.querySelectorAll('[role=dialog]')].at(-1).clientWidth + 1"), true);
     }
+    await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+    assert.equal(await evaluate("document.activeElement.textContent"), 'Alterar instrutor');
     await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))");
     await waitFor("!document.querySelector('[role=dialog]')");
     await evaluate("adminTest.click('Semestres')");
