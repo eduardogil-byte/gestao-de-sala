@@ -46,7 +46,8 @@ test("Turmas e Semestres usam listas, modais e atribuição contextual", { skip:
     await waitFor("adminTest.pending.some(item => item.path === '/api/classes/7/units/3/teacher')");
     assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/classes/7/units/3/teacher').body"), {teacherId: 't0'});
     await evaluate("adminTest.catalog['/api/classes/7/units'].units[0].teacherId = 't0'; adminTest.reply('/api/classes/7/units/3/teacher', null, 204)");
-    await waitFor("document.body.innerText.includes('Docente 0 definido como responsável.')");
+    await waitFor("![...document.querySelectorAll('label')].some(item => item.textContent.includes('Instrutor responsável'))");
+    assert.equal(await evaluate("document.body.innerText.includes('Docente 0 definido como responsável.')"), false);
     assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('Todas as UCs possuem instrutor definido.')"), true);
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].some(item => item.textContent === 'Alterar instrutor')"), true);
     for (const theme of ['light', 'dark']) for (const width of [360, 1366]) {
