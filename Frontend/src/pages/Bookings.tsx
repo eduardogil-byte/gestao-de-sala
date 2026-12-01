@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Check,
   Pencil,
@@ -11,7 +11,9 @@ import {
 } from "lucide-react";
 import { useData } from "../lib/data";
 import { ApiError, post, read } from "../lib/api";
-import { dateTimeBR, dateBR, resultMessage, roomKind } from "../lib/utils";
+import { dateTimeBR, dateBR, localDate, resultMessage, roomKind } from "../lib/utils";
+import { semesterBookings, weekdayShort } from "../components/planning/data";
+import { bookingGroupKey, datedBookings, groupBookings, groupDates } from "../lib/bookingGroups";
 import {
   Badge,
   Card,
@@ -32,6 +34,17 @@ import type {
   ConflictInfo,
   User,
 } from "../types";
+
+// Opção para reservas cujo período não cruza nenhum semestre cadastrado.
+const outsideSemesters = "outside";
+
+// Campo do cartão de reserva: nome da informação acima do valor.
+function Info({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
+  return <div className={`min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
+    <dt className="text-xs font-semibold text-muted-ink">{label}</dt>
+    <dd className="mt-0.5 break-words text-sm text-ink">{children}</dd>
+  </div>;
+}
 
 function compatibilityLabel(room: Suggestion) {
   if (room.active === false) return "Inativo";
@@ -58,6 +71,7 @@ export function Bookings({
   const formState = useRef({ dirty: false, busy: false });
   const suggestionsRequest = useRef(0);
   const availabilityRequest = useRef(0);
+  const [semesterChoice, setSemesterChoice] = useState("");
   const [query, setQuery] = useState("");
   const [teacherFilter, setTeacherFilter] = useState("");
   const [from, setFrom] = useState("");
@@ -83,10 +97,35 @@ export function Bookings({
     [success, setSuccess] = useState("");
   const [detailId, setDetailId] = useState<number | null>(null);
   const [createdId, setCreatedId] = useState<number | null>(null);
+  const [savedId, setSavedId] = useState<number | null>(null);
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  // Sem escolha do usuário: semestre vigente, senão o próximo, senão o mais recente.
+  const today = localDate(new Date());
+  const semesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const defaultSemester = semesters.find((item) => item.endDate.slice(0, 10) >= today) ?? semesters[semesters.length - 1];
+  const semesterId = semesterChoice || String(defaultSemester?.id ?? "");
+  const semester = semesters.find((item) => String(item.id) === semesterId);
+  const outside = data.bookings.filter((item) => !semesters.some((period) => semesterBookings([item], period).length));
+  const scoped = !semesters.length ? data.bookings : semester ? semesterBookings(data.bookings, semester) : outside;
+  function changeSemester(value: string) {
+    setSemesterChoice(value); setFrom(""); setUntil("");
+  }
+  /** Mantém visível na lista uma reserva aberta por outra tela, criada ou editada. */
+  function showSemesterOf(item: Booking) {
+    const matches = semesters.filter((period) => semesterBookings([item], period).length);
+    if (matches.some((period) => String(period.id) === semesterId)) return;
+    changeSemester(matches.length ? String(matches[0].id) : outsideSemesters);
+  }
   useEffect(() => {
     if (!focusId) return;
     setFilter("Todos");
     setQuery(""); setTeacherFilter(""); setFrom(""); setUntil("");
+    const focused = data.bookings.find((item) => item.id === focusId);
+    if (focused) {
+      showSemesterOf(focused);
+      const key = bookingGroupKey(focused);
+      setOpenGroups((current) => current.includes(key) ? current : [...current, key]);
+    }
     const timer = window.setTimeout(() => document.getElementById("booking-" + focusId)?.scrollIntoView({ block: "center" }), 0);
     return () => window.clearTimeout(timer);
   }, [focusId, data.bookings]);
@@ -95,9 +134,18 @@ export function Bookings({
     const created = data.bookings.find((item) => item.id === createdId);
     if (created) {
       setCreatedId(null);
+      showSemesterOf(created);
       void choose(created);
     }
   }, [createdId, data.bookings]);
+  useEffect(() => {
+    if (savedId === null) return;
+    const saved = data.bookings.find((item) => item.id === savedId);
+    if (saved) {
+      setSavedId(null);
+      showSemesterOf(saved);
+    }
+  }, [savedId, data.bookings]);
   async function closeForm() {
     if (formState.current.busy) return;
     if (formState.current.dirty && !await ask({ title: "Descartar alterações?",
@@ -131,6 +179,10 @@ export function Bookings({
     "Instrutor não identificado";
   const turma = (id: number | null) =>
     data.classes.find((c) => c.id === id)?.name || "Turma não informada";
+  // Título do cartão na lista; reservas sem turma continuam identificadas pela atividade.
+  const cardTitle = (b: Booking) => b.classGroupId
+    ? `Turma: ${data.classes.find((c) => c.id === b.classGroupId)?.name || "não informada"}`
+    : b.reason;
   function conflicts(list: ConflictInfo[]) {
     return list
       .map(
@@ -256,7 +308,7 @@ export function Bookings({
   const order: Record<string, number> = { Pendente: 0, Aprovada: 1, Rejeitada: 2 };
   const labels: Record<string, string> = { Todos: "Todas", Pendente: "Aguardando sala", Aprovada: "Confirmada", Rejeitada: "Descartada" };
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
-  const matching = data.bookings.filter((b) => (!teacherFilter || b.teacherId === teacherFilter) &&
+  const matching = scoped.filter((b) => (!teacherFilter || b.teacherId === teacherFilter) &&
     (!from || (b.repeatUntil ?? b.startsAt.slice(0, 10)) >= from) && (!until || b.startsAt.slice(0, 10) <= until) &&
     normalize([b.reason, turma(b.classGroupId), data.classes.find(c => c.id === b.classGroupId)?.code,
       b.curricularUnitName, b.curricularCapabilityDescription, data.rooms.find(r => r.id === b.approvedRoomId)?.name,
@@ -286,6 +338,47 @@ export function Bookings({
   const unavailableDays = availability?.days.filter((day) => !acceptedDates.includes(day.start.slice(0, 10))) ?? [];
   const filterCount = Number(!!teacherFilter) + Number(!!from) + Number(!!until);
   const clearFilters = () => { setFilter("Todos"); setQuery(""); setTeacherFilter(""); setFrom(""); setUntil(""); };
+  const fieldGrid = "grid min-w-0 flex-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4";
+  const subjectFields = (b: Booking) => <>
+    {b.curricularUnitId && <Info label="Unidade curricular" wide>{b.curricularUnitName || "Unidade curricular registrada"}</Info>}
+    {b.curricularCapabilityId != null && b.curricularCapabilityDescription && <Info label="Capacidade" wide>{b.curricularCapabilityDescription}</Info>}
+  </>;
+  const allocationFields = (b: Booking) => <>
+    {admin && <Info label="Instrutor">{teacher(b.teacherId)}</Info>}
+    {b.approvedRoomId && <Info label="Sala">{roomOptions.get(b.approvedRoomId)?.name ?? "Sala registrada"}</Info>}
+    {b.classGroupId && b.reason !== "Aula" && <Info label="Atividade">{b.reason}</Info>}
+  </>;
+  function renderBooking(b: Booking) {
+    return <article key={b.id} onClick={(event) => {
+        if ((event.target as HTMLElement).closest("button, a")) return;
+        event.currentTarget.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')?.focus();
+        setDetailId(b.id); setError("");
+      }}><Card className={`card-interactive cursor-pointer p-4 sm:p-5 ${focusId === b.id ? "ring-2 ring-skybrand-500" : ""}`}>
+        <span id={`booking-${b.id}`} />
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-3">
+          <div className="min-w-0 w-full flex-1 space-y-1 sm:w-auto">
+            <h2 className="break-words font-semibold text-ink"><button type="button" aria-haspopup="dialog"
+              aria-label={`Abrir detalhes da reserva #${b.id}: ${cardTitle(b)}`}
+              className="rounded text-left underline decoration-line underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"
+              onClick={(event) => { event.currentTarget.focus(); setDetailId(b.id); setError(""); }}>{cardTitle(b)}</button></h2>
+          </div>
+          <Badge status={b.status} label={labels[b.status]} />
+        </div>
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <dl className={fieldGrid}>
+          {subjectFields(b)}
+          <Info label={b.repeatUntil ? "Período" : "Data"}><span className="tabular-nums">{dateBR(b.startsAt)}{b.repeatUntil && ` a ${dateBR(b.repeatUntil)}`}</span></Info>
+          <Info label="Horário"><span className="tabular-nums">{b.startsAt.slice(11, 16)}–{b.endsAt.slice(11, 16)}</span></Info>
+          {b.recurrence !== "Nenhuma" && <Info label="Repetição">Semanal: {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => b.weekdaysMask ? (b.weekdaysMask & (1 << day)) !== 0 : day === new Date(b.startsAt).getDay()).join(", ")}</Info>}
+          {b.recurrence === "Nenhuma" && b.repeatUntil && <Info label="Repetição">Datas específicas no período</Info>}
+          {allocationFields(b)}
+        </dl>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {b.status === "Pendente" && <button type="button" className="btn-primary" disabled={busy} onClick={() => void choose(b)}>Escolher sala</button>}
+        </div>
+        </div>
+      </Card></article>;
+  }
   return (
     <>
       <Title title={admin ? "Reservas de salas" : "Minhas reservas"}
@@ -297,6 +390,12 @@ export function Bookings({
       {success && <div className="mb-4"><Notice type="success" message={success} onClose={() => setSuccess("")} /></div>}
       <Card className="mb-5 space-y-4 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          {semesters.length > 0 && <label className="min-w-0 sm:w-64"><span className="field-label">Semestre</span>
+            <select className="field" value={semesterId} onChange={(event) => changeSemester(event.target.value)}>
+              {[...semesters].reverse().map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {(outside.length > 0 || semesterId === outsideSemesters) && <option value={outsideSemesters}>Fora dos semestres cadastrados</option>}
+            </select>
+          </label>}
           <label className="relative min-w-0 flex-1"><span className="field-label">Buscar reserva</span>
             <Search size={17} aria-hidden="true" className="absolute bottom-3 left-3 text-muted-ink" />
             <input type="search" className="field !pl-10" value={query} onChange={(event) => setQuery(event.target.value)}
@@ -308,8 +407,8 @@ export function Bookings({
               {admin && <Field label="Instrutor"><select className="field" value={teacherFilter} onChange={(event) => setTeacherFilter(event.target.value)}>
                 <option value="">Todos os instrutores</option>{data.teachers.map((item) => <option key={item.id} value={item.id}>{item.displayName}</option>)}
               </select></Field>}
-              <Field label="Período a partir de"><input type="date" className="field" value={from} max={until || undefined} onChange={(event) => setFrom(event.target.value)} /></Field>
-              <Field label="Período até"><input type="date" className="field" value={until} min={from || undefined} onChange={(event) => setUntil(event.target.value)} /></Field>
+              <Field label="Período a partir de"><input type="date" className="field" value={from} min={semester?.startDate.slice(0, 10)} max={until || semester?.endDate.slice(0, 10)} onChange={(event) => setFrom(event.target.value)} /></Field>
+              <Field label="Período até"><input type="date" className="field" value={until} min={from || semester?.startDate.slice(0, 10)} max={semester?.endDate.slice(0, 10)} onChange={(event) => setUntil(event.target.value)} /></Field>
               <button type="button" className="btn-quiet" onClick={clearFilters}>Limpar filtros</button>
             </div>
           </details>
@@ -322,41 +421,46 @@ export function Bookings({
           </button>)}
         </div>
       </Card>
+      {semester && <p className="mb-1 text-sm text-muted-ink">{semester.name}: {dateBR(semester.startDate)} a {dateBR(semester.endDate)}</p>}
       <p role="status" className="mb-3 text-sm text-muted-ink">{list.length} {list.length === 1 ? "reserva encontrada" : "reservas encontradas"}</p>
       {!list.length ? <Card className="p-4"><Empty title={data.bookings.length ? "Nenhuma reserva encontrada" : "Sem reservas"}
-        text={data.bookings.length ? "Ajuste a busca ou os filtros para encontrar a reserva." : "Crie uma reserva para organizar os espaços da sua turma."} />
-        {data.bookings.length > 0 && <div className="flex justify-center pb-4"><button type="button" className="btn-secondary" onClick={clearFilters}>Limpar filtros</button></div>}
-      </Card> : <div className="grid gap-3">{list.map((b) => <article key={b.id} onClick={(event) => {
-        if ((event.target as HTMLElement).closest("button, a")) return;
-        event.currentTarget.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')?.focus();
-        setDetailId(b.id); setError("");
-      }}><Card className={`card-interactive cursor-pointer p-4 sm:p-5 ${focusId === b.id ? "ring-2 ring-skybrand-500" : ""}`}>
-        <span id={`booking-${b.id}`} />
-        <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-3">
-          <div className="min-w-0 w-full flex-1 space-y-1 sm:w-auto">
-            <h2 className="break-words font-semibold text-ink"><button type="button" aria-haspopup="dialog"
-              aria-label={`Abrir detalhes da reserva #${b.id}: ${b.classGroupId ? turma(b.classGroupId) : b.reason}`}
-              className="rounded text-left underline decoration-line underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"
-              onClick={(event) => { event.currentTarget.focus(); setDetailId(b.id); setError(""); }}>{b.classGroupId ? turma(b.classGroupId) : b.reason}</button></h2>
-            {b.curricularUnitId && <p className="break-words text-sm text-ink">{b.curricularUnitName || "Unidade curricular registrada"}</p>}
-            {b.curricularCapabilityId != null && b.curricularCapabilityDescription && <p className="break-words text-sm text-muted-ink">{b.curricularCapabilityDescription}</p>}
-          </div>
-          <Badge status={b.status} label={labels[b.status]} />
-        </div>
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 space-y-1 text-sm text-muted-ink">
-          <p>{dateBR(b.startsAt)}{b.repeatUntil && ` a ${dateBR(b.repeatUntil)}`} · {b.startsAt.slice(11, 16)}–{b.endsAt.slice(11, 16)}</p>
-          {b.recurrence !== "Nenhuma" && <p>Semanal: {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => b.weekdaysMask ? (b.weekdaysMask & (1 << day)) !== 0 : day === new Date(b.startsAt).getDay()).join(", ")}</p>}
-          {b.recurrence === "Nenhuma" && b.repeatUntil && <p>Datas específicas no período</p>}
-          {admin && <p className="font-medium text-ink">Instrutor: {teacher(b.teacherId)}</p>}
-          {b.approvedRoomId && <p className="font-medium text-ink">Sala: {roomOptions.get(b.approvedRoomId)?.name ?? "Sala registrada"}</p>}
-          {b.classGroupId && b.reason !== "Aula" && <p className="break-words">{b.reason}</p>}
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {b.status === "Pendente" && <button type="button" className="btn-primary" disabled={busy} onClick={() => void choose(b)}>Escolher sala</button>}
-        </div>
-        </div>
-      </Card></article>)}</div>}
+        text={data.bookings.length ? scoped.length ? "Ajuste a busca ou os filtros para encontrar a reserva." : "Não há reservas neste semestre. Selecione outro semestre." : "Crie uma reserva para organizar os espaços da sua turma."} />
+        {scoped.length > 0 && <div className="flex justify-center pb-4"><button type="button" className="btn-secondary" onClick={clearFilters}>Limpar filtros</button></div>}
+      </Card> : <div className="grid gap-3">{groupBookings(list).map(({ key, items }) => {
+        if (items.length === 1) return renderBooking(items[0]);
+        const [first] = items;
+        const dates = groupDates(items);
+        const title = cardTitle(first);
+        return <section key={key} aria-label={`Reservas agrupadas: ${title}`} className="min-w-0 space-y-3">
+          <Card className="p-4 sm:p-5">
+            <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-3">
+              <div className="min-w-0 w-full flex-1 space-y-1 sm:w-auto">
+                <h2 className="break-words font-semibold text-ink">{title}</h2>
+              </div>
+              <Badge status={first.status} label={labels[first.status]} />
+            </div>
+            <dl className={`mt-3 ${fieldGrid}`}>
+              {subjectFields(first)}
+              <Info label="Quantidade">{dates.length} {dates.length === 1 ? "data solicitada" : "datas solicitadas"} em {items.length} reservas</Info>
+              <Info label="Horário"><span className="tabular-nums">{first.startsAt.slice(11, 16)}–{first.endsAt.slice(11, 16)}</span></Info>
+              {allocationFields(first)}
+            </dl>
+            <details className="group mt-3" open={openGroups.includes(key)} onToggle={(event) => {
+              const open = event.currentTarget.open;
+              setOpenGroups((current) => open === current.includes(key) ? current : open ? [...current, key] : current.filter((item) => item !== key));
+            }}>
+              <summary className="btn-quiet min-h-11 cursor-pointer list-none">Datas solicitadas ({dates.length})<ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" /></summary>
+              <p className="mt-2 text-xs text-muted-ink">Selecione uma data para ver os detalhes e as ações da reserva.</p>
+              <ul aria-label="Datas solicitadas" className="mt-2 flex flex-wrap gap-2">{datedBookings(items).map(({ date, item, first: isFirst }) =>
+                <li key={`${item.id}-${date}`} id={isFirst ? `booking-${item.id}` : undefined}>
+                  <button type="button" aria-haspopup="dialog" aria-label={`Abrir detalhes da reserva #${item.id}: ${weekdayShort(date)}, ${dateBR(date)}`}
+                    className={`min-h-11 rounded-panel border border-line bg-canvas px-3 py-1 text-sm tabular-nums text-ink hover:border-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${focusId === item.id ? "ring-2 ring-skybrand-500" : ""}`}
+                    onClick={(event) => { event.currentTarget.focus(); setDetailId(item.id); setError(""); }}>{weekdayShort(date)}, {dateBR(date)}</button>
+                </li>)}</ul>
+            </details>
+          </Card>
+        </section>;
+      })}</div>}
       {detail && <Modal title={`Detalhes da reserva #${detail.id}`} width="max-w-3xl" onClose={() => { if (!busy) setDetailId(null); }}>
         <div className="space-y-5">
           {error && <Notice message={error} />}
@@ -405,6 +509,7 @@ export function Bookings({
       {editing && <Modal title={`Editar solicitação #${editing.id}`} onClose={() => void closeForm()}>
         <BookingForm key={editing.id} user={user} editing={editing} onCancel={() => void closeForm()} onStateChange={(state) => { formState.current = state; }} onCreated={() => {}} onSaved={() => {
           if (returnToRoomChoice) setCreatedId(editing.id);
+          else setSavedId(editing.id);
           setEditing(null); formState.current = { dirty: false, busy: false }; setBooking(null); setAvailability(null); setSuggestions([]);
           setReturnToRoomChoice(false);
           setSuccess("Solicitação atualizada.");
