@@ -126,7 +126,7 @@ public static partial class ApiEndpoints
             {
                 var proposal = new PlanProposal { SemesterPlanId = id, AssignmentId = input.AssignmentId,
                     CurricularCapabilityId = line.Input.CapabilityId > 0 ? line.Input.CapabilityId : null, WorkloadHours = line.Input.Hours,
-                    LocalCapabilityDescription = line.Input.CapabilityId < 0 ? line.CapabilityName : null,
+                    LocalCapabilityDescription = line.Input.LocalCapabilityDescription is not null || line.Input.CapabilityId < 0 ? line.CapabilityName : null,
                     WeekdaysMask = line.Input.WeekdaysMask ?? input.WeekdaysMask, ShiftId = result.Shift!.Id,
                     RoomId = line.IsEad ? null : line.Input.RoomId, IsEad = line.IsEad, FlexibleEad = line.FlexibleEad,
                     NeedsStudentComputers = line.Input.NeedsStudentComputers,
@@ -224,12 +224,13 @@ public static partial class ApiEndpoints
         var capabilities = await db.CurricularCapabilities.AsNoTracking().Where(c => c.CurricularUnitId == assignment.CurricularUnitId).ToListAsync();
         if (input.Lines.Any(l => l is null) || input.Lines.Select(l => l.CapabilityId).Distinct().Count() != input.Lines.Count || input.Lines.Any(l =>
             l.CapabilityId == 0 || (l.CapabilityId > 0
-                ? !capabilities.Any(c => c.Id == l.CapabilityId) || l.LocalCapabilityDescription is not null
+                ? !capabilities.Any(c => c.Id == l.CapabilityId) || l.LocalCapabilityDescription is not null &&
+                    PedagogicalCatalogRules.ValidateCapability(l.LocalCapabilityDescription, null, l.Hours, 1) is not null
                 : PedagogicalCatalogRules.ValidateCapability(l.LocalCapabilityDescription ?? "", null, l.Hours, 1) is not null) ||
             l.Hours <= 0 || l.Hours > 10000 || decimal.Round(l.Hours, 2) != l.Hours))
         { blocks.Add("Informe capacidades distintas da UC e CH positiva com até duas casas decimais."); return Result(); }
-        var descriptions = input.Lines.Select(l => PedagogicalCatalogRules.NormalizeKey(l.CapabilityId > 0
-            ? capabilities.Single(c => c.Id == l.CapabilityId).Description : l.LocalCapabilityDescription!)).ToList();
+        var descriptions = input.Lines.Select(l => PedagogicalCatalogRules.NormalizeKey(l.LocalCapabilityDescription ??
+            capabilities.Single(c => c.Id == l.CapabilityId).Description)).ToList();
         if (descriptions.Distinct().Count() != descriptions.Count)
         { blocks.Add("Não repita a mesma capacidade no planejamento."); return Result(); }
         foreach (var line in input.Lines)
@@ -265,7 +266,7 @@ public static partial class ApiEndpoints
         foreach (var line in input.Lines)
         {
             if (line.StartDate is DateOnly first && first > cursor) cursor = first;
-            var description = line.CapabilityId > 0 ? capabilities.Single(c => c.Id == line.CapabilityId).Description : line.LocalCapabilityDescription!.Trim();
+            var description = (line.LocalCapabilityDescription ?? capabilities.Single(c => c.Id == line.CapabilityId).Description).Trim();
             var needed = flexible ? 0 : (int)decimal.Ceiling(line.Hours / shift.PedagogicalHours.Value);
             var mask = line.WeekdaysMask ?? input.WeekdaysMask;
             var selected = line.Dates?.Order().ToList();

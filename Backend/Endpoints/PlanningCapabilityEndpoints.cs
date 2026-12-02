@@ -20,7 +20,7 @@ public static partial class ApiEndpoints
                 .FirstOrDefaultAsync(p => p.Id == proposalId && p.SemesterPlanId == id);
             if (proposal is null) return Results.NotFound();
             if (!current.IsInRole("Admin") && proposal.Assignment.TeacherId != UserId(current)) return Results.Forbid();
-            if (proposal.LocalCapabilityDescription is null || proposal.WorkloadHours is null ||
+            if (proposal.CurricularCapabilityId is not null || proposal.LocalCapabilityDescription is null || proposal.WorkloadHours is null ||
                 proposal.Status == PlanProposalStatus.Retirada)
                 return Error("Somente capacidades locais de planejamentos ativos podem ser solicitadas para a UC.");
             if (proposal.CatalogRequestStatus is CapabilityCatalogRequestStatus.Requested or CapabilityCatalogRequestStatus.Approved)
@@ -46,7 +46,7 @@ public static partial class ApiEndpoints
             if (decision == "approve" && proposal.CatalogRequestStatus == CapabilityCatalogRequestStatus.Approved)
                 return Results.Ok(new { proposal.RegisteredCapabilityId });
             if (proposal.CatalogRequestStatus != CapabilityCatalogRequestStatus.Requested ||
-                proposal.Status == PlanProposalStatus.Retirada || proposal.LocalCapabilityDescription is null ||
+                proposal.Status == PlanProposalStatus.Retirada || proposal.CurricularCapabilityId is not null || proposal.LocalCapabilityDescription is null ||
                 proposal.WorkloadHours is null || proposal.Assignment.CurricularUnitId is not int unitId)
                 return Results.Conflict(new ApiError("Não há solicitação pendente válida para esta capacidade."));
             if (decision == "approve")

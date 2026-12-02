@@ -163,3 +163,10 @@ Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), respo
 - Data: 2026-11-30. Situação: **Proposta** (aguarda confirmação do responsável pelo produto).
 - A edição de nome, e-mail e matrícula do docente é restrita ao Admin. A matrícula é opcional (pedido do produto em 2026-11-30), texto de até 30 caracteres e única quando informada. Trocar o e-mail muda o login e encerra as sessões do docente.
 - Em aberto: formato oficial e inclusão na importação/exportação. A migration `TeacherRegistrationNumber` precisa ser aplicada no ambiente autorizado.
+
+## Planejamento — formulário e modais (2026-12-02)
+
+- **Confirmada pelo responsável:** Criar planejamento abre Escolher a UC e recolhe Meus planejamentos. Trocar UC e avançar/voltar continuam na página.
+- Nova capacidade, filtros, detalhes, novo recurso e detalhes do recurso usam modais. Remover recurso usa lixeira sem confirmação e altera apenas o preenchimento atual.
+- A descrição das capacidades cadastradas pode ser ajustada na proposta, preservando o vínculo e os requisitos da capacidade original. O catálogo da UC não é modificado. Inclusão no catálogo continua restrita às capacidades adicionais e depende da decisão do Admin.
+- Aprovação, publicação, calendário, conflitos e permissões mantêm as validações existentes. Sem mudança no esquema do banco.

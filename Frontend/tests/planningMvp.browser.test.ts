@@ -22,7 +22,10 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
       weekday: null, isEad: false, capabilities: [{ id: 40, description: "Desenvolver a capacidade", requiredHours: 8, remainingHours: 4, resources: [{resourceCatalogItemId:9,quantity:2}] }] }]);
     await evaluate("document.getElementById('planning-tab-reservations').click()");
     assert.equal(await evaluate("document.querySelector('.planning-composer-shell').open"), false);
-    await evaluate("document.querySelector('.planning-composer-shell').open = true");
+    await evaluate("adminTest.click('Criar planejamento')");
+    await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: "Turma sintética", unitName: "UC sintética", plannedHours: 8,
+      weekday: null, isEad: false, capabilities: [{ id: 40, description: "Desenvolver a capacidade", requiredHours: 8, remainingHours: 4, resources: [{resourceCatalogItemId:9,quantity:2}] }] }]);
+    await waitFor("document.querySelector('.planning-composer-shell').open && !document.querySelector('.planning-list').open");
     await waitFor("!!document.querySelector('.planning-composer input[type=number]')");
     assert.equal(await evaluate("document.querySelector('.planning-flow-steps [aria-current=step]').textContent.includes('Escolher a UC')"), true);
     assert.equal(await evaluate("document.querySelector('.planning-capability input').getClientRects().length"), 0);
@@ -37,7 +40,21 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     assert.equal(await evaluate("(() => { const input = document.querySelector('.planning-composer input[type=number]'); input.stepUp(); return input.value; })()"), "8.01");
     assert.equal(await evaluate("(() => { const input = document.querySelector('.planning-composer input[type=number]'); input.stepDown(); return input.value; })()"), "8");
     assert.equal(await evaluate("document.querySelector('.planning-composer select').value"), "20");
-    assert.equal(await evaluate("document.querySelector('.planning-resource input').value"), "2");
+    assert.equal(await evaluate("document.querySelector('.planning-resource-details').textContent.includes('2')"), true);
+    await evaluate("document.querySelector('.planning-resource-details').click()");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    assert.equal(await evaluate("document.querySelector('[role=dialog] input').value"), "2");
+    await evaluate("(() => {const field=document.querySelector('[role=dialog] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'3'); field.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    await evaluate("adminTest.click('Salvar recurso')");
+    await waitFor("!document.querySelector('[role=dialog]') && document.querySelector('.planning-resource-details').textContent.includes('3')");
+    await evaluate("adminTest.click('Novo recurso')");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate("adminTest.click('Cancelar')");
+    await evaluate("adminTest.click('Filtros')");
+    await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Filtros dos planejamentos')");
+    await evaluate("adminTest.click('Ver resultados')");
+    await waitFor("!document.querySelector('[role=dialog]')");
+    await evaluate("document.querySelector('.planning-list').open=false");
     for (const theme of ['light', 'dark']) for (const width of [375, 1440]) {
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
       await command('Emulation.setDeviceMetricsOverride', { width, height: 1100, deviceScaleFactor: 1, mobile: width === 375 });
@@ -48,10 +65,11 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
       const shot = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
       await writeFile(join(screenshots, `formulario-${theme}-${width}.png`), Buffer.from(shot.data, 'base64'));
     }
-    await evaluate("document.querySelector('.planning-resource button').click(); [...document.querySelectorAll('.planning-weekday-choices label')].find(label => label.textContent.trim() === 'Qua').querySelector('input').click()");
-    await evaluate("document.querySelector('.planning-capability-resources').open = true; adminTest.click('Selecionar recurso')");
-    await waitFor("document.querySelector('.planning-resource select')?.value === '0'");
-    await evaluate("adminTest.click('Conferir datas e ambientes')");
+    await evaluate("document.querySelector('.planning-resource .planning-icon-button').click(); [...document.querySelectorAll('.planning-weekday-choices label')].find(label => label.textContent.trim() === 'Qua').querySelector('input').click()");
+    await evaluate("adminTest.click('Novo recurso')");
+    await waitFor("document.querySelector('[role=dialog] select')?.value === ''");
+    await evaluate("adminTest.click('Cancelar')");
+    await evaluate("adminTest.click('Próxima etapa')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/prepare')");
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.lines[0].hours"), 8);
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.lines[0].weekdaysMask"), 10);
@@ -179,7 +197,7 @@ test("calendário seleciona datas avulsas e respeita CH, feriados e cancelamento
     await waitFor("!!document.querySelector('[data-date]')");
     await evaluate("adminTest.click('Limpar seleção'); [...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Cancelar').click()");
     await waitFor("!document.querySelector('[role=dialog]')");
-    await evaluate("adminTest.click('Conferir datas e ambientes')");
+    await evaluate("adminTest.click('Próxima etapa')");
     await waitFor("adminTest.pending.some(r=>r.path.endsWith('/prepare'))");
     const sent = await evaluate<{dates:string[];weekdaysMask:number}>("adminTest.calls.find(r=>r.path.endsWith('/prepare')).body.lines[0]");
     assert.deepEqual(sent.dates, ['2027-01-04','2027-01-06','2027-01-18']);
@@ -242,8 +260,9 @@ test("MVP: capacidade local em UC vazia, solicitação e decisão do catálogo",
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 2, proposals });
     await reply('/api/semester-plans/1/history', []);
     if (proposals.length) {
+      await waitFor("!!document.querySelector('.planning-proposal-actions button')");
+      await evaluate("adminTest.click('Ver detalhes')");
       await waitFor("!!document.querySelector('.planning-proposal-details')");
-      await evaluate("document.querySelectorAll('.planning-proposal-details:not([open]) > summary').forEach(item => item.click())");
     }
   };
   const capture = async (name: string, selector: string) => {
@@ -263,12 +282,17 @@ test("MVP: capacidade local em UC vazia, solicitação e decisão do catálogo",
     await evaluate("document.querySelector('.planning-composer-shell').open = true; adminTest.click('Continuar')");
     await waitFor("document.body.innerText.includes('Esta UC ainda não tem capacidades')");
     await evaluate("adminTest.click('Nova capacidade')");
-    await waitFor("document.activeElement?.matches('.planning-capability input[type=text]')");
-    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Conferir datas e ambientes').disabled"), true);
-    await evaluate("(() => {const field=document.querySelector('.planning-capability input[type=text]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Capacidade adicional'); field.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    await waitFor("document.activeElement?.matches('[role=dialog] input')");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Próxima etapa').disabled"), true);
+    await evaluate("(() => {const field=document.querySelector('[role=dialog] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Capacidade adicional'); field.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    await evaluate("adminTest.click('Adicionar capacidade')");
+    await waitFor("!document.querySelector('[role=dialog]') && document.querySelectorAll('.planning-capability').length === 1");
     await evaluate("adminTest.click('Nova capacidade')");
+    await waitFor("!!document.querySelector('[role=dialog] input')");
+    await evaluate("(() => {const field=document.querySelector('[role=dialog] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Outra capacidade'); field.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    await evaluate("adminTest.click('Adicionar capacidade')");
     await waitFor("document.querySelectorAll('.planning-capability').length === 2");
-    await waitFor("document.activeElement === document.querySelectorAll('.planning-capability input[type=text]')[1]");
+    await waitFor("!document.querySelector('[role=dialog]')");
     await evaluate("document.querySelectorAll('.planning-capability-remove')[1].focus()");
     await waitFor("document.activeElement === document.querySelectorAll('.planning-capability-remove')[1]");
     await command('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r'});
@@ -278,8 +302,8 @@ test("MVP: capacidade local em UC vazia, solicitação e decisão do catálogo",
     assert.equal(await evaluate("document.activeElement?.textContent"), 'Nova capacidade');
     assert.equal(await evaluate("document.body.innerText.includes('Remover capacidade adicional')"), false);
     await capture('formulario', '.planning-composer');
-    assert.equal(await evaluate("(() => {const button=document.querySelector('.planning-capability-remove').getBoundingClientRect(); const header=document.querySelector('.planning-capability-summary').getBoundingClientRect(); return button.width>=44 && button.height>=44 && Math.abs(button.right-header.right)<2 && Math.abs(button.top-header.top)<2;})()"), true);
-    await evaluate("adminTest.click('Conferir datas e ambientes')");
+    assert.equal(await evaluate("(() => {const button=document.querySelector('.planning-capability-remove').getBoundingClientRect(); return button.width>=44 && button.height>=44;})()"), true);
+    await evaluate("adminTest.click('Próxima etapa')");
     await waitFor("adminTest.pending.some(r=>r.path.endsWith('/prepare'))");
     assert.equal(await evaluate("adminTest.calls.find(r=>r.path.endsWith('/prepare')).body.lines[0].localCapabilityDescription"), 'Capacidade adicional');
     assert.equal(await evaluate("adminTest.calls.find(r=>r.path.endsWith('/prepare')).body.lines[0].capabilityId"), -1);
@@ -301,9 +325,9 @@ test("MVP: capacidade local em UC vazia, solicitação e decisão do catálogo",
     await waitFor("document.body.innerText.includes('Adicionar à UC')");
     await capture('revisao', '.planning-catalog-request');
     await evaluate("adminTest.click('Adicionar à UC')");
-    await waitFor("!!document.querySelector('[role=dialog]')");
-    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('4 h')"), true);
-    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Adicionar à UC').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText.includes('4 h')"), true);
+    await evaluate("[...[...document.querySelectorAll('[role=dialog]')].at(-1).querySelectorAll('button')].find(button => button.textContent.trim() === 'Adicionar à UC').click()");
     await reply('/api/semester-plans/1/proposals/101/catalog-decision?decision=approve', { registeredCapabilityId: 90 });
     await load([{ ...proposal, catalogRequestStatus: 'Approved', registeredCapabilityId: 90 }]);
     await waitFor("document.body.innerText.includes('Capacidade cadastrada na UC')");

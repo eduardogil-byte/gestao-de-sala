@@ -26,7 +26,9 @@ test("dias da semana recalculam sugestões e substituem datas manuais anteriores
     }]});
     await reply('/api/semester-plans/1/history', []);
     await reply('/api/semester-plans/options?semesterId=1', []);
-    await evaluate("document.querySelector('.planning-proposal-details > summary').click(); adminTest.click('Editar')");
+    await evaluate("adminTest.click('Ver detalhes')");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate("adminTest.click('Editar')");
     await reply('/api/semester-plans/options?semesterId=1', [{id: 30, classGroupId: 20, className: 'Turma', unitName: 'UC',
       plannedHours: 8, weekday: null, isEad: false, pedagogicalHours: 4,
       capabilities: [{id: 40, description: 'Capacidade', requiredHours: 8}]}]);
@@ -76,14 +78,14 @@ test("prévia de datas reinicia após recurso vazio e calendário abre mesmo se 
     await evaluate("document.querySelector('.planning-composer-shell').open=true; adminTest.click('Continuar')");
     await waitFor(`adminTest.pending.some(r => r.path === '${path}')`);
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Escolher dias').disabled"), false);
-    await evaluate("document.querySelector('.planning-capability-resources').open=true; document.querySelector('.planning-capability-resources > button').click()");
+    await evaluate("document.querySelector('.planning-checkbox input').click()");
     await waitFor(`adminTest.calls.filter(r => r.path === '${path}').length === 2`);
     await reply(path, suggestion('2027-01-04'));
     assert.equal(await evaluate("document.querySelector('.planning-selected-days').innerText.includes('04/01/2027')"), false);
     await reply(path, suggestion('2027-01-11'));
     await waitFor("document.querySelector('.planning-selected-days').innerText.includes('11/01/2027')");
     assert.equal(await evaluate("document.body.innerText.includes('Calculando datas')"), false);
-    await evaluate("document.querySelector('.planning-resource button').click()");
+    await evaluate("document.querySelector('.planning-checkbox input').click()");
     await reply(path, {error: 'Falha ao sugerir datas'}, 500);
     await waitFor("document.body.innerText.includes('Falha ao sugerir datas')");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Escolher dias').disabled"), false);
@@ -109,7 +111,7 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
     input.dispatchEvent(new Event('input', {bubbles:true}));
   })()`);
-  const checkDisabled = () => evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Conferir datas e ambientes').disabled");
+  const checkDisabled = () => evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Próxima etapa').disabled");
   try {
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 1, proposals: [] });
@@ -139,7 +141,7 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     assert.equal(await evaluate("document.querySelector('.planning-capability input[type=number]').value"), '6');
     await evaluate("document.querySelector('.planning-weekday-choices input:checked').click()");
     assert.equal(await checkDisabled(), true);
-    await evaluate("document.querySelector('.planning-weekday-choices input').click(); adminTest.click('Conferir datas e ambientes')");
+    await evaluate("document.querySelector('.planning-weekday-choices input').click(); adminTest.click('Próxima etapa')");
     await reply('/api/semester-plans/1/prepare', { allowed: false, blocks: ['Datas em conflito. Escolha outros dias.'], warnings: [], lines: [] });
     await waitFor("document.activeElement?.getAttribute('role') === 'alert'");
     assert.equal(await evaluate("document.querySelector('.planning-step-title').textContent"), 'Organizar as aulas');
@@ -164,9 +166,10 @@ test("revisão recolhe detalhes, exige motivo e mantém publicação separada", 
       startDate: '2027-01-04', endDate: '2027-01-11', status: 'Enviada',
     }] });
     await reply('/api/semester-plans/1/history', []);
+    await waitFor("!!document.querySelector('.planning-proposal-actions button')");
+    assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
+    await evaluate("adminTest.click('Ver detalhes')");
     await waitFor("!!document.querySelector('.planning-proposal-details')");
-    assert.equal(await evaluate("document.querySelector('.planning-proposal-details').open"), false);
-    await evaluate("document.querySelector('.planning-proposal-details > summary').click()");
     assert.equal(await evaluate("document.querySelector('.planning-rejection').open"), false);
     assert.equal(await evaluate("document.querySelector('.planning-rejection input').checkVisibility()"), false);
     await evaluate("document.querySelector('.planning-rejection > summary').click()");
@@ -207,13 +210,15 @@ test("editar abre na organização das aulas e salvar mantém o rascunho", { ski
     }] });
     await reply('/api/semester-plans/1/history', []);
     await reply('/api/semester-plans/options?semesterId=1', options);
-    await evaluate("document.querySelector('.planning-proposal-details > summary').click(); adminTest.click('Editar')");
+    await evaluate("adminTest.click('Ver detalhes')");
+    await waitFor("!!document.querySelector('.planning-proposal-details')");
+    await evaluate("adminTest.click('Editar')");
     await reply('/api/semester-plans/options?semesterId=1', options);
     await waitFor("document.activeElement?.textContent === 'Organizar as aulas'");
     assert.equal(await evaluate("document.querySelector('.planning-composer-shell').open"), true);
     assert.equal(await evaluate("document.querySelector('.planning-capability input[type=number]').value"), '6');
     assert.equal(await evaluate("document.querySelector('.planning-capability input[type=date]').value"), '2027-01-06');
-    await evaluate("adminTest.click('Conferir datas e ambientes')");
+    await evaluate("adminTest.click('Próxima etapa')");
     await waitFor("adminTest.pending.some(r => r.path.endsWith('/prepare'))");
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.replaceProposalId"), 101);
     await reply('/api/semester-plans/1/prepare', { allowed: true, blocks: [], warnings: [], lines: [{

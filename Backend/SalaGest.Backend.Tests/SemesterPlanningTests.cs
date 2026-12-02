@@ -959,6 +959,32 @@ public sealed class SemesterPlanningTests
         Assert.Equal(busy, conflicts.ContainsKey(new(2027, 3, 8)));
     }
 
+    [Fact]
+    public async Task CatalogCapabilityDescriptionCanBeAdjustedOnlyInTheProposal()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host, ead: true, flexible: true);
+        var plan = await host.CreatePlan(); host.AsTeacher();
+        object Input(string description, int capabilityId) => new {
+            assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 2,
+            lines = new[] { new { capabilityId, localCapabilityDescription = description, hours = 4, useResourceOverrides = true } }
+        };
+        foreach (var description in new[] { " ", new string('a', 301) })
+            Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", Input(description, capabilities[0]))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", Input("Descrição ajustada", 999999))).StatusCode);
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", Input("Descrição ajustada", capabilities[0]))).EnsureSuccessStatusCode();
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var proposal = await db.PlanProposals.SingleAsync();
+        Assert.Equal(capabilities[0], proposal.CurricularCapabilityId);
+        Assert.Equal("Descrição ajustada", proposal.LocalCapabilityDescription);
+        Assert.Equal("Primeira", (await db.CurricularCapabilities.SingleAsync(c => c.Id == capabilities[0])).Description);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{proposal.Id}/catalog-request", null)).StatusCode);
+        (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{proposal.Id}/submit", null)).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+    }
+
     private static async Task<int[]> ConfigurePreparation(Host host, bool ead = false, bool flexible = false)
     {
         using var scope = host.App.Services.CreateScope();
