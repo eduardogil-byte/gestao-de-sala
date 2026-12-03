@@ -292,8 +292,6 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       <Title
         title="Ambientes"
         action={admin ? <>
-            {onImport && <><button type="button" className="btn-secondary" onClick={() => onImport("Ambientes")}>Importar ambientes</button>
-              <button type="button" className="btn-secondary" onClick={() => onImport("Recursos")}>Importar recursos</button></>}
             <button className="btn-primary" disabled={opening} onClick={() => void open()}>
               <Plus size={17} /> Novo ambiente
             </button>
