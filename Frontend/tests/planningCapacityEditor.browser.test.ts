@@ -4,6 +4,13 @@ import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
 test("capacidade no modal salva, valida duplicidade e descarta alterações", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture();
+  const checkComposerHeight = async () => {
+    assert.equal(await evaluate(`(() => {
+      const card = document.querySelector('.planning-composer');
+      return Math.abs(card.getBoundingClientRect().height - Math.max(320, innerHeight - 410)) < 2
+        && card.scrollWidth <= card.clientWidth;
+    })()`), true, 'As etapas mantêm a mesma altura sem transbordamento horizontal');
+  };
   const reply = async (path: string, body: unknown) => {
     await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
     await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)})`);
@@ -26,6 +33,7 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
         await command('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width === 375 });
         await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
         await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        await checkComposerHeight();
         assert.equal(await evaluate(`(() => {
           const card = document.querySelector('.planning-composer').getBoundingClientRect();
           const fields = document.querySelector('.planning-class-unit-fields').getBoundingClientRect();
@@ -74,6 +82,7 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
         await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
         await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
         await evaluate("document.querySelector('.planning-capability-edit').click()");
+        await checkComposerHeight();
         assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth"), true);
         assert.equal(await evaluate("document.querySelector('.planning-capability-modal input[type=text]').value"), 'Capacidade existente');
         assert.equal(await evaluate("document.activeElement === document.querySelector('.planning-capability-modal input[type=text]')"), true);
@@ -93,6 +102,7 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
       return list.scrollHeight > list.clientHeight && list.scrollTop > 0;
     })()`), true);
     await evaluate("adminTest.click('Conferir aulas e salas')");
+    await checkComposerHeight();
     await reply('/api/semester-plans/1/prepare', { allowed: true,
       warnings: ['Distribuição da UC: 24 de 40 h; confira a diferença antes de publicar.', 'Confira os recursos necessários.'], blocks: [],
       lines: [{ capabilityId: 40, capabilityName: 'Capacidade existente', hours: 8, meetings: 2, isEad: false, flexibleEad: false,
@@ -119,6 +129,7 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
           return dates.top >= meta.bottom && card.scrollWidth <= card.clientWidth;
         })()`), true, `Datas abaixo dos encontros e sem transbordamento em ${theme}/${width}`);
         assert.equal(await evaluate("document.querySelector('.planning-review-capability').querySelector('details') === null"), true);
+        await checkComposerHeight();
         await evaluate("document.querySelector('.planning-review-capability-summary').click()");
         assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth"), true);
         await evaluate("adminTest.click('Fechar')");

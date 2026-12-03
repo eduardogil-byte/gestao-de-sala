@@ -41,7 +41,5 @@ export function SemesterCalendar({ start, end, selected, events, disabled, onTog
         </button>;
       })}
     </div>
-    <p className="text-xs text-muted-ink">Clique para selecionar ou desselecionar datas. Dias com ponto possuem ocorrência.</p>
-    {events.some(event => event.kind === 'Unavailable') && <p className="text-xs text-muted-ink">Datas riscadas: instrutor ou turma ocupado neste turno.</p>}
   </section>;
 }
