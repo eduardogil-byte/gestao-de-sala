@@ -491,7 +491,9 @@ test("integrações administrativas usam contratos existentes e preservam estado
       assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true);
       await capture("instrutores-mobile-lista");
       await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-      await evaluate("adminTest.input('Buscar instrutor', 'Docente 0'); adminTest.select('Instrutor', 't0')");
+      await evaluate("adminTest.input('Buscar instrutor', 'Docente 0')");
+      await waitFor("!!document.querySelector('[role=option]')");
+      await evaluate("document.querySelector('[role=option]').click()");
       await waitFor("document.body.innerText.includes('de ocupações efetivas no semestre')");
       assert.equal(await evaluate("document.body.innerText.includes('na semana de')"), true);
       assert.equal(await evaluate("[...document.querySelectorAll('.card')].some(card => card.textContent.includes('Carga semestral') && card.textContent.includes('8 h'))"), true);
