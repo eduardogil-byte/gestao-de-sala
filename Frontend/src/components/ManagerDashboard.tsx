@@ -47,7 +47,6 @@ function Summary({ report, semesterName }: { report: SemesterIndicators; semeste
 }
 
 function RoomLine({ room, code, onTimeline }: { room: RoomIndicator; code?: string | null; onTimeline: (roomId: number) => void }) {
-  const within = room.occupiedWithinCapacityHours ?? (room.capacityHours !== null && room.availableHours !== null ? room.capacityHours - room.availableHours : null);
   return <div className="border-b border-line py-4 space-y-2 last:border-b-0">
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
       <div><b className="text-ink">{code ? `${code} · ` : ""}{room.roomName}</b><span className="ml-2 text-muted-ink">{roomKind(room.kind)}</span></div>
@@ -59,28 +58,31 @@ function RoomLine({ room, code, onTimeline }: { room: RoomIndicator; code?: stri
       <span>Disponíveis: {hours(room.capacityHours === null ? null : room.availableHours)}</span>
       <button type="button" className="btn-quiet !min-h-9 !px-2 !py-1 text-skybrand-700" onClick={() => onTimeline(room.roomId)}>Ver cronograma</button>
     </div>
-    <details className="text-xs text-muted-ink">
-      <summary className="cursor-pointer py-2 font-semibold text-ink">Detalhes do ambiente</summary>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-ink">
-        <span>Horas ocupadas na capacidade: {hours(room.capacityHours === null ? null : within)} / {hours(room.capacityHours)}</span>
-        <span>Registros físicos: {hours(room.physicalOccupiedHours)}</span><span>Disponíveis: {hours(room.availableHours)}</span>
-        {room.daysWithOccupations !== undefined && <span>Dias com ocupações: {room.daysWithOccupations}</span>}
-        <span>Dias possíveis: {room.eligibleDays ?? "Não comprovados"}</span>
-        <span>Dias livres: {room.unoccupiedDays ?? "Não comprovados"}</span>
-        {room.occupiedEligibleDays != null && <span>Dias ocupados elegíveis: {room.occupiedEligibleDays}</span>}
-        {room.unoccupiedSlots !== undefined && room.unoccupiedSlots !== null && <span>Turnos livres: {room.unoccupiedSlots}</span>}
-        {room.outsideCapacityHours !== null && room.outsideCapacityHours > 0 && <span>Fora da capacidade letiva: {hours(room.outsideCapacityHours)}</span>}
-        {room.unclassifiedOccupations > 0 && <span>{room.unclassifiedOccupations} ocupação(ões) sem turno classificável</span>}
-        <button type="button" className="text-skybrand-700 font-semibold underline focus-visible:outline focus-visible:outline-2" onClick={() => onTimeline(room.roomId)}>Ver cronograma</button>
-      </div>
-      {room.shifts.length > 0 && <div className="grid gap-2 sm:grid-cols-3" aria-label={`Ocupação por turno de ${room.roomName}`}>
-        {room.shifts.map((shift) => <div key={shift.shiftId} className="text-xs">
-          <p>{shift.shiftName} · Taxa individual: {provenPercent(shift.capacityHours, shift.occupancyPercent)}</p>
-          <span className="text-muted-ink">{hours(shift.occupiedHours)} ocupadas · {hours(shift.availableHours)} disponíveis</span>
-        </div>)}
-      </div>}
-    </details>
   </div>;
+}
+
+export function RoomDetails({ room, onTimeline }: { room: RoomIndicator; onTimeline?: (roomId: number) => void }) {
+  const within = room.occupiedWithinCapacityHours ?? (room.capacityHours !== null && room.availableHours !== null ? room.capacityHours - room.availableHours : null);
+  return <>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-ink">
+      <span>Horas ocupadas na capacidade: {hours(room.capacityHours === null ? null : within)} / {hours(room.capacityHours)}</span>
+      <span>Registros físicos: {hours(room.physicalOccupiedHours)}</span><span>Disponíveis: {hours(room.availableHours)}</span>
+      {room.daysWithOccupations !== undefined && <span>Dias com ocupações: {room.daysWithOccupations}</span>}
+      <span>Dias possíveis: {room.eligibleDays ?? "Não comprovados"}</span>
+      <span>Dias livres: {room.unoccupiedDays ?? "Não comprovados"}</span>
+      {room.occupiedEligibleDays != null && <span>Dias ocupados elegíveis: {room.occupiedEligibleDays}</span>}
+      {room.unoccupiedSlots !== undefined && room.unoccupiedSlots !== null && <span>Turnos livres: {room.unoccupiedSlots}</span>}
+      {room.outsideCapacityHours !== null && room.outsideCapacityHours > 0 && <span>Fora da capacidade letiva: {hours(room.outsideCapacityHours)}</span>}
+      {room.unclassifiedOccupations > 0 && <span>{room.unclassifiedOccupations} ocupação(ões) sem turno classificável</span>}
+      {onTimeline && <button type="button" className="text-skybrand-700 font-semibold underline focus-visible:outline focus-visible:outline-2" onClick={() => onTimeline(room.roomId)}>Ver cronograma</button>}
+    </div>
+    {room.shifts.length > 0 && <div className="mt-2 grid gap-2 sm:grid-cols-3" aria-label={`Ocupação por turno de ${room.roomName}`}>
+      {room.shifts.map((shift) => <div key={shift.shiftId} className="text-xs">
+        <p>{shift.shiftName} · Taxa individual: {provenPercent(shift.capacityHours, shift.occupancyPercent)}</p>
+        <span className="text-muted-ink">{hours(shift.occupiedHours)} ocupadas · {hours(shift.availableHours)} disponíveis</span>
+      </div>)}
+    </div>}
+  </>;
 }
 
 export function OccupancyView({ report, onTimeline, onOpportunity, roomType = "", roomCodes = {}, semesterName }: { report: SemesterIndicators; onTimeline: (roomId: number) => void; onOpportunity?: (roomId: number) => void; roomType?: string; roomCodes?: Record<number, string | null | undefined>; semesterName?: string }) {
