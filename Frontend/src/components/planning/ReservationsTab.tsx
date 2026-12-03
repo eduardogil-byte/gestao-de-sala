@@ -1,6 +1,6 @@
 // Origem: features/reservations/ManagerPlanning.tsx (aba Reservas)
-import { useState, type ReactNode } from "react";
-import { Building2, CalendarDays, ClipboardCheck } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Building2, CalendarDays, ChevronDown, ClipboardCheck } from "lucide-react";
 import { useData } from "../../lib/data";
 import { hour, localDate } from "../../lib/utils";
 import type { AgendaOccupation, Booking, Semester, User } from "../../types";
@@ -26,9 +26,13 @@ export function bookingRow(data: AppData, booking: Booking, occupations: AgendaO
   };
 }
 
-export function ReservationsTab({ semester, user, occupations, loading, onOpenBookings, children }: {
-  semester: Semester; user: User; occupations: AgendaOccupation[]; loading: boolean; onOpenBookings?: () => void; children: ReactNode;
+export function ReservationsTab({ semester, user, occupations, loading, onOpenBookings, children, composerVisible }: {
+  semester: Semester; user: User; occupations: AgendaOccupation[]; loading: boolean; onOpenBookings?: () => void; children: ReactNode; composerVisible?: boolean;
 }) {
+  const dailyList = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (composerVisible && dailyList.current) dailyList.current.open = false;
+  }, [composerVisible]);
   const { data } = useData();
   const admin = user.roles.includes("Admin");
   const [filters, setFilters] = useState({ classId: "", teacherId: "", status: "", modality: "" });
@@ -92,7 +96,7 @@ export function ReservationsTab({ semester, user, occupations, loading, onOpenBo
 
   return <div className="planning-request-flow">
     {children}
-    <details className="planning-reference-more"><summary>Reservas cotidianas · {all.length} registros</summary>
+    <details ref={dailyList} className="courses-panel planning-section planning-list planning-daily-list"><summary className="planning-list-heading"><span>Reservas cotidianas</span><small>{all.length} registros</small><ChevronDown size={20} aria-hidden="true" /></summary>
     <div className="planning-reference-tip">Reservas presenciais válidas são confirmadas diretamente, sem aprovação individual do gestor.{onOpenBookings && <> Criação e escolha de sala ficam em <button type="button" className="planning-text-button" onClick={onOpenBookings}>Reservas</button>.</>}</div>
     <section className="courses-panel planning-section" id="planning-requests">
       <div className="curriculum-section-head"><div><h3>Reservas realizadas pelos instrutores</h3><p>Use Ver detalhes para consultar uma reserva.</p></div><span className="planning-reference-status is-pending">{visible.length} de {all.length} registros</span></div>

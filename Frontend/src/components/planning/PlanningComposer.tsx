@@ -54,7 +54,8 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   const [roomPickerId, setRoomPickerId] = useState<number | null>(null);
   const [resourceEditor, setResourceEditor] = useState<{ capabilityId: number; index: number | null; resourceId: string; quantity: string } | null>(null);
   const [resourceError, setResourceError] = useState("");
-  const [newCapability, setNewCapability] = useState<{ description: string; hours: string } | null>(null);
+  const [capabilityDraft, setCapabilityDraft] = useState<Line | null>(null);
+  const [capabilityDetailId, setCapabilityDetailId] = useState<number | null>(null);
   const [capabilityError, setCapabilityError] = useState("");
   const errorRef = useRef<HTMLDivElement>(null);
   const addCapabilityButton = useRef<HTMLButtonElement>(null);
@@ -115,7 +116,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
       needsStudentComputers: false, resources: (c.resources ?? []).map(r => ({ ...r })),
       weekdaysMask: 1 << (item.weekday ?? 1), useResourceOverrides: true })) ?? []);
   }
-  function update(id: number, value: Partial<Line>) { invalidate(); setLines(old => old.map(l => l.capabilityId === id ? { ...l, ...value } : l)); }
+  function update(id: number, value: Partial<Line>) { if (capabilityDraft?.capabilityId === id) { setCapabilityDraft(old => old ? { ...old, ...value } : old); return; } invalidate(); setLines(old => old.map(l => l.capabilityId === id ? { ...l, ...value } : l)); }
   function openResource(line: Line, index: number | null) {
     const resource = index === null ? undefined : line.resources[index];
     setResourceError("");
@@ -123,7 +124,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   }
   function saveResource() {
     if (!resourceEditor) return;
-    const line = lines.find(item => item.capabilityId === resourceEditor.capabilityId);
+    const line = capabilityDraft?.capabilityId === resourceEditor.capabilityId ? capabilityDraft : lines.find(item => item.capabilityId === resourceEditor.capabilityId);
     const resourceId = Number(resourceEditor.resourceId);
     const quantity = Number(resourceEditor.quantity);
     if (!line || !catalog.some(item => item.id === resourceId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000) {
@@ -137,6 +138,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
     setResourceEditor(null);
   }
   function toggleWeekday(id: number, day: number) {
+    if (capabilityDraft?.capabilityId === id) { setCapabilityDraft({ ...capabilityDraft, weekdaysMask: capabilityDraft.weekdaysMask ^ (1 << day), dates: undefined }); return; }
     invalidate();
     setLines(old => old.map(line => line.capabilityId === id
       ? { ...line, weekdaysMask: line.weekdaysMask ^ (1 << day), dates: undefined }
@@ -145,7 +147,14 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   const hoursPerMeeting = option?.pedagogicalHours ?? 4;
   const requiredMeetings = (line: Line) => option?.flexibleEad ? 0 : Math.ceil(line.hours / hoursPerMeeting);
   const datesFor = (line: Line) => line.dates ?? datePreview?.lines.find(item => item.capabilityId === line.capabilityId)?.dates.map(day => day.date) ?? [];
-  const calendarLine = lines.find(line => line.capabilityId === calendarId);
+  const capabilityDetail = lines.find(line => line.capabilityId === capabilityDetailId);
+  const capabilityName = (line: Line) => line.localCapabilityDescription || option?.capabilities.find(c => c.id === line.capabilityId)?.description || "Nova capacidade";
+  const capabilityDays = (line: Line) => {
+    if (option?.flexibleEad) return "Sem horário fixo";
+    const days = line.dates?.length ? line.dates.reduce((mask, date) => mask | (1 << new Date(`${date}T12:00:00`).getDay()), 0) : line.weekdaysMask;
+    return ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => days & (1 << day)).join(" · ") || "Dias não definidos";
+  };
+  const calendarLine = capabilityDraft?.capabilityId === calendarId ? capabilityDraft : lines.find(line => line.capabilityId === calendarId);
   const roomLine = preview?.lines.find(line => line.capabilityId === roomPickerId);
   function closeCalendar() { calendarRequest.current++; setCalendarId(null); }
   async function openCalendar(line: Line) {
@@ -167,30 +176,34 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
     update(calendarLine.capabilityId, { dates: [...calendarDates].sort(), weekdaysMask: calendarDates.reduce((days, date) => days | (1 << new Date(`${date}T12:00:00`).getDay()), 0) });
     closeCalendar();
   }
-  function addCapability() {
-    if (!option || !newCapability) return;
-    const description = newCapability.description.trim();
-    const hours = Number(newCapability.hours);
-    if (!description || description.length > 300 || !Number.isFinite(hours) || hours <= 0 || hours > 10000 || Math.abs(hours * 100 - Math.round(hours * 100)) > .000001) {
+  function saveCapability() {
+    if (!option || !capabilityDraft) return;
+    const description = (capabilityDraft.localCapabilityDescription ?? option.capabilities.find(c => c.id === capabilityDraft.capabilityId)?.description ?? "").trim();
+    const hours = capabilityDraft.hours;
+    if (!description || description.length > 300 || !Number.isFinite(hours) || hours < 0 || hours > 10000 || Math.abs(hours * 100 - Math.round(hours * 100)) > .000001) {
       setCapabilityError("Informe a descrição e uma carga horária válida, com até duas casas decimais."); return;
     }
-    if (lines.some(line => (line.localCapabilityDescription ?? option.capabilities.find(c => c.id === line.capabilityId)?.description ?? "").trim().toLocaleLowerCase() === description.toLocaleLowerCase())) {
+    if (capabilityDraft.resources.some(resource => !Number.isInteger(resource.quantity) || resource.quantity < 1 || resource.quantity > 100000)) {
+      setCapabilityError("Informe uma quantidade inteira entre 1 e 100000 para cada recurso."); return;
+    }
+    if (lines.some(line => line.capabilityId !== capabilityDraft.capabilityId && (line.localCapabilityDescription ?? option.capabilities.find(c => c.id === line.capabilityId)?.description ?? "").trim().toLocaleLowerCase() === description.toLocaleLowerCase())) {
       setCapabilityError("Esta capacidade já está na lista."); return;
     }
+    const catalogDescription = option.capabilities.find(c => c.id === capabilityDraft.capabilityId)?.description;
+    const saved = { ...capabilityDraft, localCapabilityDescription: capabilityDraft.localCapabilityDescription === undefined && description === catalogDescription ? undefined : description };
     invalidate();
-    setLines(old => [...old, { capabilityId: Math.min(0, ...old.map(l => l.capabilityId)) - 1,
-      localCapabilityDescription: description, hours, roomId: null, needsStudentComputers: false,
-      startDate: old[old.length - 1]?.startDate ?? startDate,
-      weekdaysMask: old[old.length - 1]?.weekdaysMask ?? mask, useResourceOverrides: true,
-      resources: (option.resources ?? []).map(r => ({ ...r })) }]);
-    setNewCapability(null);
+    setLines(old => old.some(line => line.capabilityId === saved.capabilityId) ? old.map(line => line.capabilityId === saved.capabilityId ? saved : line) : [...old, saved]);
+    setCapabilityDraft(null);
   }
-  const payload = () => ({ assignmentId: Number(assignmentId), startDate: lines.filter(line => line.hours > 0).map(line => line.startDate).sort()[0] ?? startDate, weekdaysMask: mask,
-    lines: lines.filter(l => l.hours > 0).map(l => ({ ...l, resources: l.resources.filter(r => r.resourceCatalogItemId > 0) })), replaceProposalId: editing?.id ?? null });
-  const datePayload = JSON.stringify(payload());
+  const previewLines = !capabilityDraft ? lines : lines.some(line => line.capabilityId === capabilityDraft.capabilityId)
+    ? lines.map(line => line.capabilityId === capabilityDraft.capabilityId ? capabilityDraft : line)
+    : [...lines, capabilityDraft];
+  const payload = (source = lines) => ({ assignmentId: Number(assignmentId), startDate: source.filter(line => line.hours > 0).map(line => line.startDate).sort()[0] ?? startDate, weekdaysMask: mask,
+    lines: source.filter(l => l.hours > 0).map(l => ({ ...l, resources: l.resources.filter(r => r.resourceCatalogItemId > 0) })), replaceProposalId: editing?.id ?? null });
+  const datePayload = JSON.stringify(payload(previewLines));
   useEffect(() => {
-    if (!option || preview || option.flexibleEad || !lines.some(line => line.hours > 0) ||
-      lines.some(line => line.hours > 0 && (!line.startDate || !line.weekdaysMask || line.capabilityId < 0 && !line.localCapabilityDescription?.trim()))) {
+    if (!option || preview || option.flexibleEad || !previewLines.some(line => line.hours > 0) ||
+      previewLines.some(line => line.hours > 0 && (!line.startDate || !line.weekdaysMask || line.capabilityId < 0 && !line.localCapabilityDescription?.trim()))) {
       setDatesLoading(false);
       return;
     }
@@ -248,7 +261,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
     !Number.isFinite(l.hours) || l.hours < 0 || l.hours > 10000 || l.hours > 0 &&
     (!option.flexibleEad && (!l.startDate || l.startDate < semester.startDate || l.startDate > semester.endDate || !l.weekdaysMask) || (l.capabilityId < 0 || l.localCapabilityDescription !== undefined) && !l.localCapabilityDescription?.trim()));
   const stepLabels = ["Escolher a UC", "Organizar as aulas", "Conferir e enviar"];
-  return <section className="courses-panel planning-section planning-composer" aria-label="Preparar proposta">
+  return <section className={`courses-panel planning-section planning-composer planning-composer-step-${step}`} aria-label="Preparar proposta">
     <ol className="planning-flow-steps" aria-label="Etapas do preenchimento">{stepLabels.map((label, index) =>
       <li key={label} className={index < step ? "is-done" : ""} aria-current={step === index ? "step" : undefined}><span aria-hidden="true">{index < step ? <Check size={16} /> : index + 1}</span>{label}</li>)}</ol>
     <h3 ref={stepTitle} tabIndex={-1} className="planning-step-title">{stepLabels[step]}</h3>
@@ -256,25 +269,93 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
       {error && <div ref={errorRef} role="alert" tabIndex={-1} className="course-error">{error}</div>}
       {!options.length && <p>Nenhuma UC ativa atribuída neste semestre. Solicite a atribuição ao Admin.</p>}
       <fieldset disabled={busy} hidden={step === 2} className="planning-composer-fields">
-        <div hidden={step !== 0}>
-        <div className="grade-filters">
+        <div hidden={step !== 0} className="planning-unit-step">
+        <div className="grade-filters planning-class-unit-fields">
           <label>Turma<select value={classId} onChange={e => { setClassId(e.target.value); const units = options.filter(o => String(o.classGroupId) === e.target.value); chooseUnit(units.length === 1 ? String(units[0].id) : ""); }}><option value="">Selecione</option>{classes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
           <label>UC<select value={assignmentId} onChange={e => chooseUnit(e.target.value)}><option value="">Selecione</option>{options.filter(o => String(o.classGroupId) === classId).map(o => <option key={o.id} value={o.id}>{o.unitName}</option>)}</select></label>
         </div>
-        <div className="sgp-actions"><button type="button" className="course-primary" disabled={!option} onClick={() => goToStep(1)}>Continuar</button></div>
         </div>
         <div hidden={step !== 1}>
-        {option && <p className="planning-days-summary">{option.className} · {option.unitName} <button type="button" className="planning-text-button" onClick={() => goToStep(0)}>Trocar UC</button></p>}
+        {option && <p className="planning-days-summary">{option.className} · {option.unitName}</p>}
         {option && <>
           <div className="planning-workload-summary"><p><strong>{formatNumber(lines.reduce((sum, l) => sum + (Number(l.hours) || 0), 0))} h</strong> de {option.plannedHours ?? "—"} h · {option.alreadyPlannedHours ?? 0} h já planejadas{option.isEad && " · EAD sem sala"}</p>
             <InfoTooltip label="Sobre a distribuição da CH">As capacidades seguem a ordem da lista. Use 0 h para planejar depois. Cada encontro usa {formatNumber(hoursPerMeeting)} h do turno; o último pode ter CH parcial.</InfoTooltip></div>
           {datesError && <p role="alert" className="course-error">{datesError}</p>}
           {!lines.length && <p className="academic-note">Esta UC ainda não tem capacidades. Adicione uma para começar.</p>}
-          {lines.map(line => <div className="planning-capability-row" key={`${assignmentId}:${line.capabilityId}`}><details className="planning-capability" open={lines.length === 1 || line.capabilityId < 0}>
-            <summary className={`planning-capability-summary${line.capabilityId < 0 ? " has-delete" : ""}`}><strong>{line.localCapabilityDescription || option.capabilities.find(c => c.id === line.capabilityId)?.description || "Nova capacidade"}</strong><span>{formatNumber(line.hours)} h</span>
-            </summary>
+          <div className="planning-capability-list" role="region" aria-label="Capacidades planejadas" tabIndex={0}>
+          {lines.map(line => <div className="planning-capability-row" key={line.capabilityId}>
+            <button type="button" className="planning-capability-summary planning-capability-edit" onClick={() => setCapabilityDetailId(line.capabilityId)}>
+              <strong>{capabilityName(line)}</strong><span>{formatNumber(line.hours)} h</span>
+              <small>{option.flexibleEad ? "Sem horário fixo" : `${capabilityDays(line)} · A partir de ${dateLabel(line.startDate)}`}</small>
+            </button>
+            {line.capabilityId < 0 && <button type="button" className="planning-icon-button" aria-label={`Excluir capacidade: ${line.localCapabilityDescription}`} onClick={() => { invalidate(); setLines(old => old.filter(l => l.capabilityId !== line.capabilityId)); addCapabilityButton.current?.focus(); }}><Trash2 size={18} aria-hidden="true" /></button>}
+          </div>)}
+          </div>
+        </>}
+
+        </div>
+      </fieldset>
+      {step === 0 && <footer className="planning-composer-footer"><div className="sgp-actions"><button type="button" className="course-primary" disabled={busy || !option} onClick={() => goToStep(1)}>Continuar</button></div></footer>}
+      {step === 1 && <footer className="planning-composer-footer">
+        {option && <div className="planning-add-capability"><button ref={addCapabilityButton} type="button" className="course-secondary" disabled={busy || lines.length >= 100} onClick={() => { setCapabilityError(""); setCapabilityDraft({ capabilityId: Math.min(0, ...lines.map(l => l.capabilityId)) - 1, localCapabilityDescription: "", hours: 4,
+          startDate: lines[lines.length - 1]?.startDate ?? startDate, weekdaysMask: lines[lines.length - 1]?.weekdaysMask ?? mask,
+          roomId: null, needsStudentComputers: false, useResourceOverrides: true, resources: (option.resources ?? []).map(r => ({ ...r })) }); }}>Nova capacidade</button></div>}
+        <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => goToStep(0)}>Voltar</button>
+        <button type="button" className="course-primary" disabled={busy || !canCheck} onClick={() => void check()}>{busy ? "Conferindo…" : "Conferir aulas e salas"}</button></div>
+      </footer>}
+      {preview && <div className="planning-conference">
+        <p className="planning-days-summary">{option?.className} · {option?.unitName}</p>
+        {preview.warnings.filter(message => message !== "A UC não consta nas habilitações do instrutor; confira com a coordenação.").map((message, i) => <p key={i} className="academic-note" role="status">{message}</p>)}
+        {preview.lines.map(line => <article key={line.capabilityId} className="planning-capability">
+          <strong>{line.capabilityName} · {formatNumber(line.hours)} h</strong>
+          <p>{line.flexibleEad ? "EAD sem horário fixo" : `${line.meetings} encontro(s) · ${dateLabel(line.startDate)} a ${dateLabel(line.endDate)}`}</p>
+          {line.isEad ? <p>EAD · sem sala</p> : <div className="planning-room-summary">
+            <div><span className="planning-days-summary">Sala sugerida</span><strong>{line.rooms.find(room => room.id === lines.find(row => row.capabilityId === line.capabilityId)?.roomId)?.name ?? "Nenhuma sala disponível"}</strong>
+              {line.rooms.filter(room => room.id === lines.find(row => row.capabilityId === line.capabilityId)?.roomId).map(room => <p key={room.id} className="planning-days-summary">{roomCompatibility(room)} · Livre em todas as datas</p>)}</div>
+            <button type="button" className="course-secondary" disabled={busy} onClick={() => setRoomPickerId(line.capabilityId)}>Escolher sala</button>
+          </div>}
+          <details><summary>Datas e justificativas</summary><ul>{line.dates.map(d => <li key={d.date}>{dateLabel(d.date)} · {formatNumber(d.hours)} h pedagógicas</li>)}</ul>{line.rooms.filter(r => r.reasons.length).map(room => <p key={room.id}><strong>{room.name}:</strong> {room.reasons.join("; ")}</p>)}</details>
+        </article>)}
+      </div>}
+      {preview && <footer className="planning-composer-footer planning-review-footer"><div className="sgp-actions">
+        <div className="planning-secondary-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => { setPreview(null); goToStep(1); }}>Voltar</button><button type="button" className="course-secondary" disabled={busy || !canSave} onClick={() => void save(false)}>Salvar rascunho</button></div>
+        <button type="button" className="course-primary" disabled={busy || !canSave} onClick={() => void save(true)}>{busy ? "Salvando…" : "Enviar para revisão"}</button>
+      </div></footer>}
+      {editing && <button type="button" className="course-secondary" disabled={busy} onClick={onCancel}>Cancelar correção</button>}
+      {capabilityDetail && <Modal title="Detalhes da capacidade" onClose={() => setCapabilityDetailId(null)} width="max-w-2xl"
+        footer={<div className="flex flex-wrap justify-end gap-3"><button type="button" className="course-secondary" onClick={() => setCapabilityDetailId(null)}>Fechar</button><button type="button" className="course-primary" onClick={() => {
+          setCapabilityError(""); setCapabilityDraft({ ...capabilityDetail, resources: capabilityDetail.resources.map(r => ({ ...r })) }); setCapabilityDetailId(null);
+        }}>Editar</button></div>}>
+        <div className="planning-capability-detail">
+          <div className="planning-capability-detail-intro">
+            <p className="planning-capability-description">{capabilityName(capabilityDetail)}</p>
+            <p className="planning-capability-context">{option?.className}<span>{option?.unitName}</span></p>
+          </div>
+          <dl className="planning-capability-facts">
+            <div><dt>Horas planejadas</dt><dd>{formatNumber(capabilityDetail.hours)} h</dd></div>
+            {!option?.flexibleEad && <div><dt>Encontros previstos</dt><dd>{requiredMeetings(capabilityDetail)}</dd></div>}
+          </dl>
+          <section className="planning-capability-detail-section" aria-label="Dias das aulas">
+            <h3>Dias das aulas</h3>
+            <dl className="planning-capability-schedule">
+              <div><dt>Dias</dt><dd>{capabilityDays(capabilityDetail)}</dd></div>
+              {!option?.flexibleEad && <div><dt>A partir de</dt><dd>{dateLabel(capabilityDetail.startDate)}</dd></div>}
+            </dl>
+            {!option?.flexibleEad && <>{datesLoading ? <p role="status" className="planning-capability-note">Calculando datas…</p> : datesFor(capabilityDetail).length > 0 ?
+              <details className="planning-capability-dates"><summary>Ver datas {capabilityDetail.dates ? "escolhidas" : "sugeridas"} ({datesFor(capabilityDetail).length})</summary><div className="flex flex-wrap gap-2">{datesFor(capabilityDetail).map(date => <span className="planning-date-chip" key={date}>{dateLabel(date)}</span>)}</div></details>
+              : <p className="planning-capability-note">{datesError ? "Não foi possível sugerir as datas. Confira os dias em Editar." : "As datas serão definidas ao conferir as aulas."}</p>}</>}
+          </section>
+          {!option?.isEad && <section className="planning-capability-detail-section" aria-label="Recursos da capacidade"><h3>Recursos</h3>
+            {capabilityDetail.resources.length ? <ul className="planning-capability-detail-resources">{capabilityDetail.resources.map(resource => <li key={resource.resourceCatalogItemId}><span>{catalog.find(item => item.id === resource.resourceCatalogItemId)?.name ?? "Recurso indisponível"}</span><span className="planning-resource-quantity">{resource.quantity} {resource.quantity === 1 ? "unidade" : "unidades"}</span></li>)}</ul> : <p className="planning-capability-note">Nenhum recurso adicionado.</p>}
+            <p className="planning-capability-computers">{capabilityDetail.needsStudentComputers ? "Requer um computador por aluno." : "Não requer um computador por aluno."}</p>
+          </section>}
+        </div>
+      </Modal>}
+      {capabilityDraft && option && <Modal title={lines.some(l => l.capabilityId === capabilityDraft.capabilityId) ? "Editar capacidade" : "Nova capacidade"} onClose={() => setCapabilityDraft(null)} width="max-w-2xl">
+        <div className="planning-capability-modal planning-resource-form min-w-0 w-full">
+          {((line: Line) => <>              <label>Descrição da capacidade<input type="text" autoFocus maxLength={300} value={line.localCapabilityDescription ?? option.capabilities.find(c => c.id === line.capabilityId)?.description ?? ""} onChange={e => update(line.capabilityId, { localCapabilityDescription: e.target.value })} /></label>
             <div className="planning-capability-main">
-              <div className="planning-capability-hours"><label>Horas planejadas<input type="number" min="0" max="10000" step="0.01" value={line.hours} onChange={e => update(line.capabilityId, { hours: Number(e.target.value) })} /></label>
+              <div className="planning-capability-hours"><label>Horas planejadas<input type="number" min="0" max="10000" step="4" value={line.hours} onChange={e => update(line.capabilityId, { hours: Number(e.target.value) })} /></label>
                 {!option.flexibleEad && <label>A partir de<input type="date" value={line.startDate} min={semester.startDate} max={semester.endDate} onChange={e => update(line.capabilityId, { startDate: e.target.value })} /></label>}
                 <p className="planning-days-summary planning-meeting-count">{option.flexibleEad ? "Sem horário fixo" : line.dates ? `${line.dates.length} de ${requiredMeetings(line)} encontros` : `${requiredMeetings(line)} ${requiredMeetings(line) === 1 ? "encontro estimado" : "encontros estimados"}`}</p>
                 {!option.flexibleEad && line.hours > 0 && <><p className="planning-days-summary planning-selected-days" aria-live="polite">{datesLoading ? "Calculando datas…" :
@@ -286,57 +367,33 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
               </div></div>
             {!option.flexibleEad && <div className="planning-weekday-settings">
             <fieldset className="planning-weekday-choices"><legend>{option.weekday != null ? "Dia definido na atribuição" : "Repetir por dia da semana"}</legend>{["Seg", "Ter", "Qua", "Qui", "Sex"].map((day, i) => <label key={day}><input type="checkbox" disabled={option.weekday != null} checked={!!(line.weekdaysMask & (1 << (i + 1)))} onChange={() => toggleWeekday(line.capabilityId, i + 1)} />{day}</label>)}</fieldset>
-            {lines.length > 1 && line === lines[0] && option.weekday == null && <button type="button" className="planning-text-button" onClick={() => { invalidate(); setLines(old => old.map(l => ({ ...l, weekdaysMask: line.weekdaysMask, dates: undefined }))); }}>Usar estes dias nas outras capacidades</button>}
+
             </div>}
-            <details className="planning-adjustments" open={line.capabilityId < 0}>
-              <summary>Ajustar detalhes</summary>
-              <label>Descrição da capacidade<input type="text" autoFocus={line.capabilityId < 0} maxLength={300} value={line.localCapabilityDescription ?? option.capabilities.find(c => c.id === line.capabilityId)?.description ?? ""} onChange={e => update(line.capabilityId, { localCapabilityDescription: e.target.value })} /></label>
+            <div className="planning-adjustments">
+
               {!option.flexibleEad && datesFor(line).length > 0 && <details className="planning-all-dates"><summary>Ver todas as datas ({datesFor(line).length})</summary><div className="flex flex-wrap gap-2">{datesFor(line).map(date => <span className="planning-date-chip" key={date}>{dateLabel(date)}</span>)}</div></details>}
-            {!option.isEad && <section className="planning-capability-resources" aria-label="Recursos da capacidade">
-              <div className="planning-resource-heading"><h4>Recursos ({line.resources.length})</h4><button type="button" className="course-secondary" onClick={() => openResource(line, null)}>Novo recurso</button></div>
-              <div className="planning-resource-columns" aria-hidden="true"><span>Recurso</span><span>Quantidade</span><span /></div>
-              {line.resources.map((resource, index) => <div className="planning-resource" key={resource.resourceCatalogItemId}>
-                <button type="button" className="planning-resource-details" aria-label={`Detalhes do recurso ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "indisponível"}`} onClick={() => openResource(line, index)}><span>{catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "Recurso indisponível"}</span><span>{resource.quantity}</span></button>
-                <button type="button" className="planning-icon-button" aria-label={`Remover recurso ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "indisponível"}`} onClick={() => update(line.capabilityId, { resources: line.resources.filter((_, i) => i !== index) })}><Trash2 size={18} aria-hidden="true" /></button>
-              </div>)}
+            {!option.isEad && <details className="planning-capability-resources" aria-label="Recursos da capacidade">
+              <summary>Recursos ({line.resources.length})</summary>
+              <div className="planning-resource-heading"><button type="button" className="course-secondary" onClick={() => openResource(line, null)}>Novo recurso</button></div>
+              {line.resources.length > 0 && <div className="w-full min-w-0 overflow-hidden rounded-panel border border-line">
+                <table className="planning-capability-resource-table w-full table-fixed text-left text-sm text-ink">
+                  <caption className="sr-only">Recursos da capacidade</caption>
+                  <thead className="bg-canvas"><tr className="border-b border-line"><th scope="col" className="p-3 font-semibold">Recurso</th><th scope="col" className="w-28 px-2 py-3 font-semibold">Quantidade</th><th scope="col" className="w-14 px-1 py-3"><span className="sr-only">Ações</span></th></tr></thead>
+                  <tbody className="divide-y divide-line bg-surface">{line.resources.map((resource, index) => <tr key={resource.resourceCatalogItemId}>
+                    <th scope="row" className="break-words p-3 font-medium"><button type="button" className="min-h-11 text-left" aria-label={`Detalhes do recurso ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "indisponível"}`} onClick={() => openResource(line, index)}>{catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "Recurso indisponível"}</button></th>
+                    <td className="px-2 py-3"><input aria-label={`Quantidade de ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "recurso"}`} type="number" min={1} max={100000} step={1} required value={resource.quantity} onChange={event => { setCapabilityError(""); update(line.capabilityId, { resources: line.resources.map((item, i) => i === index ? { ...item, quantity: Number(event.target.value) } : item) }); }} /></td>
+                    <td className="px-1 py-3"><button type="button" className="planning-icon-button" aria-label={`Remover recurso ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "indisponível"}`} onClick={() => update(line.capabilityId, { resources: line.resources.filter((_, i) => i !== index) })}><Trash2 size={18} aria-hidden="true" /></button></td>
+                  </tr>)}</tbody>
+                </table>
+              </div>}
               {!line.resources.length && <p className="planning-days-summary">Nenhum recurso adicionado.</p>}
               <label className="planning-checkbox"><input type="checkbox" checked={line.needsStudentComputers} onChange={e => update(line.capabilityId, { needsStudentComputers: e.target.checked })} />Um computador por aluno</label>
-            </section>}
-            </details>
-          </details>
-            {line.capabilityId < 0 && <button type="button" className="course-secondary planning-capability-remove" title="Excluir capacidade adicional" aria-label={`Excluir capacidade adicional: ${line.localCapabilityDescription || "Nova capacidade"}`} onClick={() => {
-              invalidate(); setLines(old => old.filter(l => l.capabilityId !== line.capabilityId)); addCapabilityButton.current?.focus();
-            }}><Trash2 size={18} aria-hidden="true" /></button>}
-          </div>)}
-          <div className="planning-add-capability"><button ref={addCapabilityButton} type="button" className="course-secondary" disabled={lines.length >= 100} onClick={() => { setCapabilityError(""); setNewCapability({ description: "", hours: "4" }); }}>Nova capacidade</button></div>
-        </>}
-        <div className="sgp-actions"><button type="button" className="course-secondary" onClick={() => goToStep(0)}>Voltar</button>
-        <button type="button" className="course-primary" disabled={!canCheck} onClick={() => void check()}>{busy ? "Conferindo…" : "Conferir aulas e salas"}</button></div>
-        </div>
-      </fieldset>
-      {preview && <div className="planning-conference">
-        <p className="planning-days-summary">{option?.className} · {option?.unitName}</p>
-        {preview.warnings.map((message, i) => <p key={i} className="academic-note" role="status">{message}</p>)}
-        {preview.lines.map(line => <article key={line.capabilityId} className="planning-capability">
-          <strong>{line.capabilityName} · {formatNumber(line.hours)} h</strong>
-          <p>{line.flexibleEad ? "EAD sem horário fixo" : `${line.meetings} encontro(s) · ${dateLabel(line.startDate)} a ${dateLabel(line.endDate)}`}</p>
-          {line.isEad ? <p>EAD · sem sala</p> : <div className="planning-room-summary">
-            <div><span className="planning-days-summary">Sala sugerida</span><strong>{line.rooms.find(room => room.id === lines.find(row => row.capabilityId === line.capabilityId)?.roomId)?.name ?? "Nenhuma sala disponível"}</strong>
-              {line.rooms.filter(room => room.id === lines.find(row => row.capabilityId === line.capabilityId)?.roomId).map(room => <p key={room.id} className="planning-days-summary">{roomCompatibility(room)} · Livre em todas as datas</p>)}</div>
-            <button type="button" className="course-secondary" disabled={busy} onClick={() => setRoomPickerId(line.capabilityId)}>Escolher sala</button>
-          </div>}
-          <details><summary>Datas e justificativas</summary><ul>{line.dates.map(d => <li key={d.date}>{dateLabel(d.date)} · {formatNumber(d.hours)} h pedagógicas</li>)}</ul>{line.rooms.filter(r => r.reasons.length).map(room => <p key={room.id}><strong>{room.name}:</strong> {room.reasons.join("; ")}</p>)}</details>
-        </article>)}
-        <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => { setPreview(null); goToStep(1); }}>Voltar ao preenchimento</button><button type="button" className="course-secondary" disabled={busy || !canSave} onClick={() => void save(false)}>Salvar rascunho</button><button type="button" className="course-primary" disabled={busy || !canSave} onClick={() => void save(true)}>{busy ? "Salvando…" : "Enviar para revisão"}</button></div>
-      </div>}
-      {editing && <button type="button" className="course-secondary" disabled={busy} onClick={onCancel}>Cancelar correção</button>}
-      {newCapability && <Modal title="Nova capacidade" onClose={() => setNewCapability(null)} width="max-w-lg">
-        <form className="planning-resource-form" onSubmit={event => { event.preventDefault(); addCapability(); }}>
-          <label>Descrição da capacidade<input required maxLength={300} value={newCapability.description} onChange={event => setNewCapability({ ...newCapability, description: event.target.value })} /></label>
-          <label>Carga horária (h)<input type="number" required min="0.01" max="10000" step="0.01" value={newCapability.hours} onChange={event => setNewCapability({ ...newCapability, hours: event.target.value })} /></label>
+            </details>}
+            </div>
+          </>)(capabilityDraft)}
           {capabilityError && <p role="alert" className="course-error">{capabilityError}</p>}
-          <div className="sgp-actions"><button type="button" className="course-secondary" onClick={() => setNewCapability(null)}>Cancelar</button><button type="submit" className="course-primary">Adicionar capacidade</button></div>
-        </form>
+          <div className="sgp-actions"><button type="button" className="course-secondary" onClick={() => setCapabilityDraft(null)}>Cancelar</button><button type="button" className="course-primary" onClick={saveCapability}>Salvar capacidade</button></div>
+        </div>
       </Modal>}
       {resourceEditor && <Modal title={resourceEditor.index === null ? "Novo recurso" : "Detalhes do recurso"} onClose={() => setResourceEditor(null)} width="max-w-lg">
         <form className="planning-resource-form" onSubmit={event => { event.preventDefault(); saveResource(); }}>

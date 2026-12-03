@@ -134,7 +134,6 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
           <Checkbox label="Software crítico" checked={software.critical} onChange={(critical) => setDraft({ ...draft, software: draft.software.map((row) => row.softwareId === software.softwareId ? { ...row, critical } : row) })} />
           <button type="button" className="btn-quiet text-[var(--color-remove-ink)]" aria-label={`Remover requisito de software ${data.software.find((s) => s.id === software.softwareId)?.name ?? software.softwareId}`} onClick={() => setDraft((current) => current && ({ ...current, software: current.software.filter((row) => row.softwareId !== software.softwareId) }))}>Remover</button>
         </fieldset>)}
-        <p className="muted">As alterações serão aplicadas ao salvar.</p>
       </fieldset>
     </>}
     {!onClose && actions}

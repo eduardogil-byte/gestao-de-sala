@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { put, read } from "../lib/api";
 import { resultMessage } from "../lib/utils";
 import { Busy, Field, Modal, Notice, SubmitButton, useUnsavedChanges } from "./UI";
+import { InfoTooltip } from "./InfoTooltip";
 import type { ResourceCatalogItem } from "../types";
 
 type Requirement = { resourceCatalogItemId: number; name: string; category: string; quantity: number };
@@ -43,26 +44,34 @@ export function UnitResourceRequirements({ path, admin, title = "Recursos da UC"
     {admin && <SubmitButton form={formId} busy={busy} disabled={loading || !loaded}>Salvar recursos da UC</SubmitButton>}
   </>;
   const content = <form id={formId} className="space-y-4" onSubmit={(event) => void save(event)}>
-    {context && <p className="font-medium text-ink break-words">{context}</p>}
-    <p className="muted">Recursos necessários para a UC, considerados junto aos requisitos específicos de cada capacidade.</p>
+    {(context || loaded && rows.length === 0) && <div className="flex items-center gap-2">
+      {context && <p className="min-w-0 font-medium text-ink break-words">{context}</p>}
+      {loaded && rows.length === 0 && <InfoTooltip label="Aviso sobre os recursos da UC">Nenhum recurso configurado para esta UC. Compatibilidade técnica não comprovada.</InfoTooltip>}
+    </div>}
     {loading && <Busy />}{error && <Notice message={error} />}{success && <Notice type="success" message={success} />}
-    {loaded && rows.length === 0 && <Notice type="info" message="Nenhum recurso configurado para esta UC. Compatibilidade técnica não comprovada." />}
-    {loaded && !admin && rows.length > 0 && <ul className="divide-y divide-line">{rows.map((row) => <li key={row.resourceCatalogItemId} className="py-3 text-sm break-words"><strong>{row.name}</strong> · {row.category}<p className="muted">Quantidade: {row.quantity}</p></li>)}</ul>}
-    {loaded && admin && <fieldset disabled={busy} className="space-y-3">
-      {rows.map((row) => <div key={row.resourceCatalogItemId} className="grid gap-3 rounded-panel border border-line p-3 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
-        <p className="text-ink font-medium">{row.name} <span className="muted">· {row.category}</span></p>
-        <Field label={`Quantidade necessária de ${row.name}`}><input className="field" type="number" min={1} max={100000} required value={row.quantity}
+    {loaded && <fieldset disabled={busy} className="min-w-0 space-y-3">
+      {rows.length > 0 && <div className="overflow-hidden rounded-panel border border-line">
+        <table className="w-full table-fixed text-left text-sm text-ink">
+          <caption className="sr-only">Recursos necessários para a UC</caption>
+          <thead className="bg-canvas"><tr className="border-b border-line">
+            <th scope="col" className="p-3 font-semibold">Recurso</th>
+            <th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Quantidade</th>
+            {admin && <th scope="col" className="w-20 px-2 py-3 text-center font-semibold">Ações</th>}
+          </tr></thead>
+          <tbody className="divide-y divide-line bg-surface">{rows.map((row) => <tr key={row.resourceCatalogItemId}>
+            <th scope="row" className="break-words p-3 font-medium"><span>{row.name}</span><span className="mt-1 block text-xs font-normal text-muted-ink">{row.category}</span></th>
+            <td className="px-2 py-3">{admin ? <input aria-label={`Quantidade necessária de ${row.name}`} className="field min-h-11 w-full" type="number" min={1} max={100000} step={1} required value={row.quantity}
           onChange={(event) => setRows((current) => current.map((item) => item.resourceCatalogItemId === row.resourceCatalogItemId
-            ? { ...item, quantity: Number(event.target.value) } : item))} /></Field>
-        <button type="button" className="btn-quiet text-[var(--color-remove-ink)]" aria-label={`Remover ${row.name}`} onClick={() => setRows((current) => current.filter((item) => item.resourceCatalogItemId !== row.resourceCatalogItemId))}>Remover</button>
-      </div>)}
-      <p className="muted">Para recursos sem contagem, use quantidade 1 (presença).</p>
+            ? { ...item, quantity: Number(event.target.value) } : item))} /> : row.quantity}</td>
+            {admin && <td className="px-2 py-3 text-center"><button type="button" className="btn-quiet min-h-11 px-1 text-[var(--color-remove-ink)]" aria-label={`Remover ${row.name}`} onClick={() => setRows((current) => current.filter((item) => item.resourceCatalogItemId !== row.resourceCatalogItemId))}>Remover</button></td>}
+          </tr>)}</tbody>
+        </table>
+      </div>}
       {admin && <Field label="Adicionar recurso do catálogo"><select className="field" value="" onChange={(event) => {
         const item = catalog.find((candidate) => candidate.id === Number(event.target.value));
         if (item) setRows((current) => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]);
       }}><option value="">Selecione</option>{catalog.filter((item) => item.active && !rows.some((row) => row.resourceCatalogItemId === item.id))
         .map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}</select></Field>}
-      <p className="muted">As alterações serão aplicadas ao salvar.</p>
     </fieldset>}
     {!onClose && actions}
   </form>;

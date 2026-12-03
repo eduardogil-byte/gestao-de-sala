@@ -107,22 +107,22 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, semest
   const [endDate, setEndDate] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [structuredEdit, setStructuredEdit] = useState<PlanningEdit | null>(null);
-  const composerShell = useRef<HTMLDetailsElement>(null);
+  const [composerVisible, setComposerVisible] = useState(false);
   const planningList = useRef<HTMLDetailsElement>(null);
   const [composerVersion, setComposerVersion] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
   const openComposer = useRef(false);
   useEffect(() => {
-    if (plan && openComposer.current && composerShell.current) {
-      composerShell.current.open = true;
+    if (plan && openComposer.current) {
+      setComposerVisible(true);
       if (planningList.current) planningList.current.open = false;
       openComposer.current = false;
     }
   });
   useEffect(() => {
-    if (structuredEdit && composerShell.current) {
-      composerShell.current.open = true;
+    if (structuredEdit) {
+      setComposerVisible(true);
       if (planningList.current) planningList.current.open = false;
     }
   }, [structuredEdit]);
@@ -296,9 +296,9 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, semest
   const proposalArea = <div className="planning-main-flow">
     {filtersDialog}
     {!(ready && plan) ? <section className="courses-panel planning-section">{unavailable}</section> : <>
-      <details className="planning-composer-shell" ref={composerShell} onToggle={event => { if (event.currentTarget.open && planningList.current) planningList.current.open = false; }}><summary className="planning-fold-summary">{structuredEdit ? "Corrigir planejamento" : "Novo planejamento"}</summary>
-        <PlanningComposer key={structuredEdit?.id ?? `new-${composerVersion}`} planId={plan.id} semester={semester} editing={structuredEdit} onCancel={() => { setStructuredEdit(null); if (composerShell.current) composerShell.current.open = false; }} onSaved={async submitted => { if (composerShell.current) composerShell.current.open = false; await load(semesterId); await reload(); setSuccess(submitted ? "Enviado para revisão." : "Rascunho salvo."); }} />
-      </details>
+      {composerVisible && <div className="planning-composer-shell">
+        <PlanningComposer key={structuredEdit?.id ?? `new-${composerVersion}`} planId={plan.id} semester={semester} editing={structuredEdit} onCancel={() => { setStructuredEdit(null); setComposerVisible(false); }} onSaved={async submitted => { setComposerVisible(false); await load(semesterId); await reload(); setSuccess(submitted ? "Enviado para revisão." : "Rascunho salvo."); }} />
+      </div>}
       {editingId && assignments.length > 0 && <section className="courses-panel planning-section">
         <div className="curriculum-section-head"><div><h3>{editingId ? `Editar proposta #${editingId}` : "Nova proposta"}</h3><p>Selecione a atribuição, o ambiente e o período. Salvar mantém a proposta em rascunho.</p></div></div>
         <div className="grade-filters sgp-form">
@@ -318,7 +318,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, semest
         <summary className="planning-list-heading"><span>{admin ? "Planejamentos para revisão" : "Meus planejamentos"}</span><button type="button" className="course-secondary planning-filter-button" onClick={event => { event.preventDefault(); event.stopPropagation(); setFiltersOpen(true); }}>Filtros</button><ChevronDown size={20} aria-hidden="true" /></summary>
         {admin && approved > 0 && <div className="sgp-head-tools"><button type="button" className="course-secondary" onClick={() => onTab("grade")}>Conferir publicação ({approved})</button></div>}
         <div className="planning-section-body sgp-proposals">
-          {visible.length === 0 && <p className="planning-empty">{proposals.length ? "Nenhum planejamento neste filtro." : "Use Novo planejamento para começar."}</p>}
+          {visible.length === 0 && <p className="planning-empty">{proposals.length ? "Nenhum planejamento neste filtro." : "Use Criar planejamento para começar."}</p>}
           {groups.map(group => <details className="planning-group" open key={`${group[0].classGroupId}:${group[0].curricularUnitId}:${group[0].teacherId}`}>
             <summary className="planning-group-heading"><strong>{className(group[0].classGroupId)} · {group[0].shiftName}</strong><span>{data.assignments.find(a => a.id === group[0].assignmentId)?.disciplineName ?? `UC ${group[0].curricularUnitId}`} · {group.filter(item => item.status !== "Retirada" && item.status !== "Rejeitada").reduce((sum, item) => sum + (item.workloadHours ?? 0), 0)} h planejadas{admin && ` · ${teacherName(group[0].teacherId)}`}</span></summary>
           {group.map((item) => { const assignment = data.assignments.find((row) => row.id === item.assignmentId); return <article key={item.id} className="reservation-panel sgp-proposal">
@@ -416,7 +416,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, semest
     {!loading && !loaded && <button type="button" className="course-secondary sgp-retry" onClick={() => void load(semesterId)}>Tentar novamente</button>}
     {panel("overview", <OverviewTab semester={semester} occupations={agenda.items} agendaReady={!agenda.loading && !agenda.error} grade={grade} proposals={proposals} issueCount={issues.reduce((total, item) => total + item.occurrences.length, 0)} gradeStatus={gradeStatus} onTab={onTab} />)}
     {panel("preparation", <PreparationTab semester={semester} user={user} units={units} issues={issues} onOpen={onOpen} />)}
-    {panel("reservations", <ReservationsTab semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} onOpenBookings={onOpen && (() => onOpen("bookings"))}>{proposalArea}</ReservationsTab>)}
+    {panel("reservations", <ReservationsTab composerVisible={composerVisible} semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} onOpenBookings={onOpen && (() => onOpen("bookings"))}>{proposalArea}</ReservationsTab>)}
     {panel("grade", <GradeTab semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} error={agenda.error} versions={versions} versionId={versionId} onVersion={setVersionId} grade={grade} publicationRevision={plan?.revision}>{gradeArea}</GradeTab>)}
   </>;
 }
