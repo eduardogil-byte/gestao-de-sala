@@ -64,9 +64,8 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
     assert.equal(await evaluate("document.querySelectorAll('.planning-capability-edit')[1].textContent.includes('Editar')"), false);
     assert.equal(await evaluate("document.querySelectorAll('.planning-capability-edit')[1].textContent.includes('Seg')"), true);
     await evaluate("document.querySelectorAll('.planning-capability-edit')[1].click()");
-    assert.equal(await evaluate("document.querySelector('[role=dialog] input') === null"), true);
-    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Horas planejadas')"), true);
-    await evaluate("adminTest.click('Editar')");
+    assert.equal(await evaluate("document.querySelector('.planning-capability-modal input[type=text]').value"), 'Capacidade adicional');
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Editar capacidade')"), true);
     await description('Alteração descartada');
     await evaluate("adminTest.click('Cancelar')");
     assert.equal(await evaluate("document.querySelectorAll('.planning-capability-edit')[1].textContent.includes('Capacidade adicional')"), true);
@@ -76,10 +75,10 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
         await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
         await evaluate("document.querySelector('.planning-capability-edit').click()");
         assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth"), true);
-        assert.equal(await evaluate("document.querySelector('.planning-capability-context').textContent.includes('Turma') && document.querySelector('.planning-capability-context').textContent.includes('UC')"), true);
-        assert.equal(await evaluate("document.querySelector('.planning-capability-facts').textContent.includes('Encontros previstos')"), true);
-        assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].some(button => button.textContent === 'Editar')"), true);
-        await evaluate("adminTest.click('Fechar')");
+        assert.equal(await evaluate("document.querySelector('.planning-capability-modal input[type=text]').value"), 'Capacidade existente');
+        assert.equal(await evaluate("document.activeElement === document.querySelector('.planning-capability-modal input[type=text]')"), true);
+        assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].some(button => button.textContent === 'Salvar capacidade')"), true);
+        await evaluate("adminTest.click('Cancelar')");
       }
     }
     for (let index = 0; index < 8; index++) {
@@ -96,8 +95,8 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
     await evaluate("adminTest.click('Conferir aulas e salas')");
     await reply('/api/semester-plans/1/prepare', { allowed: true,
       warnings: ['Distribuição da UC: 24 de 40 h; confira a diferença antes de publicar.', 'Confira os recursos necessários.'], blocks: [],
-      lines: [{ capabilityId: 40, capabilityName: 'Capacidade existente', hours: 4, meetings: 1, isEad: false, flexibleEad: false,
-        startDate: '2027-01-04', endDate: '2027-01-04', dates: [{ date: '2027-01-04', hours: 4 }],
+      lines: [{ capabilityId: 40, capabilityName: 'Capacidade existente', hours: 8, meetings: 2, isEad: false, flexibleEad: false,
+        startDate: '2027-01-04', endDate: '2027-01-11', dates: [{ date: '2027-01-04', hours: 4 }, { date: '2027-01-11', hours: 4 }],
         rooms: [{ id: 1, name: 'Sala A', available: true, classification: 'Compatible', reasons: [] }, { id: 2, name: 'Sala B', available: true, classification: 'Compatible', reasons: [] }] }] });
     await waitFor("!!document.querySelector('.planning-step-title-row button')");
     assert.equal(await evaluate("document.querySelector('.planning-conference').textContent.includes('Distribuição da UC')"), false);
@@ -110,7 +109,15 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
       for (const width of [375, 1280]) {
         await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
         await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
-        assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('1 encontro · Seg')"), true);
+        assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('2 encontros · Seg')"), true);
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.planning-review-capability-dates time')].map(day => [day.dateTime, day.textContent])"),
+          [['2027-01-04', '04/01/2027'], ['2027-01-11', '11/01/2027']]);
+        assert.equal(await evaluate(`(() => {
+          const card = document.querySelector('.planning-review-capability');
+          const meta = card.querySelector('.planning-review-capability-meta').getBoundingClientRect();
+          const dates = card.querySelector('.planning-review-capability-dates').getBoundingClientRect();
+          return dates.top >= meta.bottom && card.scrollWidth <= card.clientWidth;
+        })()`), true, `Datas abaixo dos encontros e sem transbordamento em ${theme}/${width}`);
         assert.equal(await evaluate("document.querySelector('.planning-review-capability').querySelector('details') === null"), true);
         await evaluate("document.querySelector('.planning-review-capability-summary').click()");
         assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth"), true);

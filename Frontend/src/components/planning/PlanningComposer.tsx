@@ -55,7 +55,6 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   const [resourceEditor, setResourceEditor] = useState<{ capabilityId: number; index: number | null; resourceId: string; quantity: string } | null>(null);
   const [resourceError, setResourceError] = useState("");
   const [capabilityDraft, setCapabilityDraft] = useState<Line | null>(null);
-  const [capabilityDetailId, setCapabilityDetailId] = useState<number | null>(null);
   const [reviewDetailId, setReviewDetailId] = useState<number | null>(null);
   const [capabilityError, setCapabilityError] = useState("");
   const errorRef = useRef<HTMLDivElement>(null);
@@ -148,7 +147,6 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   const hoursPerMeeting = option?.pedagogicalHours ?? 4;
   const requiredMeetings = (line: Line) => option?.flexibleEad ? 0 : Math.ceil(line.hours / hoursPerMeeting);
   const datesFor = (line: Line) => line.dates ?? datePreview?.lines.find(item => item.capabilityId === line.capabilityId)?.dates.map(day => day.date) ?? [];
-  const capabilityDetail = lines.find(line => line.capabilityId === capabilityDetailId);
   const capabilityName = (line: Line) => line.localCapabilityDescription || option?.capabilities.find(c => c.id === line.capabilityId)?.description || "Nova capacidade";
   const capabilityDays = (line: Line) => {
     if (option?.flexibleEad) return "Sem horário fixo";
@@ -294,7 +292,9 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
           {!lines.length && <p className="academic-note">Esta UC ainda não tem capacidades. Adicione uma para começar.</p>}
           <div className="planning-capability-list" role="region" aria-label="Capacidades planejadas" tabIndex={0}>
           {lines.map(line => <div className="planning-capability-row" key={line.capabilityId}>
-            <button type="button" className="planning-capability-summary planning-capability-edit" onClick={() => setCapabilityDetailId(line.capabilityId)}>
+            <button type="button" className="planning-capability-summary planning-capability-edit" aria-label={`Editar capacidade: ${capabilityName(line)}`} onClick={() => {
+              setCapabilityError(""); setCapabilityDraft({ ...line, resources: line.resources.map(r => ({ ...r })) });
+            }}>
               <strong>{capabilityName(line)}</strong><span>{formatNumber(line.hours)} h</span>
               <small>{option.flexibleEad ? "Sem horário fixo" : `${capabilityDays(line)} · A partir de ${dateLabel(line.startDate)}`}</small>
             </button>
@@ -318,6 +318,9 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
           <button type="button" className="planning-review-capability-summary" aria-label={`Detalhes da capacidade: ${line.capabilityName}`} onClick={() => setReviewDetailId(line.capabilityId)}>
             <span className="planning-review-capability-name"><strong>{line.capabilityName}</strong><span>{formatNumber(line.hours)} h</span></span>
             <span className="planning-review-capability-meta">{line.flexibleEad ? "Sem horário fixo" : `${line.meetings} ${line.meetings === 1 ? "encontro" : "encontros"} · ${preparedDays(line)}`}</span>
+            {!line.flexibleEad && line.dates.length > 0 && <span className="planning-review-capability-dates flex flex-wrap gap-2 text-sm" aria-label="Datas dos encontros">
+              {line.dates.map(day => <time className="planning-date-chip" dateTime={day.date} key={day.date}>{dateLabel(day.date)}</time>)}
+            </span>}
             <span className="planning-review-capability-room">{line.isEad ? "EAD · sem sala" : `Sala sugerida: ${selectedRoom(line)?.name ?? "Nenhuma sala disponível"}`}</span>
           </button>
           {!line.isEad && <button type="button" className="course-secondary" disabled={busy} onClick={() => setRoomPickerId(line.capabilityId)}>Escolher sala</button>}
@@ -343,35 +346,6 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
             {selectedRoom(reviewDetail) && <><p className="planning-capability-note">{roomCompatibility(selectedRoom(reviewDetail)!)} · Livre em todas as datas</p>
               {selectedRoom(reviewDetail)!.reasons.length > 0 && <ul>{selectedRoom(reviewDetail)!.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}</>}
           </section>
-        </div>
-      </Modal>}
-      {capabilityDetail && <Modal title="Detalhes da capacidade" onClose={() => setCapabilityDetailId(null)} width="max-w-2xl"
-        footer={<div className="flex flex-wrap justify-end gap-3"><button type="button" className="course-secondary" onClick={() => setCapabilityDetailId(null)}>Fechar</button><button type="button" className="course-primary" onClick={() => {
-          setCapabilityError(""); setCapabilityDraft({ ...capabilityDetail, resources: capabilityDetail.resources.map(r => ({ ...r })) }); setCapabilityDetailId(null);
-        }}>Editar</button></div>}>
-        <div className="planning-capability-detail">
-          <div className="planning-capability-detail-intro">
-            <p className="planning-capability-description">{capabilityName(capabilityDetail)}</p>
-            <p className="planning-capability-context">{option?.className}<span>{option?.unitName}</span></p>
-          </div>
-          <dl className="planning-capability-facts">
-            <div><dt>Horas planejadas</dt><dd>{formatNumber(capabilityDetail.hours)} h</dd></div>
-            {!option?.flexibleEad && <div><dt>Encontros previstos</dt><dd>{requiredMeetings(capabilityDetail)}</dd></div>}
-          </dl>
-          <section className="planning-capability-detail-section" aria-label="Dias das aulas">
-            <h3>Dias das aulas</h3>
-            <dl className="planning-capability-schedule">
-              <div><dt>Dias</dt><dd>{capabilityDays(capabilityDetail)}</dd></div>
-              {!option?.flexibleEad && <div><dt>A partir de</dt><dd>{dateLabel(capabilityDetail.startDate)}</dd></div>}
-            </dl>
-            {!option?.flexibleEad && <>{datesLoading ? <p role="status" className="planning-capability-note">Calculando datas…</p> : datesFor(capabilityDetail).length > 0 ?
-              <details className="planning-capability-dates"><summary>Ver datas {capabilityDetail.dates ? "escolhidas" : "sugeridas"} ({datesFor(capabilityDetail).length})</summary><div className="flex flex-wrap gap-2">{datesFor(capabilityDetail).map(date => <span className="planning-date-chip" key={date}>{dateLabel(date)}</span>)}</div></details>
-              : <p className="planning-capability-note">{datesError ? "Não foi possível sugerir as datas. Confira os dias em Editar." : "As datas serão definidas ao conferir as aulas."}</p>}</>}
-          </section>
-          {!option?.isEad && <section className="planning-capability-detail-section" aria-label="Recursos da capacidade"><h3>Recursos</h3>
-            {capabilityDetail.resources.length ? <ul className="planning-capability-detail-resources">{capabilityDetail.resources.map(resource => <li key={resource.resourceCatalogItemId}><span>{catalog.find(item => item.id === resource.resourceCatalogItemId)?.name ?? "Recurso indisponível"}</span><span className="planning-resource-quantity">{resource.quantity} {resource.quantity === 1 ? "unidade" : "unidades"}</span></li>)}</ul> : <p className="planning-capability-note">Nenhum recurso adicionado.</p>}
-            <p className="planning-capability-computers">{capabilityDetail.needsStudentComputers ? "Requer um computador por aluno." : "Não requer um computador por aluno."}</p>
-          </section>}
         </div>
       </Modal>}
       {capabilityDraft && option && <Modal title={lines.some(l => l.capabilityId === capabilityDraft.capabilityId) ? "Editar capacidade" : "Nova capacidade"} onClose={() => setCapabilityDraft(null)} width="max-w-2xl">
