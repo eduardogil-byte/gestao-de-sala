@@ -11,6 +11,9 @@ test("agenda sugere instrutores ao digitar e apresenta turma e UC nos dois temas
   try {
     await evaluate("adminTest.reset('instructor')");
     await waitFor("!!document.querySelector('[role=combobox]')");
+    await waitFor("document.querySelectorAll('.instructor-schedule-group').length === 14");
+    assert.equal(await evaluate("/Carga horária|Carga semanal|Carga semestral/.test(document.body.innerText)"), false);
+    assert.equal(await evaluate("document.querySelector('.instructor-schedule-group').textContent.includes('Turma sintética') && document.querySelector('.instructor-schedule-group').textContent.includes('Laboratório sintético')"), true);
     assert.equal(await evaluate("document.body.innerText.includes('Consulte semana, mês ou semestre mantendo')"), false);
     assert.equal(await evaluate("!!document.querySelector('[role=listbox]')"), false);
     await evaluate("adminTest.input('Buscar instrutor', 'inexistente')");
@@ -26,6 +29,13 @@ test("agenda sugere instrutores ao digitar e apresenta turma e UC nos dois temas
     await evaluate("document.querySelector('.instructor-activity').click()");
     await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Detalhes da atividade')");
     await evaluate("document.querySelector('[role=dialog] [aria-label=Fechar]').click()");
+    await evaluate("adminTest.click('Mês')");
+    await waitFor("!!document.querySelector('[aria-label=\"Grade mensal de Docente 0\"]')");
+    assert.equal(await evaluate("document.querySelectorAll('.instructor-schedule-group').length"), 1);
+    await evaluate("adminTest.click('Semestre')");
+    await waitFor("document.querySelector('.instructor-schedule').textContent.includes('Distribuição no semestre')");
+    assert.equal(await evaluate("/Carga horária|Carga semanal|Carga semestral/.test(document.body.innerText)"), false);
+    await evaluate("adminTest.click('Semana')");
     await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').click()");
     await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Selecionar semana')");
     await evaluate("document.querySelector('[role=dialog] [aria-label=Fechar]').click()");
@@ -40,9 +50,9 @@ test("agenda sugere instrutores ao digitar e apresenta turma e UC nos dois temas
       await evaluate("document.querySelector('[role=combobox]').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))");
     }
     await evaluate("document.querySelector('[aria-label=\"Limpar instrutor\"]').click()");
-    await waitFor("!document.querySelector('.instructor-activity')");
+    await waitFor("document.querySelectorAll('.instructor-schedule-group').length === 14");
     assert.equal(await evaluate("document.querySelector('[role=combobox]').value"), "");
-    assert.equal(await evaluate("document.body.innerText.includes('Carga horária por instrutor')"), true);
+    assert.equal(await evaluate("document.body.innerText.includes('Carga horária por instrutor')"), false);
     await evaluate("adminTest.reset('instructor', 'Professor')");
     await waitFor("!!document.querySelector('.instructor-activity')");
     assert.equal(await evaluate("!!document.querySelector('[role=combobox]')"), false);
