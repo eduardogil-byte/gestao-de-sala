@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
-function setup(role = "Admin") {
+function setup(role = "Admin", overrides: Record<string, unknown> = {}) {
   const booking = { id:7,reason:"Aula",status:"Pendente",teacherId:"t0",classGroupId:20,curricularUnitId:40,
     curricularUnitName:"Desenvolvimento de aplicações web",curricularCapabilityId:null,startsAt:"2027-03-01T08:00:00",
     endsAt:"2027-03-01T12:00:00",students:30,recurrence:"Semanal",weekdaysMask:10,repeatUntil:"2027-03-31",version:"v1",
@@ -26,15 +26,17 @@ function setup(role = "Admin") {
       {start:"2027-03-01T08:00:00",end:"2027-03-01T12:00:00",available:true,conflicts:[]},
       {start:"2027-03-03T08:00:00",end:"2027-03-03T12:00:00",available:false,conflicts:[{teacherId:"t0",classGroupId:20,startsAt:"2027-03-03T08:00:00"}]},
       {start:"2027-03-04T08:00:00",end:"2027-03-04T12:00:00",available:false,conflicts:[{teacherId:"t1",classGroupId:20,startsAt:"2027-03-04T08:00:00"}]}]},
+    ...overrides,
   })})`;
 }
 
 const row = "document.getElementById('booking-7').closest('.card')";
 const options = { skip: !chromePath, timeout: 60000 };
 
-test("aviso imediato de aula da turma mostra responsável, bloqueia datas ocupadas e permite datas livres", options, async () => {
+test("calendário bloqueia dias ocupados e explica o motivo sem abrir modal", options, async () => {
   const browser = await openAdminFixture('adminIntegrations');
   const { evaluate, waitFor, command, close } = browser;
+  const occupied = "document.querySelector('button[aria-label^=\"Seg, 01/03/2027\"]')";
   try {
     await evaluate(setup('Professor'));
     await waitFor("!!document.getElementById('booking-7')");
@@ -50,29 +52,37 @@ test("aviso imediato de aula da turma mostra responsável, bloqueia datas ocupad
       };
     })()`);
     await evaluate("adminTest.click('Nova reserva')");
-    await waitFor("[...document.querySelectorAll('[role=dialog] h2')].some(h=>h.textContent==='A turma já possui aula neste horário')");
+    await waitFor(`${occupied}?.getAttribute('aria-disabled') === 'true' && !${occupied}.disabled`);
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
     assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), true);
-    assert.equal(await evaluate("document.querySelector('ul[aria-label=\"Aulas já agendadas\"]').innerText.includes('Docente anterior')"), true);
-    assert.equal(await evaluate("document.querySelector('ul[aria-label=\"Aulas já agendadas\"]').innerText.includes('Laboratório de Sistemas')"), true);
+    assert.equal(await evaluate(`${occupied}.textContent.includes('Ocupado')`), true);
+    await evaluate(`${occupied}.click()`);
+    assert.equal(await evaluate(`${occupied}.getAttribute('aria-pressed')`), 'false');
+    await evaluate(`${occupied}.focus()`);
+    await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Docente anterior')");
+    assert.equal(await evaluate("document.querySelector('[role=tooltip]').textContent.includes('Laboratório de Sistemas')"), true);
+    await evaluate("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').click()");
+    await waitFor("!document.querySelector('form button[type=submit]').disabled");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
     assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"), false);
     await captureViews(browser, 'Professor-class-conflict');
-    await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await waitFor("document.querySelectorAll('[role=dialog]').length===1");
-    await evaluate("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').click()");
-    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
-    await evaluate("adminTest.click('Revisar datas')");
-    assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), false);
-    await evaluate("document.querySelector('button[aria-label=\"Seg, 01/03/2027\"]').click()");
-    await waitFor("!document.querySelector('form button[type=submit]').disabled");
-    assert.equal(await evaluate("document.body.innerText.includes('Ver aulas já agendadas')"), false);
-    assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"), false);
+    const box = await evaluate<{x:number;y:number}>(`(() => {
+      const button = ${occupied}; button.scrollIntoView({block:'center'});
+      const box = button.getBoundingClientRect(); return {x:box.x + box.width/2, y:box.y + box.height/2};
+    })()`);
+    await command('Input.dispatchMouseEvent', {type:'mouseMoved', ...box});
+    await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Aula da turma')");
   } finally { await close(); }
 });
 
-test("verificação da turma ignora resposta antiga e permite tentar novamente após falha", options, async () => {
+test("consulta de ocupações ignora resposta antiga, bloqueia durante falha e permite tentar novamente", options, async () => {
   const { evaluate, waitFor, close } = await openAdminFixture('adminIntegrations');
   try {
-    await evaluate(setup('Professor')); await waitFor("!!document.getElementById('booking-7')");
+    await evaluate(setup('Professor', { '/api/bookings/pedagogical-options': [40, 41].map(curricularUnitId => ({
+      classGroupId: 20, className: 'Turma', students: 30, curricularUnitId, unitName: `UC ${curricularUnitId}`,
+      weekday: null, preferredShiftId: 1, qualificationWarning: false, capabilities: [],
+    })) }));
+    await waitFor("!!document.getElementById('booking-7')");
     await evaluate(`(() => {
       const original = window.fetch;
       window.classChecks = [];
@@ -80,18 +90,19 @@ test("verificação da turma ignora resposta antiga e permite tentar novamente a
         ? new Promise(resolve => window.classChecks.push({path:String(input), resolve})) : original(input, init);
     })()`);
     await evaluate("adminTest.click('Nova reserva')");
+    await waitFor("[...document.querySelectorAll('label')].some(l => l.querySelector('span')?.textContent === 'Unidade curricular')");
+    await evaluate("adminTest.select('Unidade curricular','40')");
     await waitFor("window.classChecks.length===1");
     assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), true);
-    await evaluate("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').click()");
-    await waitFor("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').getAttribute('aria-pressed')==='true'");
-    await evaluate("document.querySelector('button[aria-label=\"Seg, 01/03/2027\"]').click()");
+    assert.equal(await evaluate("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').disabled"), true);
+    await evaluate("adminTest.select('Unidade curricular','41')");
     await waitFor("window.classChecks.length===2");
     await evaluate("window.classChecks[1].resolve(new Response('[]'))");
     await waitFor("!document.querySelector('form button[type=submit]').disabled");
     await evaluate(`window.classChecks[0].resolve(new Response(JSON.stringify([{date:'2027-03-01',startsAt:'2027-03-01T08:00:00',endsAt:'2027-03-01T12:00:00',teacherName:'Resposta antiga',roomName:'Sala antiga',canReplace:false}])))`);
     await evaluate("new Promise(r=>setTimeout(r,100))");
-    assert.equal(await evaluate("document.body.innerText.includes('Resposta antiga')"), false);
-    await evaluate("document.querySelector('button[aria-label=\"Qua, 03/03/2027\"]').click()");
+    assert.equal(await evaluate("document.querySelector('button[aria-label^=\"Seg, 01/03/2027\"]').getAttribute('aria-disabled')"), null);
+    await evaluate("adminTest.select('Unidade curricular','40')");
     await waitFor("window.classChecks.length===3");
     await evaluate("window.classChecks[2].resolve(new Response(JSON.stringify({error:'Falha de consulta'}),{status:500}))");
     await waitFor("document.body.innerText.includes('Não foi possível verificar as aulas da turma')");
@@ -99,9 +110,41 @@ test("verificação da turma ignora resposta antiga e permite tentar novamente a
     await evaluate("adminTest.click('Verificar novamente')");
     await waitFor("window.classChecks.length===4");
     await evaluate(`window.classChecks[3].resolve(new Response(JSON.stringify([{date:'2027-03-02',startsAt:'2027-03-02T08:00:00',endsAt:'2027-03-02T12:00:00',teacherName:'Docente 0',roomName:'Sala própria',canReplace:true}])))`);
-    await waitFor("document.body.innerText.includes('Sala própria')");
-    assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), false);
-    assert.equal(await evaluate("document.body.innerText.includes('Alocações elegíveis do próprio instrutor')"), true);
+    await waitFor("!document.querySelector('form button[type=submit]').disabled");
+    assert.equal(await evaluate("document.querySelector('button[aria-label^=\"Ter, 02/03/2027\"]').getAttribute('aria-disabled')"), 'true');
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
+  } finally { await close(); }
+});
+
+test("calendário acompanha o semestre da turma e mantém hoje quando está no período", options, async () => {
+  const { evaluate, waitFor, close } = await openAdminFixture('adminIntegrations');
+  try {
+    const today = await evaluate<string>("new Date().toLocaleDateString('sv-SE')");
+    const year = Number(today.slice(0, 4));
+    const links = [20, 21, 22].map(classGroupId => ({ classGroupId, className: `Turma ${classGroupId}`, students: 30,
+      curricularUnitId: 40, unitName: 'UC', weekday: null, preferredShiftId: 1, qualificationWarning: false, capabilities: [] }));
+    await evaluate(setup('Professor', {
+      '/api/semesters': [
+        { id: 1, name: 'Atual', startDate: `${year}-01-01`, endDate: `${year}-12-31` },
+        { id: 2, name: 'Futuro', startDate: `${year + 2}-07-01`, endDate: `${year + 2}-12-31` },
+        { id: 3, name: 'Anterior', startDate: `${year - 2}-03-01`, endDate: `${year - 2}-06-30` },
+      ],
+      '/api/classes': [20, 21, 22].map((id, index) => ({ id, name: `Turma ${id}`, students: 30, semesterId: index + 1, shiftId: 1 })),
+      '/api/bookings/pedagogical-options': links,
+    }));
+    await waitFor("document.body.innerText.includes('Atual:')");
+    await evaluate("adminTest.click('Nova reserva')");
+    await waitFor("[...document.querySelectorAll('label')].some(l => l.querySelector('span')?.textContent === 'Turma')");
+    await evaluate("adminTest.select('Turma','20')");
+    await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')?.textContent.includes('Hoje')");
+    await evaluate("adminTest.select('Turma','21')");
+    await waitFor(`document.querySelector('[aria-label="Calendário semanal"] h3')?.textContent.includes('${year + 2}')`);
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
+    await evaluate("adminTest.select('Turma','22')");
+    await waitFor(`document.querySelector('[aria-label="Calendário semanal"] h3')?.textContent.includes('${year - 2}')`);
+    assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length"), 0);
+    await evaluate("adminTest.select('Turma','20')");
+    await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')?.textContent.includes('Hoje')");
   } finally { await close(); }
 });
 

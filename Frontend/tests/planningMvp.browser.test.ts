@@ -52,8 +52,8 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await waitFor("!!document.querySelector('[role=dialog]')");
     await evaluate("adminTest.click('Cancelar')");
     await evaluate("adminTest.click('Filtros')");
-    await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Filtros dos planejamentos')");
-    await evaluate("adminTest.click('Ver resultados')");
+    await waitFor("!!document.querySelector('#planning-filters-panel')");
+    await evaluate("adminTest.click('Concluir')");
     await waitFor("!document.querySelector('[role=dialog]')");
     await evaluate("document.querySelector('.planning-list').open=false");
     for (const theme of ['light', 'dark']) for (const width of [375, 1440]) {

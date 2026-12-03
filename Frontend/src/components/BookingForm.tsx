@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Info, Plus } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { localDate, nextDate, resultMessage, dateBR, roomKind } from "../lib/utils";
 import { useData } from "../lib/data";
 import { NeedFields, defaultNeed } from "./NeedFields";
 import { WeeklyCalendar, RepeatUntilCalendar, recurrenceLimit, weekStart } from "./BookingCalendars";
-import { Checkbox, Field, Modal, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
+import { Checkbox, Field, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
 import type { Booking, Need, ResourceCatalogItem, Shift, User } from "../types";
 
 type Resource = { name: string; quantity: number };
@@ -55,6 +55,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const [teacherId, setTeacherId] = useState(editing?.teacherId ?? "");
   const today = localDate(new Date());
   const [date, setDate] = useState(editing?.startsAt.slice(0, 10) ?? today);
+  const [visibleWeek, setVisibleWeek] = useState(weekStart(date));
   const [selectedDates, setSelectedDates] = useState<string[]>(editing && editing.recurrence === "Nenhuma" && editing.repeatUntil
     ? actualDates(editing.startsAt.slice(0, 10), editing.repeatUntil, [0,1,2,3,4,5,6].filter(d => (editing.weekdaysMask & (1 << d)) !== 0))
     : [editing?.startsAt.slice(0, 10) ?? today]);
@@ -164,10 +165,12 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     if (selectedUnit && filledActivity.current !== activity) {
       filledActivity.current = activity;
       applyClassShift(classGroupId, unitId);
-      const baseDate = date < earliest || (latest && date > latest) ? earliest : date;
+      const baseDate = semester && (date < semester.startDate || date > semester.endDate)
+        ? today >= semester.startDate && today <= semester.endDate ? today : semester.startDate
+        : date < earliest && (!latest || earliest <= latest) ? earliest : date;
       const assignedDate = selectedUnitDay == null ? baseDate : firstSelected(baseDate, [selectedUnitDay]);
       setDate(latest && assignedDate > latest ? baseDate : assignedDate);
-      setSelectedDates(latest && assignedDate > latest ? [] : [assignedDate]);
+      setSelectedDates(assignedDate < today || latest && assignedDate > latest ? [] : [assignedDate]);
       setWeekdays(selectedUnitDay == null ? [asDay(assignedDate)] : [selectedUnitDay]);
       const end = nextDate(assignedDate, 28);
       setRepeatUntil(latest && end > latest ? latest : end);
@@ -182,37 +185,49 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const shift: Shift | undefined =
     data.shifts.find((s) => String(s.id) === shiftId);
   const [classCheck, setClassCheck] = useState<{ key: string; conflicts: ClassConflict[]; error: string } | null>(null);
-  const [conflictModal, setConflictModal] = useState(false);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const checkDates = dates.filter(day => !(recurring && eadDay !== "" && asDay(day) === Number(eadDay)));
-  const checkKey = classGroupId && unitId && shift && checkDates.length && (!admin || teacherId)
-    ? JSON.stringify([classGroupId, unitId, shift.id, admin ? teacherId : user.id, checkDates]) : "";
+  const queryFrom = semester?.startDate ?? [visibleWeek, ...checkDates].sort()[0];
+  const queryTo = semester?.endDate ?? [nextDate(visibleWeek, 6), ...checkDates].sort().at(-1)!;
+  const checkKey = classGroupId && unitId && shift && (!admin || teacherId)
+    ? JSON.stringify([classGroupId, unitId, shift.id, admin ? teacherId : user.id, queryFrom, queryTo]) : "";
   const checkingClass = !!checkKey && classCheck?.key !== checkKey;
   const classConflicts = classCheck?.key === checkKey ? classCheck.conflicts : [];
-  const blockedDates = new Set(classConflicts.filter(item => !item.canReplace || classConflicts.filter(other => other.date === item.date).length > 1).map(item => item.date));
+  const blockedDates = new Set(classConflicts.map(item => item.date));
+  const unavailableDates = Object.fromEntries([...blockedDates].map(date => {
+    const item = classConflicts.find(conflict => conflict.date === date)!;
+    return [date, `Aula da turma · ${item.startsAt.slice(11, 16)}–${item.endsAt.slice(11, 16)} · ${item.roomName} · ${item.teacherName || "Instrutor não identificado"}.`];
+  }));
   const allClassDatesBlocked = checkDates.length > 0 && checkDates.every(day => blockedDates.has(day));
   const classCheckError = classCheck?.key === checkKey ? classCheck.error : "";
   useEffect(() => {
-    setConflictModal(false);
     if (!checkKey) return;
     let active = true;
     setClassCheck(null);
-    const [group, unit, shift, teacher, selected] = JSON.parse(checkKey) as [string, string, number, string, string[]];
+    const [group, unit, shift, teacher, from, to] = JSON.parse(checkKey) as [string, string, number, string, string, string];
     const timer = window.setTimeout(async () => {
       try {
-        const params = new URLSearchParams({ classGroupId: group, curricularUnitId: unit, shiftId: String(shift),
-          teacherId: teacher, from: selected[0], to: selected[selected.length - 1] });
-        const found = await read<ClassConflict[]>(`/bookings/class-conflicts?${params}`);
+        const requests: Promise<ClassConflict[]>[] = [];
+        for (let first = from; first <= to; first = nextDate(first, 367)) {
+          const last = nextDate(first, 366);
+          const params = new URLSearchParams({ classGroupId: group, curricularUnitId: unit, shiftId: String(shift),
+            teacherId: teacher, from: first, to: last < to ? last : to });
+          requests.push(read<ClassConflict[]>(`/bookings/class-conflicts?${params}`));
+        }
+        const conflicts = (await Promise.all(requests)).flat();
         if (!active) return;
-        const conflicts = found.filter(item => selected.includes(item.date));
         setClassCheck({ key: checkKey, conflicts, error: "" });
-        setConflictModal(conflicts.length > 0);
       } catch (error) {
         if (active) setClassCheck({ key: checkKey, conflicts: [], error: resultMessage(error) });
       }
     }, 200);
     return () => { active = false; window.clearTimeout(timer); };
   }, [checkKey, checkAttempt]);
+  useEffect(() => {
+    if (recurring || classCheck?.key !== checkKey) return;
+    const occupied = new Set(classCheck.conflicts.map(item => item.date));
+    setSelectedDates(current => current.some(date => occupied.has(date)) ? current.filter(date => !occupied.has(date)) : current);
+  }, [classCheck, checkKey, recurring]);
   useEffect(() => {
     if (editing && data.shifts.length && !shiftId) {
       const found = data.shifts.find((s) => s.startsAt.slice(0, 5) === editing.startsAt.slice(11, 16) && s.endsAt.slice(0, 5) === editing.endsAt.slice(11, 16));
@@ -223,7 +238,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     e.preventDefault();
     setError("");
     if (checkingClass || classCheckError) { setError("Aguarde a verificação da turma ou tente verificar novamente."); return; }
-    if (allClassDatesBlocked) { setConflictModal(true); return; }
+    if (allClassDatesBlocked) { setError("Selecione uma data livre para a turma."); return; }
     if (!dates.length || dates.some(d => d < today)) { setError("Selecione datas válidas a partir de hoje."); return; }
     if (semester && (dates.some((day) => day < semester.startDate || day > semester.endDate) || (recurring && repeatUntil > semester.endDate))) {
       setError(`Selecione datas do semestre ${semester.name}, de ${dateBR(semester.startDate)} a ${dateBR(semester.endDate)}.`); return;
@@ -387,10 +402,13 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         checked={recurring}
         onChange={(value) => { if (value && exceptionConfirmed) { setError("Exceção de turno não pode ser recorrente. Volte ao turno oficial para repetir."); return; } if (!value) setSelectedDates([date]); setRecurring(value); }}
       />
-      <p className="text-sm text-muted-ink">{recurring ? "Selecione os dias da semana que deseja repetir e informe até quando." : "Datas específicas: selecione uma ou mais datas da mesma semana. Escolher outra semana substitui a seleção anterior."}</p>
-        <WeeklyCalendar selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} earliest={earliest} latest={latest} onSelect={async (selected) => {
-          if (!recurring && selectedDates.length > 0 && weekStart(selectedDates[0]) !== weekStart(selected) &&
-            !await confirm({ title: "Substituir as datas selecionadas?", message: "As datas avulsas são selecionadas em uma semana por vez. Ao escolher esta data, a seleção da semana anterior será substituída.", confirmLabel: "Substituir datas" })) return;
+      <p className="flex items-start gap-2 text-sm text-muted-ink">
+        <Info size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <span>{recurring ? "Selecione os dias da semana e a data final da repetição." : "Selecione datas da mesma semana. Ao selecionar em outra semana, as anteriores são substituídas."}</span>
+      </p>
+        <WeeklyCalendar key={`${classGroupId}:${unitId}`} selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} earliest={earliest} latest={latest}
+          unavailableDates={unavailableDates} loading={checkingClass || !!classCheckError} onViewChange={setVisibleWeek} onSelect={(selected) => {
+          if (blockedDates.has(selected)) return;
           setDirty(true);
           if (recurring) {
             const selectedDay = asDay(selected);
@@ -442,26 +460,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       {checkingClass && <p role="status" className="text-sm text-muted-ink">Verificando aulas da turma nas datas selecionadas…</p>}
       {classCheckError && <div className="space-y-2"><Notice message={`Não foi possível verificar as aulas da turma. ${classCheckError}`} />
         <button type="button" className="btn-secondary" onClick={() => setCheckAttempt(value => value + 1)}>Verificar novamente</button></div>}
-      {classConflicts.length > 0 && <div className="space-y-2">
-        <Notice type="info" message={allClassDatesBlocked ? "A turma já possui aula em todas as datas selecionadas neste horário. Escolha outras datas para continuar." : "A turma já possui aula em parte das datas selecionadas. Confira os conflitos antes de escolher a sala."} />
-        <button type="button" className="btn-secondary" onClick={() => setConflictModal(true)}>Ver aulas já agendadas</button>
-      </div>}
-      {conflictModal && classConflicts.length > 0 && <Modal title="A turma já possui aula neste horário" width="max-w-lg" onClose={() => setConflictModal(false)}>
-        <div className="space-y-4">
-          <p className="break-words font-semibold text-ink">{selectedClass?.name}</p>
-          <p className="text-sm text-muted-ink">{allClassDatesBlocked
-            ? "Não é possível escolher uma sala para estas datas, pois a turma já tem aula no mesmo horário. Escolha outras datas para continuar."
-            : "As datas com conflito não poderão receber uma nova reserva. Você pode escolher outras datas ou continuar para consultar as datas livres. Alocações elegíveis do próprio instrutor podem ser substituídas na escolha da sala."}</p>
-          <ul className="space-y-3" aria-label="Aulas já agendadas">
-            {classConflicts.map((item, index) => <li key={`${item.startsAt}-${index}`} className="rounded-panel border border-line bg-surface p-3 text-sm">
-              <p className="font-semibold text-ink">{dateBR(item.date)} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</p>
-              <p className="break-words text-muted-ink">Instrutor: <strong className="font-medium text-ink">{item.teacherName || "Instrutor não identificado"}</strong></p>
-              <p className="break-words text-muted-ink">Ambiente: <span className="text-ink">{item.roomName}</span></p>
-            </li>)}
-          </ul>
-          <button type="button" className="btn-primary min-h-11 w-full" onClick={() => setConflictModal(false)}>Revisar datas</button>
-        </div>
-      </Modal>}
       </section>
       <section aria-label="Equipamentos, recursos e softwares" className="space-y-2">
       {inheritedSummary.length > 0 && <p className="break-words text-sm text-muted-ink"><strong className="text-ink">Da UC, capacidade ou atribuição:</strong> {[...new Set(inheritedSummary)].join(", ")}</p>}
@@ -527,7 +525,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       {!editing && <p className="text-sm text-muted-ink">A reserva será confirmada após escolher a sala.</p>}
       <div className={`gap-2 ${onCancel ? "grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:justify-end" : "flex justify-end"}`}>
         {onCancel && <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Cancelar</button>}
-        <SubmitButton busy={busy} disabled={checkingClass || !!classCheckError || allClassDatesBlocked}>{editing ? "Salvar alterações" : "Escolher sala"}</SubmitButton>
+        <SubmitButton busy={busy} disabled={checkingClass || !!classCheckError || allClassDatesBlocked || !dates.length}>{editing ? "Salvar alterações" : "Escolher sala"}</SubmitButton>
       </div>
       </div>
       </fieldset>

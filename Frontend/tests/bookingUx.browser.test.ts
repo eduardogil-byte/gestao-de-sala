@@ -7,15 +7,14 @@ test("datas específicas podem ser marcadas, desmarcadas e enviadas sem recorrê
   try {
     await waitFor("document.querySelector('select')?.options.length > 1");
     await evaluate("adminTest.select('Turma', '20')");
-    const before = await evaluate("[...document.querySelectorAll('p[role=status]')].find(p=>p.textContent.startsWith('Datas selecionadas')).textContent");
+    await waitFor("!document.querySelector('button[type=submit]').disabled");
     await evaluate("document.querySelector('button[aria-label=\"Próxima semana\"]').click()");
-    await evaluate("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]').click()");
-    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
-    await evaluate("adminTest.click('Cancelar')");
-    assert.equal(await evaluate("[...document.querySelectorAll('p[role=status]')].find(p=>p.textContent.startsWith('Datas selecionadas')).textContent"), before);
-    await evaluate("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]').click()");
-    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
-    await evaluate("adminTest.click('Substituir datas')");
+    await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-busy]')?.getAttribute('aria-busy') === 'false'");
+    await evaluate("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]:not([disabled])').click()");
+    await waitFor("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length === 1");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
+    assert.equal(await evaluate("document.body.innerText.includes('Ao selecionar em outra semana, as anteriores são substituídas.')"), true);
+    await waitFor("!document.querySelector('button[type=submit]').disabled");
     const freeDay = "document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed=false]:not([disabled])')";
     await evaluate(`${freeDay}.click()`);
     assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length"), 2);
@@ -59,9 +58,10 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     const firstWeek = await evaluate<string>("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]')?.getAttribute('aria-label') ?? ''");
     await evaluate("document.querySelector('button[aria-label=\"Próxima semana\"]')?.click()");
     assert.notEqual(await evaluate<string>("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]')?.getAttribute('aria-label') ?? ''"), firstWeek);
-    await evaluate("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]')?.click()");
-    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
-    await evaluate("adminTest.click('Substituir datas')");
+    await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-busy]')?.getAttribute('aria-busy') === 'false'");
+    await evaluate("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]:not([disabled])')?.click()");
+    await waitFor("document.querySelectorAll('[aria-label=\"Calendário semanal\"] button[aria-pressed=\"true\"]').length === 1");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
     assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] button[aria-pressed=\"true\"]').length"), 1);
     await evaluate("[...document.querySelectorAll('label')].find(x => x.textContent?.includes('Repetir semanalmente'))?.querySelector('input')?.click()");
     const originalUntil = await evaluate<string>("document.querySelector('button[aria-haspopup=dialog]')?.textContent ?? ''");
