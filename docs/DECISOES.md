@@ -28,7 +28,6 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 | --- | --- | --- |
 | D-01 | Capacidade semestral do ambiente | 400h por turno ou 400h por ambiente? |
 | D-02 | Conflito docente e CH inconsistente | Bloquear ou avisar? Bloquear publicação com UC incompleta? |
-| D-03 | Horas para indicadores | CH exata da capacidade ou turnos/dias arredondados? |
 | D-04 | Carga docente | 800h é limite geral ou varia por vínculo? |
 | D-05 | Calendário | Datas oficiais e calendários particulares por turma? |
 | D-06 | CPF e LGPD | É indispensável? Quem consulta/exporta? Exige avaliação do DPO. |
@@ -153,6 +152,14 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - O calendário de escolha mantém as datas ocupadas visíveis e indisponíveis para seleção, com o motivo acessível. A consulta é vinculada à atribuição ativa e autorizada, sem expor dados de outras turmas ou instrutores.
 - Datas manuais conflitantes são recusadas. A conferência não avança para a escolha de sala quando há impedimentos. As datas efetivamente conferidas são guardadas nos novos rascunhos estruturados e revalidadas no envio, aprovação e publicação; nenhuma ocupação é criada antes da publicação.
 - Não altera reservas existentes, recorrências antigas nem a estrutura do banco. Usa `PlanProposalMeeting` existente, sem migration. Referência: complemento da Etapa 3 e solicitação de 01/12/2026.
+
+## D-03 — Horas físicas nos indicadores de ocupação (2026-12-03)
+
+- **Situação:** confirmada pelo responsável pelo projeto nesta data; pendência D-03 encerrada.
+- **Decisão:** manter as horas físicas de ocupação dos ambientes como referência para os indicadores de semana, mês e semestre, considerando a duração dos turnos inteiros efetivamente ocupados no período. A carga horária pedagógica da capacidade permanece separada.
+- **Exemplo:** uma capacidade de 70 h distribuída em 18 encontros de um turno de 4 h mantém 70 h pedagógicas e representa 72 h de ocupação física, mesmo que o último encontro tenha apenas 2 h pedagógicas.
+- **Motivo:** o ambiente fica reservado durante o turno inteiro. O percentual de ocupação continua usando as horas físicas ocupadas dentro da oferta, divididas pela capacidade física do mesmo período; as exclusões de calendário e os turnos ofertados são preservados.
+- **Impacto:** formaliza o cálculo existente dos indicadores de ocupação (SG-23), sem alteração de código, banco, reservas ou CH do catálogo. Resolve a alternativa apresentada no PDF do coordenador, páginas 19 e 25, em favor das horas físicas.
 
 ## Como registrar novas decisões
 
