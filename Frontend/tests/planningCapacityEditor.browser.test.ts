@@ -93,6 +93,39 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
       list.scrollTop = list.scrollHeight;
       return list.scrollHeight > list.clientHeight && list.scrollTop > 0;
     })()`), true);
+    await evaluate("adminTest.click('Conferir aulas e salas')");
+    await reply('/api/semester-plans/1/prepare', { allowed: true,
+      warnings: ['Distribuição da UC: 24 de 40 h; confira a diferença antes de publicar.', 'Confira os recursos necessários.'], blocks: [],
+      lines: [{ capabilityId: 40, capabilityName: 'Capacidade existente', hours: 4, meetings: 1, isEad: false, flexibleEad: false,
+        startDate: '2027-01-04', endDate: '2027-01-04', dates: [{ date: '2027-01-04', hours: 4 }],
+        rooms: [{ id: 1, name: 'Sala A', available: true, classification: 'Compatible', reasons: [] }, { id: 2, name: 'Sala B', available: true, classification: 'Compatible', reasons: [] }] }] });
+    await waitFor("!!document.querySelector('.planning-step-title-row button')");
+    assert.equal(await evaluate("document.querySelector('.planning-conference').textContent.includes('Distribuição da UC')"), false);
+    assert.equal(await evaluate("document.querySelector('.planning-step-context').textContent.includes('Turma') && document.querySelector('.planning-step-context').textContent.includes('UC')"), true);
+    await waitFor("document.activeElement === document.querySelector('.planning-step-title')");
+    await evaluate("document.querySelector('.planning-step-title-row button').click()");
+    await waitFor("!!document.querySelector('[role=tooltip]')");
+    assert.equal(await evaluate("document.querySelector('[role=tooltip]').textContent.includes('24 de 40 h') && document.querySelector('[role=tooltip]').textContent.includes('Confira os recursos')"), true);
+    for (const theme of ['light', 'dark']) {
+      for (const width of [375, 1280]) {
+        await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
+        await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+        assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('1 encontro · Seg')"), true);
+        assert.equal(await evaluate("document.querySelector('.planning-review-capability').querySelector('details') === null"), true);
+        await evaluate("document.querySelector('.planning-review-capability-summary').click()");
+        assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth"), true);
+        await evaluate("adminTest.click('Fechar')");
+      }
+    }
+    await evaluate("document.querySelector('.planning-review-capability > .course-secondary').click()");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent.includes('Sala B')).click()");
+    await waitFor("!document.querySelector('[role=dialog]')");
+    assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('Sala B')"), true);
+    await evaluate("document.querySelector('.planning-review-capability-summary').click()");
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent === 'Escolher sala').click()");
+    await waitFor("document.querySelector('[role=dialog] input[type=search]') !== null");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/prepared'))"), false);
   } finally { await close(); }
 });
