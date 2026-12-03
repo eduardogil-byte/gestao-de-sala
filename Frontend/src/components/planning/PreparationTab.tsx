@@ -155,6 +155,13 @@ function Checks({ semester, units, issues, onAction }: { semester: Semester; uni
   return <>
     <div className="planning-section-body">{summary.map((row) => <div className="planning-reference-summaryrow" key={row.label}><span><i className={`planning-reference-dot ${row.count ? "is-warning" : "is-success"}`} />{row.label}</span><span className={`planning-reference-status ${row.count ? "is-warning" : "is-confirmed"}`}>{row.count ? `${row.count} pendência(s)` : "Verificado"}</span></div>)}
       <div className="planning-reference-summaryrow"><span><i className="planning-reference-dot" />Ambientes, recursos e compatibilidade técnica</span><span className="planning-reference-status is-pending">Validação na geração e publicação</span></div></div>
+      <section className="courses-panel planning-section" aria-labelledby="planning-issues-title"><div className="curriculum-section-head"><div><h3 id="planning-issues-title">Pendências da Preparação</h3><p>Abra cada aviso para consultar os registros afetados, os valores encontrados e o caminho de correção.</p></div><span className="courses-count">{issues.length} avisos</span></div><div className="planning-issue-guide"><span><b>Informativo</b> acompanhamento</span><span><b>Atenção</b> verificar cadastro</span><span><b>Impedimento</b> correção necessária</span><span><b>Verificação indisponível</b> dados insuficientes</span></div><div className="planning-issue-list">{issues.length ? issues.map((issue) => <article className="planning-issue" key={issue.id}>
+        <span className={`planning-severity severity-${severityClass(issue.severity)}`}>{issue.severity}</span>
+        <details className="planning-issue-details"><summary><span><strong>{issue.title}</strong><small>{issue.occurrences.length} {issue.occurrences.length === 1 ? "ocorrência" : "ocorrências"} · {issue.location}</small><span className="planning-issue-description">{issue.description}</span></span><ChevronDown size={17} aria-hidden="true" /></summary>
+          <div className="planning-issue-expanded"><p><strong>Impacto no planejamento:</strong> {issue.impact}</p><div className="planning-occurrences">{issue.occurrences.map((row) => <div className="planning-occurrence" key={row.id}><div className="planning-occurrence-head"><div><strong>{row.record}</strong><small>{row.location}</small></div>{button(issue.target, "course-secondary")}</div><dl>{row.facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl><p><strong>Impacto:</strong> {row.impact}</p></div>)}</div></div>
+        </details>
+        {onAction && <button type="button" className="course-secondary planning-issue-general" onClick={() => onAction(issue.target)}>{actionLabel(issue.target)}</button>}
+      </article>) : <div className="courses-empty">Nenhuma pendência identificada nas verificações disponíveis.</div>}</div></section>
     <details className="planning-reference-check-details"><summary><span className="planning-details-icon"><ListChecks size={20} aria-hidden="true" /></span><span className="planning-details-text"><strong>Ver detalhes e pendências do semestre {semester.name}</strong><small>Turmas e UCs ofertadas, instrutores e avisos da preparação</small></span><span className={`planning-details-badge ${pending ? "is-warning" : "is-ok"}`}>{pending ? `${pending} ${pending === 1 ? "pendência" : "pendências"}` : "Sem pendências"}</span><ChevronDown className="planning-details-chevron" size={18} aria-hidden="true" /></summary>
       <section className="courses-panel planning-section" aria-labelledby="planning-classes-title"><div className="curriculum-section-head"><div><h3 id="planning-classes-title">Turmas e UCs do Semestre</h3><p>Cada turma com suas UCs ofertadas, modalidades, cargas horárias e instrutores. Corrija os dados na área Turmas.</p></div><div className="planning-classes-tools"><span className="courses-count">{classes.length} {classes.length === 1 ? "turma" : "turmas"} · {unitCount} {unitCount === 1 ? "UC" : "UCs"}</span>{!!classes.length && <button type="button" className="planning-text-button" onClick={() => setCollapsed(collapsed.length ? [] : classes.map((item) => item.id))}>{collapsed.length ? "Expandir todas" : "Recolher todas"}</button>}</div></div>
         <div className="courses-table-scroll"><table className="courses-table planning-classes-table"><thead><tr><th>Turma</th><th>Curso / módulo</th><th>Turno</th><th>Alunos</th><th>UCs</th><th>Carga prevista</th><th>Preparação</th><th>Ações</th></tr></thead><tbody>{classes.map((item) => {
@@ -164,13 +171,7 @@ function Checks({ semester, units, issues, onAction }: { semester: Semester; uni
         <div className="course-mobile-list">{classes.map((item) => <article className="course-mobile-item" key={item.id}><div className="course-mobile-top"><strong>{item.code || item.name}</strong></div><small>{item.name}</small><small>{data.shifts.find((shift) => shift.id === item.shiftId)?.name ?? "Turno pendente"} · {item.students} alunos</small>{classDetail(item)}</article>)}</div>
         {!classes.length && <div className="courses-empty">Nenhuma turma vinculada a este semestre.</div>}
       </section>
-      <section className="courses-panel planning-section" aria-labelledby="planning-issues-title"><div className="curriculum-section-head"><div><h3 id="planning-issues-title">Pendências da Preparação</h3><p>Abra cada aviso para consultar os registros afetados, os valores encontrados e o caminho de correção.</p></div><span className="courses-count">{issues.length} avisos</span></div><div className="planning-issue-guide"><span><b>Informativo</b> acompanhamento</span><span><b>Atenção</b> verificar cadastro</span><span><b>Impedimento</b> correção necessária</span><span><b>Verificação indisponível</b> dados insuficientes</span></div><div className="planning-issue-list">{issues.length ? issues.map((issue) => <article className="planning-issue" key={issue.id}>
-        <span className={`planning-severity severity-${severityClass(issue.severity)}`}>{issue.severity}</span>
-        <details className="planning-issue-details"><summary><span><strong>{issue.title}</strong><small>{issue.occurrences.length} {issue.occurrences.length === 1 ? "ocorrência" : "ocorrências"} · {issue.location}</small><span className="planning-issue-description">{issue.description}</span></span><ChevronDown size={17} aria-hidden="true" /></summary>
-          <div className="planning-issue-expanded"><p><strong>Impacto no planejamento:</strong> {issue.impact}</p><div className="planning-occurrences">{issue.occurrences.map((row) => <div className="planning-occurrence" key={row.id}><div className="planning-occurrence-head"><div><strong>{row.record}</strong><small>{row.location}</small></div>{button(issue.target, "course-secondary")}</div><dl>{row.facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl><p><strong>Impacto:</strong> {row.impact}</p></div>)}</div></div>
-        </details>
-        {onAction && <button type="button" className="course-secondary planning-issue-general" onClick={() => onAction(issue.target)}>{actionLabel(issue.target)}</button>}
-      </article>) : <div className="courses-empty">Nenhuma pendência identificada nas verificações disponíveis.</div>}</div></section>
+
     </details>
   </>;
 }
@@ -179,7 +180,7 @@ export function PreparationTab({ semester, user, units, issues, onOpen }: {
   semester: Semester; user: User; units: Record<number, ClassUnits | null>; issues: Issue[]; onOpen?: (target: PlanningTarget) => void;
 }) {
   const admin = user.roles.includes("Admin");
-  const [open, setOpen] = useState<Record<Panel, boolean>>({ calendar: true, shifts: false, checks: false });
+  const [open, setOpen] = useState<Record<Panel, boolean>>({ calendar: false, shifts: false, checks: true });
   const toggle = (panel: Panel) => setOpen((current) => ({ ...current, [panel]: !current[panel] }));
   const act = admin && onOpen ? (target: PlanningTarget | "shifts") => {
     if (target !== "shifts") { onOpen(target); return; }
@@ -188,8 +189,8 @@ export function PreparationTab({ semester, user, units, issues, onOpen }: {
   } : undefined;
   return <>
     <div className="planning-reference-tip">As informações desta área alimentam o Planejamento. Não é necessário cadastrar novamente cursos, turmas ou instrutores.</div>
+    <Accordion id="planning-checks" title="Cadastros e pendências" subtitle="Resumo das informações necessárias para a preparação." open={open.checks} onToggle={() => toggle("checks")}><Checks semester={semester} units={units} issues={issues} onAction={act} /></Accordion>
     <Accordion id="planning-calendar" title="Calendário acadêmico" subtitle="Segunda a sexta são letivas, salvo eventos cadastrados. Feriados, recessos e exceções vêm do calendário do semestre." open={open.calendar} onToggle={() => toggle("calendar")}><Calendar semester={semester} onEdit={admin && onOpen ? () => onOpen("academic") : undefined} /></Accordion>
     <Accordion id="planning-shifts" title="Turnos" subtitle="Horários cadastrados. A equivalência pedagógica é configurada separadamente." open={open.shifts} onToggle={() => toggle("shifts")}><Shifts admin={admin} /></Accordion>
-    <Accordion id="planning-checks" title="Cadastros e pendências" subtitle="Resumo das informações necessárias para a preparação." open={open.checks} onToggle={() => toggle("checks")}><Checks semester={semester} units={units} issues={issues} onAction={act} /></Accordion>
   </>;
 }

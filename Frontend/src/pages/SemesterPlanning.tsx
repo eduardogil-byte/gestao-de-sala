@@ -34,7 +34,7 @@ type Preview = { allowed: boolean; revision: number; proposalCount: number; appr
 type History = { id: number; action: string; actorId: string; createdAtUtc: string;
   actorName: string; reason: string | null; entityType: string; entityId: string; afterJson: string | null };
 const statusLabel: Record<string, string> = {
-  Rascunho: "Rascunho", Enviada: "Enviada para análise", Aprovada: "Aprovada",
+  Rascunho: "Rascunho", Enviada: "Enviada para análise", Aprovada: "Aprovada · aguardando publicação",
   Rejeitada: "Rejeitada", Publicada: "Publicada",
   Retirada: "Retirada da publicação",
 };
@@ -205,6 +205,12 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, semest
     setCapabilityId(String(p.curricularCapabilityId ?? "")); setRoomId(String(p.roomId));
     setShiftId(String(p.shiftId)); setStartDate(p.startDate); setEndDate(p.endDate);
   }
+  function editProposal(item: Proposal) {
+    setDetailId(null);
+    if (item.workloadHours != null) setStructuredEdit(item);
+    else edit(item);
+  }
+  const submitProposal = (item: Proposal) => run(() => post(`/semester-plans/${plan!.id}/proposals/${item.id}/submit`), "Proposta enviada para análise.");
   function publishedDistribution(entry: History) {
     if (entry.action !== "Publicada" || !entry.afterJson) return null;
     try {
@@ -316,7 +322,10 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, semest
           {groups.map(group => <details className="planning-group" open key={`${group[0].classGroupId}:${group[0].curricularUnitId}:${group[0].teacherId}`}>
             <summary className="planning-group-heading"><strong>{className(group[0].classGroupId)} · {group[0].shiftName}</strong><span>{data.assignments.find(a => a.id === group[0].assignmentId)?.disciplineName ?? `UC ${group[0].curricularUnitId}`} · {group.filter(item => item.status !== "Retirada" && item.status !== "Rejeitada").reduce((sum, item) => sum + (item.workloadHours ?? 0), 0)} h planejadas{admin && ` · ${teacherName(group[0].teacherId)}`}</span></summary>
           {group.map((item) => { const assignment = data.assignments.find((row) => row.id === item.assignmentId); return <article key={item.id} className="reservation-panel sgp-proposal">
-            <header className="reservation-panel-head"><div><h4>{item.capabilityName ?? `Capacidade da proposta ${item.id}`}</h4><small>{item.roomName} · {item.shiftName} · {dateBR(item.startDate)} a {dateBR(item.endDate)}</small></div><div className="planning-proposal-actions"><span className={`pill planning-reference-status ${tone(item.status)}`}>{statusLabel[item.status] ?? item.status}</span><button type="button" className="course-secondary" onClick={() => setDetailId(item.id)}>Ver detalhes</button></div></header>
+            <header className="reservation-panel-head"><div><h4>{item.capabilityName ?? `Capacidade da proposta ${item.id}`}</h4><small>{item.roomName} · {item.shiftName} · {dateBR(item.startDate)} a {dateBR(item.endDate)}</small></div><div className="planning-proposal-actions"><span className={`pill planning-reference-status ${tone(item.status)}`}>{statusLabel[item.status] ?? item.status}</span>
+              {item.status === "Rascunho" && <><button type="button" className="course-secondary" disabled={busy} onClick={() => editProposal(item)}>Editar</button><button type="button" className="course-primary" disabled={busy} onClick={() => void submitProposal(item)}>Enviar</button></>}
+              <button type="button" className={admin && item.status === "Enviada" ? "course-primary" : "course-secondary"} disabled={busy} onClick={() => setDetailId(item.id)}>{admin && item.status === "Enviada" ? "Revisar" : "Ver detalhes"}</button>
+            </div></header>
             {detailId === item.id && <Modal title={item.capabilityName ?? "Detalhes do planejamento"} onClose={() => setDetailId(null)}><div className="planning-proposal-details">
               <p>UC: <strong>{assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "não informada")}</strong>{item.workloadHours != null && <> · {item.workloadHours} h</>}{item.isEad && <> · EAD sem sala</>}</p>
               {item.status === "Aprovada" && <p className="reservation-env-note">Aguarda publicação para entrar na agenda.</p>}
@@ -343,8 +352,8 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, onTab, semest
               {item.status === "Rejeitada" && <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/revise`), "Proposta reaberta como rascunho; a decisão anterior permanece no histórico.")}>Corrigir proposta</button></div>}
               {(item.status === "Rejeitada" || item.status === "Rascunho") && <button type="button" className="course-secondary" disabled={busy} onClick={async () => { if (await ask({ title: "Retirar proposta da publicação", message: "A proposta deixará de bloquear a publicação. Seus dados e decisões continuarão no histórico.", confirmLabel: "Retirar proposta" })) void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/withdraw`), "Proposta retirada. O histórico foi preservado."); }}>Retirar da publicação</button>}
               {item.status === "Rascunho" && <div className="sgp-actions">
-                <button type="button" className="course-secondary" disabled={busy} onClick={() => { setDetailId(null); if (item.workloadHours != null) setStructuredEdit(item); else edit(item); }}>Editar</button>
-                <button type="button" className="course-primary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/submit`), "Proposta enviada para análise.")}>Enviar</button>
+                <button type="button" className="course-secondary" disabled={busy} onClick={() => editProposal(item)}>Editar</button>
+                <button type="button" className="course-primary" disabled={busy} onClick={() => void submitProposal(item)}>Enviar</button>
               </div>}
               {admin && (item.status === "Enviada" || item.status === "Aprovada") && <div className="sgp-actions">
                 {item.status === "Enviada" && <button type="button" className="course-primary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/decision?decision=approve`, {}), "Proposta aprovada. Ainda não ocupa ambiente.")}>Aprovar</button>}

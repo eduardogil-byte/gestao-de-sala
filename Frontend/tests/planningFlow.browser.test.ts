@@ -111,7 +111,7 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
     input.dispatchEvent(new Event('input', {bubbles:true}));
   })()`);
-  const checkDisabled = () => evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Próxima etapa').disabled");
+  const checkDisabled = () => evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Conferir aulas e salas').disabled");
   try {
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 1, proposals: [] });
@@ -141,7 +141,7 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     assert.equal(await evaluate("document.querySelector('.planning-capability input[type=number]').value"), '6');
     await evaluate("document.querySelector('.planning-weekday-choices input:checked').click()");
     assert.equal(await checkDisabled(), true);
-    await evaluate("document.querySelector('.planning-weekday-choices input').click(); adminTest.click('Próxima etapa')");
+    await evaluate("document.querySelector('.planning-weekday-choices input').click(); adminTest.click('Conferir aulas e salas')");
     await reply('/api/semester-plans/1/prepare', { allowed: false, blocks: ['Datas em conflito. Escolha outros dias.'], warnings: [], lines: [] });
     await waitFor("document.activeElement?.getAttribute('role') === 'alert'");
     assert.equal(await evaluate("document.querySelector('.planning-step-title').textContent"), 'Organizar as aulas');
@@ -168,7 +168,7 @@ test("revisão recolhe detalhes, exige motivo e mantém publicação separada", 
     await reply('/api/semester-plans/1/history', []);
     await waitFor("!!document.querySelector('.planning-proposal-actions button')");
     assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
-    await evaluate("adminTest.click('Ver detalhes')");
+    await evaluate("adminTest.click('Revisar')");
     await waitFor("!!document.querySelector('.planning-proposal-details')");
     assert.equal(await evaluate("document.querySelector('.planning-rejection').open"), false);
     assert.equal(await evaluate("document.querySelector('.planning-rejection input').checkVisibility()"), false);
@@ -218,7 +218,7 @@ test("editar abre na organização das aulas e salvar mantém o rascunho", { ski
     assert.equal(await evaluate("document.querySelector('.planning-composer-shell').open"), true);
     assert.equal(await evaluate("document.querySelector('.planning-capability input[type=number]').value"), '6');
     assert.equal(await evaluate("document.querySelector('.planning-capability input[type=date]').value"), '2027-01-06');
-    await evaluate("adminTest.click('Próxima etapa')");
+    await evaluate("adminTest.click('Conferir aulas e salas')");
     await waitFor("adminTest.pending.some(r => r.path.endsWith('/prepare'))");
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.replaceProposalId"), 101);
     await reply('/api/semester-plans/1/prepare', { allowed: true, blocks: [], warnings: [], lines: [{

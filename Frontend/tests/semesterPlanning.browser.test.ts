@@ -40,7 +40,7 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
     await waitFor("document.querySelector('select')?.options.length === 3");
     await t.test("A → B invalida A imediatamente e limpa filtros", async () => {
       await select(1); await load(1);
-      assert.equal(await evaluate("document.body.innerText.includes('Semestre selecionado: Semestre A')"), true);
+      assert.equal(await evaluate("document.querySelector('select[aria-label=\"Selecionar semestre do planejamento\"]').selectedOptions[0].textContent"), "Semestre A");
       assert.equal(await evaluate("[...document.querySelectorAll('.pill')].some(p => p.textContent.includes('Enviada'))"), true);
       await capture("planejamento-desktop");
       await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -49,11 +49,15 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
       await capture("planejamento-mobile");
       await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       await evaluate("window.scrollTo(0, 0)");
+      await evaluate("adminTest.click('Filtros')");
+      await waitFor("!!document.querySelector('[aria-label=\"Filtrar situação\"]')");
       await evaluate("document.querySelector('[aria-label=\"Filtrar situação\"]').value = 'Publicada'; document.querySelector('[aria-label=\"Filtrar situação\"]').dispatchEvent(new Event('change', {bubbles:true}))");
       await select(2);
       assert.equal(await evaluate("document.body.innerText.includes('Proposta 1')"), false);
       assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b => b.textContent === 'Aprovar')"), false);
       await load(2);
+      await evaluate("adminTest.click('Filtros')");
+      await waitFor("!!document.querySelector('[aria-label=\"Filtrar situação\"]')");
       assert.equal(await evaluate("document.querySelector('[aria-label=\"Filtrar situação\"]').value"), "");
     });
     await t.test("A → B → A ignora detalhe antigo de A e resposta antiga de B", async () => {
@@ -75,6 +79,8 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
     });
     await t.test("troca durante aprovação não recarrega A nem contamina B", async () => {
       await reset(); await select(1); await load(1);
+      await evaluate("adminTest.click('Revisar')");
+      await waitFor("!!document.querySelector('.planning-proposal-details')");
       await evaluate("adminTest.click('Aprovar')");
       await waitFor("adminTest.pending.some(r => r.path.includes('/decision?'))");
       await select(2); await load(2);
