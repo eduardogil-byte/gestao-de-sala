@@ -349,22 +349,24 @@ test("MVP: publicação com avisos exige aceite e cancelar preserva a prévia", 
   };
   try {
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
-    await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 1, proposals: [] });
+    await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 1, proposals: [
+      { id: 1, teacherId: 't0', classGroupId: 20, assignmentId: 30, status: 'Aprovada', roomName: 'Sala', shiftName: 'Manhã', startDate: '2027-01-04', endDate: '2027-01-04' }
+    ] });
     await reply('/api/semester-plans/1/history', []);
-    await evaluate("document.getElementById('planning-tab-grade').click();adminTest.click('Consultar prévia')");
+    await evaluate("adminTest.click('Conferir publicação')");
     const reasons = ['Proposta 1 — Sala: tipo de ambiente diferente do exigido'];
     await reply('/api/semester-plans/1/publish-preview', { allowed: true, revision: 1, proposalCount: 1, approved: 1,
       toCreate: 1, existing: 0, blocks: [], warnings: [], checks: [], signature: 'atual', technicalReasons: reasons });
     await waitFor("document.body.innerText.includes('Confirmar publicação')");
     await evaluate("adminTest.click('Confirmar publicação')");
-    await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('tipo de ambiente diferente')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     assert.equal(await evaluate("adminTest.calls.some(r=>r.path.endsWith('/publish'))"), false);
-    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Cancelar').click()");
-    await waitFor("!document.querySelector('[role=dialog]')");
+    await evaluate("[...[...document.querySelectorAll('[role=dialog]')].at(-1).querySelectorAll('button')].find(b=>b.textContent==='Cancelar').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     assert.equal(await evaluate("adminTest.calls.some(r=>r.path.endsWith('/publish'))"), false);
     assert.equal(await evaluate("document.body.innerText.includes('Planejamento publicado. O cronograma')"), false);
     await evaluate("adminTest.click('Confirmar publicação')");
-    await waitFor("!!document.querySelector('[role=dialog]')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     await evaluate("adminTest.click('Aceitar avisos e publicar')");
     await waitFor("adminTest.pending.some(r=>r.path.endsWith('/publish'))");
     assert.deepEqual(await evaluate("adminTest.calls.find(r=>r.path.endsWith('/publish')).body.acceptedTechnicalReasons"), reasons);
@@ -395,27 +397,19 @@ test("MVP: geração avançada mostra simulação e não oferece publicação pa
   } finally { await browser.close(); }
 });
 
-test("MVP: Admin e Instrutor consultam EAD com horário e sem sala na agenda", { skip: !chromePath, timeout: 60000 }, async () => {
-  const browser = await openAdminFixture();
+test("MVP: Admin e Instrutor consultam EAD com horário e sem sala na agenda central", { skip: !chromePath, timeout: 60000 }, async () => {
+  const browser = await openAdminFixture('adminIntegrations');
   const { evaluate, waitFor } = browser;
-  const reply = async (path: string, body: unknown) => {
-    await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
-    await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)})`);
-  };
   try {
     for (const role of ["Admin", "Professor"]) {
-      if (role === "Professor") await evaluate("adminTest.reset('planning', 'Professor')");
-      await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
-      await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: true, revision: 2, proposals: [] });
-      await reply('/api/semester-plans/1/history', []);
-      await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/options?semesterId=1')");
-      await evaluate("while (adminTest.pending.filter(r => r.path === '/api/semester-plans/online?semesterId=1').length > 1) adminTest.reply('/api/semester-plans/online?semesterId=1', [])");
-      await reply('/api/semester-plans/online?semesterId=1', [
-        { key: "p1", date: "2027-01-04", hours: 4, teacherId: "teacher", classId: 20, className: "Turma EAD", unit: "UC on-line", start: "08:00:00", end: "12:00:00" },
-        { key: "p2", date: null, hours: 8, teacherId: "teacher", classId: 20, className: "Turma EAD", unit: "UC flexível", start: null, end: null }
-      ]);
-      await evaluate("document.getElementById('planning-tab-grade').click()");
-      await evaluate(`(() => { const field = document.querySelector('input[aria-label="Escolher data no calendário"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, '2027-01-04'); field.dispatchEvent(new Event('input', {bubbles:true})); })()`);
+      await evaluate(`adminTest.reset('instructor', '${role}', {
+        '/api/semester-plans/online?semesterId=1': [
+          { key: 'p1', date: '2027-03-01', hours: 4, teacherId: 't0', classId: 20, className: 'Turma EAD', unit: 'UC on-line', start: '08:00:00', end: '12:00:00' },
+          { key: 'p2', date: null, hours: 8, teacherId: 't0', classId: 20, className: 'Turma EAD', unit: 'UC flexível', start: null, end: null }
+        ]
+      })`);
+      await waitFor("!!document.querySelector('[aria-label=\"Encontros EAD publicados\"]')");
+      await evaluate("adminTest.click('Semestre')");
       await waitFor("document.querySelector('[aria-label=\"Encontros EAD publicados\"]').innerText.includes('UC on-line')");
       assert.equal(await evaluate("document.querySelector('[aria-label=\"Encontros EAD publicados\"]').innerText.includes('UC flexível')"), true);
       assert.equal(await evaluate("document.querySelector('[aria-label=\"Encontros EAD publicados\"]').innerText.includes('Sem horário fixo')"), true);
@@ -423,7 +417,6 @@ test("MVP: Admin e Instrutor consultam EAD com horário e sem sala na agenda", {
       for (const theme of ["light", "dark"]) for (const width of [375, 1440]) {
         await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
         await browser.command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
-        assert.equal(await evaluate("getComputedStyle(document.querySelector('.grade-week')).display"), width === 375 ? "flex" : "grid");
         assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
       }
       assert.equal(await evaluate("adminTest.calls.some(r => /rooms\\/block|\\/publish$/.test(r.path))"), false);

@@ -20,12 +20,12 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
   const reply = async (path: string, body: unknown, status = 200) => {
     await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)}, ${status})`);
   };
-  const load = async (id: number, marker = `Proposta ${id}`) => {
+  const load = async (id: number, marker = `Proposta ${id}`, status = "Enviada") => {
     await reply(`/api/semester-plans?semesterId=${id}`, [{ id }]);
     await waitFor(`adminTest.pending.some(r => r.path === '/api/semester-plans/${id}')`);
     await reply(`/api/semester-plans/${id}`, { id, semesterId: id, published: false, revision: 1, proposals: [
       { id: id * 10, assignmentId: 30, teacherId: "t0", classGroupId: 20, curricularUnitId: 40,
-        curricularCapabilityId: null, roomName: marker, status: "Enviada", startDate: "2027-01-01", endDate: "2027-01-02",
+        curricularCapabilityId: null, roomName: marker, status, startDate: "2027-01-01", endDate: "2027-01-02",
         roomId: 10, shiftId: 1, shiftName: "Manhã", rejectionReason: null },
     ] });
     await waitFor(`adminTest.pending.some(r => r.path === '/api/semester-plans/${id}/history')`);
@@ -41,7 +41,7 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
     await t.test("A → B invalida A imediatamente e limpa filtros", async () => {
       await select(1); await load(1);
       assert.equal(await evaluate("document.querySelector('select[aria-label=\"Selecionar semestre do planejamento\"]').selectedOptions[0].textContent"), "Semestre A");
-      assert.equal(await evaluate("[...document.querySelectorAll('.pill')].some(p => p.textContent.includes('Enviada'))"), true);
+      assert.equal(await evaluate("[...document.querySelectorAll('.pill')].some(p => p.textContent.includes('Em revisão'))"), true);
       await capture("planejamento-desktop");
       await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true);
@@ -79,7 +79,7 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
     });
     await t.test("troca durante aprovação não recarrega A nem contamina B", async () => {
       await reset(); await select(1); await load(1);
-      await evaluate("adminTest.click('Revisar')");
+      await evaluate("adminTest.click('Ver detalhes')");
       await waitFor("!!document.querySelector('.planning-proposal-details')");
       await evaluate("adminTest.click('Aprovar')");
       await waitFor("adminTest.pending.some(r => r.path.includes('/decision?'))");
@@ -97,11 +97,11 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
       await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1')");
       await reply('/api/semester-plans/1', { id: 1, semesterId: 1, proposals: [] });
       await waitFor("document.body.innerText.includes('não corresponde')");
-      assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b => ['Aprovar', 'Criar planejamento', 'Consultar prévia'].includes(b.textContent.trim()))"), false);
+      assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b => ['Aprovar', 'Criar planejamento', 'Conferir publicação'].includes(b.textContent.trim()))"), false);
     });
     await t.test("prévia de publicação antiga não habilita publicação no novo semestre", async () => {
-      await reset(); await select(1); await load(1);
-      await evaluate("adminTest.click('Consultar prévia')");
+      await reset(); await select(1); await load(1, 'Proposta 1', 'Aprovada');
+      await evaluate("adminTest.click('Conferir publicação')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/publish-preview')");
       await select(2); await load(2);
       await reply('/api/semester-plans/1/publish-preview', { allowed: true, revision: 1, proposalCount: 1,

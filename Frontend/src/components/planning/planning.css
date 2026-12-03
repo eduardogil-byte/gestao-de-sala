@@ -186,6 +186,44 @@
 .sgp .planning-list .reservation-panel-head { padding: 12px 16px; }
 .sgp .planning-proposal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; }
 .sgp .planning-proposal-actions > button { min-height: 44px; }
+.sgp .planning-group-review-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sgp .planning-group-review-heading > div { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.sgp .planning-group-review-heading > div > span { display: block; margin-top: 6px; color: var(--muted); font-size: 14px; }
+.sgp .planning-review-selected { min-height: 44px; margin-left: auto; }
+.sgp .planning-proposal-select { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px; cursor: pointer; border-radius: 8px; }
+.sgp .planning-proposal-select input { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--primary); }
+.sgp .planning-proposal-select:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sgp .planning-selection-copy { min-width: 0; overflow-wrap: anywhere; }
+.sgp .planning-selection-copy > strong { display: block; font-size: 16px; }
+.sgp .planning-selection-copy > small { display: block; margin-top: 4px; color: var(--muted); }
+.sgp .sgp-proposal.is-selected { background: var(--primary-soft); box-shadow: inset 3px 0 0 var(--primary); }
+.sgp .planning-bulk-review { display: grid; gap: 16px; color: var(--text); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.sgp .planning-bulk-review p { margin: 0; }
+.sgp .planning-review-context { color: var(--muted); font-size: 14px; }
+.sgp .planning-review-item { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.sgp .planning-review-item > header { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 16px; }
+.sgp .planning-review-item h3 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; }
+.sgp .planning-page :is(.planning-review-item, .planning-bulk-review-actions) button { min-height: 44px; }
+.sgp .planning-page .planning-review-deselect { display: grid; place-items: center; flex-shrink: 0; width: 44px; min-width: 44px; height: 44px; padding: 0; }
+.sgp .planning-review-item summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
+.sgp .planning-review-dates { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.sgp .planning-bulk-review .course-error { font-size: 14px; line-height: 1.5; }
+.sgp .planning-bulk-review-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+@media (max-width: 639px) {
+  .sgp .planning-bulk-review-actions > button { flex: 1 1 100%; }
+}
+.sgp .planning-publication-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+.sgp .planning-publication-actions > div { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.sgp .planning-publication-actions p { margin: 0; }
+.sgp .planning-publication-actions .planning-publication-pending { margin-top: 8px; color: var(--text); }
+.sgp .planning-publication-actions > button { min-height: 44px; }
+.sgp .planning-publication-preview { display: grid; gap: 12px; color: var(--text); overflow-wrap: anywhere; }
+.sgp .planning-publication-preview p { margin: 0; }
+.sgp .planning-publication-preview :is(.course-error, .planning-reference-tip) { font-size: 14px; line-height: 1.5; }
+.sgp .planning-publication-preview .sgp-scroll { max-height: 40dvh; }
+@media (max-width: 639px) {
+  .sgp .planning-publication-actions > button { width: 100%; }
+}
 .sgp .planning-modal-fields label { display: grid; gap: 8px; font-size: 16px; }
 .sgp .planning-modal-fields select { min-height: 44px; font-size: 16px; }
 .sgp .planning-group-heading > span { display: block; margin-top: 6px; color: var(--muted); }
