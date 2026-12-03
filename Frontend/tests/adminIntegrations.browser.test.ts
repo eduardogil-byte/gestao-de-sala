@@ -122,7 +122,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await capture("catalogo-capacidades-mobile");
       await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       await evaluate("adminTest.click('Requisitos da capacidade')");
-      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Requisitos ainda não cadastrados')");
+      await waitFor("!!document.querySelector('[role=dialog] button[aria-label=\"Sobre os requisitos da capacidade\"]')");
       assert.equal(await evaluate("!!document.querySelector('[role=dialog] input:not(:disabled)')"), false);
       assert.equal(await evaluate("document.body.innerText.includes('Salvar requisitos técnicos')"), false);
       assert.equal(await evaluate(`adminTest.calls.some(r => r.path === ${JSON.stringify(requirement)} && r.method === 'GET')`), true);
@@ -140,7 +140,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await evaluate("adminTest.click('Ver capacidades')");
       await waitFor("document.body.innerText.includes('Recursos da UC')");
       await evaluate("adminTest.click('Recursos da UC')");
-      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Nenhum recurso configurado')");
+      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Esta UC ainda não tem recursos cadastrados')");
       assert.equal(await evaluate("document.querySelector('[role=dialog]')?.innerText.includes('Salvar recursos da UC')"), false);
       await reset("catalog", "Admin");
       await waitFor("document.body.innerText.includes('Curso sintético')");

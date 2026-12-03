@@ -88,7 +88,7 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
       </section>
     </div>}
     {draft && admin && <>
-      <fieldset disabled={busy} className="space-y-4">
+      <fieldset disabled={busy} className="min-w-0 space-y-4">
         <legend className="font-semibold text-ink mb-3">Ambiente e computadores</legend>
         <div className="grid sm:grid-cols-2 gap-3">
           <Field label="Tipo de ambiente exigido"><select className="field" value={draft.roomKind ?? ""} onChange={(e) => setDraft({ ...draft, roomKind: e.target.value || null })}>
