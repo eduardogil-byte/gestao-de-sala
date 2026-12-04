@@ -224,6 +224,7 @@ export function Modal({
   descriptionId,
   titleAction,
   footer,
+  initialFocus = "field",
 }: {
   title: string;
   children: ReactNode;
@@ -232,6 +233,7 @@ export function Modal({
   descriptionId?: string;
   titleAction?: ReactNode;
   footer?: ReactNode;
+  initialFocus?: "field" | "dialog";
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -249,7 +251,7 @@ export function Modal({
     const firstField = dialog?.querySelector<HTMLElement>(
       'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
     );
-    (firstField ?? focusable()[0] ?? dialog)?.focus();
+    (initialFocus === "dialog" ? dialog : firstField ?? focusable()[0] ?? dialog)?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
       const dialogs = document.querySelectorAll('[role="dialog"]');
