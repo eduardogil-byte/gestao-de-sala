@@ -14,20 +14,20 @@ export const defaultNeed: Need = {
   softwareIds: [],
 };
 
-export function NeedFields({ value, onChange, software, resourcePicker = false, computerFields, actions, children }: {
-  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode;
+export function NeedFields({ value, onChange, software, resourcePicker = false, showEquipmentRequirements = true, computerFields, actions, children }: {
+  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; showEquipmentRequirements?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const set = <K extends keyof Need>(key: K, next: Need[K]) => onChange({ ...value, [key]: next });
   const available = software.filter((item) => !value.softwareIds.includes(item.id));
   return <div className="space-y-4">
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />
-      <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />
+      {showEquipmentRequirements && <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />}
+      {showEquipmentRequirements && <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />}
       <Checkbox label={resourcePicker ? "Computador para alunos" : "Computadores para alunos"} checked={value.needsStudentComputers} onChange={(next) => resourcePicker
         ? set("needsStudentComputers", next)
         : onChange(next ? { ...value, needsStudentComputers: true } : { ...value, needsStudentComputers: false, minTier: "Basico", minRamGb: 0, needsDedicatedGpu: false })} />
-      <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu} onChange={(next) => set("needsDedicatedGpu", next)} disabled={!value.needsStudentComputers && (!resourcePicker || value.softwareIds.length === 0)} />
+      {showEquipmentRequirements && <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu} onChange={(next) => set("needsDedicatedGpu", next)} disabled={!value.needsStudentComputers && (!resourcePicker || value.softwareIds.length === 0)} />}
     </div>
     {(value.needsStudentComputers || (resourcePicker && value.softwareIds.length > 0)) && <div className="grid grid-cols-2 gap-3">
       <Field label="Potência mínima"><select className="field" value={value.minTier} onChange={(event) => set("minTier", event.target.value)}>

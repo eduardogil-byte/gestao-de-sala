@@ -373,8 +373,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
             {selectedUnit?.capabilities.map((x) => <option key={x.id} value={x.id}>{x.description}</option>)}
           </select>
         </Field>}
-        {pedagogical && selectedUnit?.qualificationWarning &&
-          <Notice type="info" message="Habilitação para esta UC não cadastrada no perfil. A reserva pode prosseguir." />}
         <Field label="Quantidade de alunos"><input type="number" className="field" inputMode="numeric" required min={1} max={500} step={1}
           value={students || ""} onChange={event => setStudents(Number(event.target.value))} aria-invalid={studentsInvalid} aria-describedby={studentsInvalid ? studentsErrorId : undefined} />
           {studentsInvalid && <span id={studentsErrorId} className="mt-1 block text-sm text-ink">Informe entre 1 e 500 alunos.</span>}
@@ -474,7 +472,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <div className="space-y-3">
       {resourceSummary && <p className="break-words text-sm text-muted-ink">Nesta reserva: {resourceSummary}</p>}
       <div className="space-y-3">
-        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker
+        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker showEquipmentRequirements={!!editing}
           computerFields={(need.needsStudentComputers || need.softwareIds.length > 0) && (
             <Field label="Alunos por computador (1, dupla ou grupo)">
               <input type="number" className="field" min="1" max="20" value={perComputer}
