@@ -1,11 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { localDate, nextDate, resultMessage, dateBR, roomKind } from "../lib/utils";
 import { useData } from "../lib/data";
 import { NeedFields, defaultNeed } from "./NeedFields";
 import { WeeklyCalendar, RepeatUntilCalendar, recurrenceLimit, weekStart } from "./BookingCalendars";
 import { Checkbox, Field, Modal, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
+import { InstructorSearch } from "./InstructorSearch";
+import { SearchCombobox } from "./SearchCombobox";
 import { InfoTooltip } from "./InfoTooltip";
 import type { Booking, Need, ResourceCatalogItem, Shift, User } from "../types";
 
@@ -329,8 +331,8 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <fieldset disabled={busy} className="space-y-5">
       <section aria-label="Turma e atividade" className="rounded-panel border border-line p-3 sm:p-4 space-y-3">
       <h3 className="font-semibold text-ink">Aula</h3>
-      {admin && <SearchableSelect label="Instrutor responsável" required value={teacherId}
-        options={[{ value: "", label: "Selecione um instrutor" }, ...data.teachers.map((teacher) => ({ value: teacher.id, label: teacher.displayName }))]}
+      {admin && <InstructorSearch label="Buscar instrutor responsável" value={teacherId} showAllOnFocus
+        teachers={data.teachers}
         disabled={!!editing}
         onChange={(value) => {
           setTeacherId(value); setOptions([]); setClassGroupId(""); setUnitId(""); setCapabilityId(""); setExceptionConfirmed(false); setShiftId("");
@@ -452,10 +454,10 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
             </select>
           </Field></details>
           <p className="text-xs text-muted-ink" role="status">
-            {dates.length} data(s) solicitada(s). A disponibilidade das salas será verificada na próxima etapa. {" "}
+            {dates.length} data(s) solicitada(s). {" "}
             {dates.length > 0
               ? `Primeira: ${dateBR(dates[0])}. Última: ${dateBR(dates[dates.length - 1])}.`
-              : "Nenhum encontro neste período."}
+              : null}
           </p>
         </div>
       )}
@@ -471,27 +473,52 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <summary className="min-h-11 cursor-pointer py-3 font-semibold text-ink">Recursos adicionais (opcional)</summary>
       <div className="space-y-3">
       {resourceSummary && <p className="break-words text-sm text-muted-ink">Nesta reserva: {resourceSummary}</p>}
-      {resources.map(resource => <div key={resource.resourceCatalogItemId} className="grid gap-3 rounded-panel border border-line p-3 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
-        <p className="min-w-0 break-words font-medium text-ink">{resource.name} <span className="text-sm font-normal text-muted-ink">· {resource.category}</span></p>
-        <Field label={`Quantidade de ${resource.name}`}><input className="field" type="number" required min={1} max={100000} step={1} value={resource.quantity || ""}
-          onChange={event => setResources(current => current.map(item => item.resourceCatalogItemId === resource.resourceCatalogItemId
-            ? { ...item, quantity: Number(event.target.value) } : item))} /></Field>
-        <button type="button" className="btn-quiet min-h-11 text-[var(--color-remove-ink)]" aria-label={`Remover ${resource.name}`}
-          onClick={() => { setDirty(true); setResources(current => current.filter(item => item.resourceCatalogItemId !== resource.resourceCatalogItemId)); }}>Remover</button>
-      </div>)}
       <div className="space-y-3">
         <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker
+          computerFields={(need.needsStudentComputers || need.softwareIds.length > 0) && (
+            <Field label="Alunos por computador (1, dupla ou grupo)">
+              <input type="number" className="field" min="1" max="20" value={perComputer}
+                onChange={(e) => setPerComputer(Number(e.target.value))} />
+            </Field>
+          )}
           actions={<button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" aria-expanded={resourcesOpen} aria-controls="booking-resources"
             onClick={() => setResourcesOpen(true)}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>}>
+      <div className="overflow-hidden rounded-panel border border-line">
+        <table className="w-full table-fixed text-left text-sm text-ink">
+          <caption className="sr-only">Recursos adicionais da reserva</caption>
+          <thead className="bg-canvas"><tr className="border-b border-line">
+            <th scope="col" className="p-3 font-semibold">Recurso</th>
+            <th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Quantidade</th>
+            <th scope="col" className="w-14 px-1 py-3"><span className="sr-only">Ações</span></th>
+          </tr></thead>
+          <tbody className="divide-y divide-line bg-surface">
+            {resources.map(resource => <tr key={resource.resourceCatalogItemId}>
+              <th scope="row" className="break-words p-3 font-medium">{resource.name}
+                <span className="mt-1 block text-xs font-normal text-muted-ink">{resource.category}</span>
+              </th>
+              <td className="px-2 py-3"><label><span className="sr-only">Quantidade de {resource.name}</span>
+                <input className="field min-h-11 w-full" type="number" required min={1} max={100000} step={1} value={resource.quantity || ""}
+                  onChange={event => setResources(current => current.map(item => item.resourceCatalogItemId === resource.resourceCatalogItemId
+                    ? { ...item, quantity: Number(event.target.value) } : item))} />
+              </label></td>
+              <td className="px-1 py-3"><button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover ${resource.name}`}
+                onClick={() => { setDirty(true); setResources(current => current.filter(item => item.resourceCatalogItemId !== resource.resourceCatalogItemId)); }}><Trash2 size={18} aria-hidden="true" /></button></td>
+            </tr>)}
+            {!resources.length && <tr><td colSpan={3} className="p-3 text-muted-ink">Nenhum recurso adicionado.</td></tr>}
+          </tbody>
+        </table>
+      </div>
       {resourcesOpen && <Modal title="Adicionar recurso" width="max-w-lg" onClose={() => setResourcesOpen(false)}
         footer={<button type="button" className="btn-secondary" onClick={() => setResourcesOpen(false)}>Cancelar</button>}>
-      <div id="booking-resources" className="space-y-3" onKeyDown={event => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault(); }}>
+      <div id="booking-resources" className="min-h-[22rem] space-y-3" onKeyDown={event => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault(); }}>
         {resourceCatalogBusy ? <p role="status" className="muted">Carregando equipamentos e recursos…</p>
           : resourceCatalogError ? <div className="space-y-2"><Notice message={resourceCatalogError} />
             <button type="button" className="btn-secondary" onClick={() => void loadResourceCatalog()}>Tentar novamente</button></div>
-          : <SearchableSelect label="Equipamento ou recurso" value="" searchThreshold={0}
-            options={[{ value: "", label: "Selecione para adicionar" }, ...resourceCatalog.filter(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id))
-              .map(item => ({ value: String(item.id), label: `${item.name} · ${item.category}` }))]}
+          : <SearchCombobox label="Buscar equipamento ou recurso" value="" showAllOnFocus
+            placeholder="Nome ou categoria do recurso" clearLabel="Limpar busca de recurso"
+            resultsLabel="Equipamentos e recursos encontrados" emptyMessage="Nenhum equipamento ou recurso encontrado."
+            options={resourceCatalog.filter(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id))
+              .map(item => ({ id: String(item.id), displayName: `${item.name} · ${item.category}` }))}
             onChange={value => {
               const item = resourceCatalog.find(item => String(item.id) === value && item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id));
               if (item) { setDirty(true); setResources(current => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]); setResourcesOpen(false); }
@@ -501,18 +528,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       </div>
       </Modal>}
         </NeedFields>
-        {(need.needsStudentComputers || need.softwareIds.length > 0) && (
-          <Field label="Alunos por computador (1, dupla ou grupo)">
-            <input
-              type="number"
-              className="field"
-              min="1"
-              max="20"
-              value={perComputer}
-              onChange={(e) => setPerComputer(Number(e.target.value))}
-            />
-          </Field>
-        )}
       </div>
       </div>
       </details>

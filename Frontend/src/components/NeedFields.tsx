@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import type { Need, Software } from "../types";
-import { Checkbox, Field, Modal, SearchableSelect } from "./UI";
+import { Checkbox, Field, Modal } from "./UI";
+import { SearchCombobox } from "./SearchCombobox";
 
 export const defaultNeed: Need = {
   needsProjector: true,
@@ -13,8 +14,8 @@ export const defaultNeed: Need = {
   softwareIds: [],
 };
 
-export function NeedFields({ value, onChange, software, resourcePicker = false, actions, children }: {
-  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; actions?: ReactNode; children?: ReactNode;
+export function NeedFields({ value, onChange, software, resourcePicker = false, computerFields, actions, children }: {
+  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const set = <K extends keyof Need>(key: K, next: Need[K]) => onChange({ ...value, [key]: next });
@@ -34,6 +35,7 @@ export function NeedFields({ value, onChange, software, resourcePicker = false, 
       </select></Field>
       <Field label="RAM mínima (GB)"><input className="field" type="number" min="0" max="512" step="1" placeholder="0" value={!resourcePicker && value.minRamGb === 0 ? "" : value.minRamGb} onChange={(event) => set("minRamGb", Number(event.target.value))} /></Field>
     </div>}
+    {computerFields}
     {resourcePicker ? <div className="space-y-2">
       <p className="field-label">Softwares necessários</p>
       {value.softwareIds.length ? <ul className="flex flex-wrap gap-2">{value.softwareIds.map((id) => {
@@ -48,14 +50,15 @@ export function NeedFields({ value, onChange, software, resourcePicker = false, 
       </div>
       {adding && <Modal title="Adicionar software" width="max-w-lg" onClose={() => setAdding(false)}
         footer={<button type="button" className="btn-secondary" onClick={() => setAdding(false)}>Cancelar</button>}>
-        <div onKeyDown={event => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault(); }}>
-        {available.length ? <SearchableSelect label="Software do catálogo" options={[{ value: "", label: "Selecione para adicionar" }, ...available.map((item) => ({ value: String(item.id), label: item.name }))]} value="" onChange={(id) => {
+        <div className="min-h-[22rem]" onKeyDown={event => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault(); }}>
+        {available.length ? <SearchCombobox label="Buscar software do catálogo" showAllOnFocus placeholder="Nome do software"
+          clearLabel="Limpar busca de software" resultsLabel="Softwares encontrados" emptyMessage="Nenhum software encontrado."
+          options={available.map((item) => ({ id: String(item.id), displayName: item.name }))} value="" onChange={(id) => {
           if (id && available.some(item => item.id === Number(id))) { set("softwareIds", [...value.softwareIds, Number(id)]); setAdding(false); }
-        }} searchThreshold={0} /> : <p className="muted">Nenhum software disponível no catálogo.</p>}
+        }} /> : <p className="muted">Nenhum software disponível no catálogo.</p>}
         </div>
       </Modal>}
       {children}
-      <p className="text-xs text-muted-ink">Softwares exigem computadores compatíveis para os alunos, mesmo sem marcar a opção acima.</p>
     </div> : software.length > 0 && <div>
       <p className="field-label mb-2">Programas necessários</p>
       <div className="grid sm:grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-100 rounded-xl max-h-36 overflow-y-auto">

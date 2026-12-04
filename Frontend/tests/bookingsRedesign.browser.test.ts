@@ -148,7 +148,7 @@ test("calendário acompanha o semestre da turma e mantém hoje quando está no p
   } finally { await close(); }
 });
 
-async function captureViews(browser: Awaited<ReturnType<typeof openAdminFixture>>, name: string) {
+async function captureViews(browser: Awaited<ReturnType<typeof openAdminFixture>>, name: string, target?: string) {
   for (const theme of ['light','dark']) for (const width of [375,1366]) {
     await browser.evaluate(`document.documentElement.dataset.theme='${theme}'`);
     await browser.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===375});
@@ -158,6 +158,7 @@ async function captureViews(browser: Awaited<ReturnType<typeof openAdminFixture>
     if(folder) {
       await mkdir(folder,{recursive:true});
       await browser.evaluate("document.querySelectorAll('.modal-scroll').forEach(e=>e.scrollTop=0)");
+      if (target) await browser.evaluate(`document.querySelector(${JSON.stringify(target)})?.scrollIntoView({block:'center'})`);
       const shot=await browser.command('Page.captureScreenshot',{format:'png'}) as {data:string};
       await writeFile(`${folder}/${name}-${theme}-${width}.png`,Buffer.from(shot.data,'base64'));
     }
@@ -275,7 +276,14 @@ test("criação e edição protegem rascunho ao fechar e durante envio", options
     await evaluate(setup()); await waitFor("!!document.getElementById('booking-7')");
     await evaluate("adminTest.click('Nova reserva')"); await waitFor("!!document.querySelector('form')");
     assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Turma').querySelector('select').disabled"), true);
-    await evaluate("adminTest.select('Instrutor responsável','t0')");
+    await evaluate("document.querySelector('form [role=combobox]').click()");
+    await waitFor("document.querySelectorAll('form [role=option]').length===14");
+    await captureViews(browser,'Admin-instructors');
+    await evaluate("adminTest.input('Buscar instrutor responsável','inexistente')");
+    await waitFor("document.querySelector('form').innerText.includes('Nenhum instrutor encontrado')");
+    await evaluate("adminTest.input('Buscar instrutor responsável','Docente 0')");
+    await waitFor("document.querySelectorAll('form [role=option]').length===1");
+    await evaluate("document.querySelector('form [role=option]').click()");
     await waitFor("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Unidade curricular').querySelector('select').value==='40'");
     await captureViews(browser,'Admin-form');
     await evaluate("document.querySelector('form input[type=checkbox]').click();document.querySelector('form button[aria-haspopup=dialog]').click()");
@@ -286,7 +294,7 @@ test("criação e edição protegem rascunho ao fechar e durante envio", options
     await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     await lastButton('Cancelar');
     await waitFor("document.querySelectorAll('[role=dialog]').length===1");
-    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Instrutor responsável').querySelector('select').value"), 't0');
+    assert.equal(await evaluate("document.querySelector('form [role=combobox]').value"), 'Docente 0');
     await evaluate("document.querySelector('form').requestSubmit()");
     await waitFor("adminTest.pending.some(r=>r.path==='/api/bookings')");
     await evaluate("document.querySelector('button[aria-label=Fechar]').click()");
@@ -305,8 +313,17 @@ test("criação e edição protegem rascunho ao fechar e durante envio", options
     await waitFor("document.querySelector('button[aria-controls=\"booking-resources\"]').getAttribute('aria-expanded')==='true'");
     assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Quantidade de Máquina reta')).querySelector('input').value"),"2");
     await evaluate("document.querySelector('button[aria-label=\"Remover Máquina reta\"]').click()");
-    await evaluate("adminTest.select('Equipamento ou recurso','9')");
+    await evaluate("document.querySelector('#booking-resources [role=combobox]').click()");
+    await waitFor("document.querySelectorAll('#booking-resources [role=option]').length===1");
+    await captureViews(browser,'Admin-resource-search', '#booking-resources [role=combobox]');
+    await evaluate("adminTest.input('Buscar equipamento ou recurso','inexistente')");
+    await waitFor("document.querySelector('#booking-resources').textContent.includes('Nenhum equipamento ou recurso encontrado.')");
+    await evaluate("adminTest.input('Buscar equipamento ou recurso','maquina')");
+    await waitFor("document.querySelectorAll('#booking-resources [role=option]').length===1");
+    await evaluate("document.querySelector('#booking-resources [role=combobox]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));document.querySelector('#booking-resources [role=combobox]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
     await waitFor("!!document.querySelector('button[aria-label=\"Remover Máquina reta\"]')");
+    assert.equal(await evaluate("document.querySelector('table caption')?.textContent"), 'Recursos adicionais da reserva');
+    await captureViews(browser,'Admin-resource-table', 'form table');
     await evaluate("const i=document.querySelector('input[type=url]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'https://example.test/plano');i.dispatchEvent(new Event('input',{bubbles:true}))");
     await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).parentElement.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))");
     await waitFor("document.querySelectorAll('[role=dialog]').length===3");
