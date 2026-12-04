@@ -21,6 +21,53 @@ namespace SalaGest.Backend.Tests;
 
 public sealed class PedagogicalBookingTests
 {
+    [Theory]
+    [InlineData(1, 500)]
+    [InlineData(12, 18)]
+    public async Task StudentCountIsSavedForBookingWithoutChangingClass(int initial, int updated)
+    {
+        await using var host = await Host.CreateAsync(); host.AsTeacher();
+        var input = host.Request() with { Students = initial, Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0 };
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", input);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        var booking = (await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/bookings"))!
+            .Single(item => item.GetProperty("id").GetInt32() == id);
+        Assert.Equal(initial, booking.GetProperty("students").GetInt32());
+        var version = booking.GetProperty("version").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(input with { Students = updated }, version))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"/api/bookings/{id}/suggestions")).StatusCode);
+        if (updated == 18)
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm",
+                new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]))).StatusCode);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(updated, (await db.Bookings.FindAsync(id))!.Students);
+        Assert.Equal(25, (await db.Classes.FindAsync(host.ClassId))!.Students);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(501)]
+    public async Task StudentCountOutsideLimitsIsRejectedOnCreateAndUpdate(int students)
+    {
+        await using var host = await Host.CreateAsync(); host.AsTeacher();
+        var input = host.Request();
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings", input with { Students = students })).StatusCode);
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", input);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        var booking = (await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/bookings"))!
+            .Single(item => item.GetProperty("id").GetInt32() == id);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync($"/api/bookings/{id}",
+            new BookingUpdate(input with { Students = students }, booking.GetProperty("version").GetString()!))).StatusCode);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(25, (await db.Bookings.FindAsync(id))!.Students);
+    }
+
     [Fact]
     public async Task ClassConflictPreviewReportsOtherTeacherAndIgnoresCancelledAndOtherShifts()
     {

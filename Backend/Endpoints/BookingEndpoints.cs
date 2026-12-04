@@ -92,7 +92,6 @@ public static partial class ApiEndpoints
             var qualificationWarning = false;
             var classGroup = await db.Classes.Include(x => x.Semester).FirstAsync(x => x.Id == input.ClassGroupId);
             if (BookingSemesterError(classGroup.Semester, input) is string dateError) return Error(dateError);
-            booking.Students = classGroup.Students;
             if (!await db.CurricularUnits.AnyAsync(x => x.Id == input.CurricularUnitId &&
                 x.CourseModule.CourseId == classGroup.CourseId))
                 return Error("A UC não pertence ao curso da turma");
@@ -218,7 +217,7 @@ public static partial class ApiEndpoints
                 TurnExceptionConfirmed = input.TurnExceptionConfirmed };
             if (!await PedagogicalAssignmentValid(db, candidate, shift.Id))
                 return Error("Dia e turno não correspondem à atribuição ativa");
-            var before = new { booking.ClassGroupId, booking.StartsAt, booking.EndsAt, booking.Recurrence,
+            var before = new { booking.ClassGroupId, booking.Students, booking.StartsAt, booking.EndsAt, booking.Recurrence,
                 booking.RepeatUntil, booking.TurnExceptionConfirmed, booking.NoSpecialRequirements,
                 Resources = booking.Resources.Select(r => new { r.ResourceCatalogItemId, r.Quantity }).ToArray() };
             var sameActivity = booking.ClassGroupId == input.ClassGroupId &&
@@ -230,7 +229,7 @@ public static partial class ApiEndpoints
             booking.StartsAt = input.StartsAt; booking.EndsAt = input.EndsAt;
             booking.Recurrence = input.Recurrence; booking.RepeatUntil = input.RepeatUntil;
             booking.WeekdaysMask = input.WeekdaysMask; booking.RecurringEadWeekday = input.RecurringEadWeekday;
-            booking.Students = await db.Classes.Where(c => c.Id == input.ClassGroupId).Select(c => c.Students).SingleAsync(); booking.StudentsPerComputer = input.StudentsPerComputer;
+            booking.Students = input.Students; booking.StudentsPerComputer = input.StudentsPerComputer;
             booking.NeedsProjector = input.NeedsProjector; booking.NeedsTeacherComputer = input.NeedsTeacherComputer;
             booking.NeedsStudentComputers = input.NeedsStudentComputers; booking.MinTier = input.MinTier;
             booking.MinRamGb = input.MinRamGb; booking.NeedsDedicatedGpu = input.NeedsDedicatedGpu;
@@ -256,7 +255,7 @@ public static partial class ApiEndpoints
                 booking.Software.All(s => s.SoftwareId != softwareId)))
                 booking.Software.Add(new BookingSoftware { SoftwareId = softwareId });
             AuditTrail.Add(db, "Booking", id.ToString(), "Alterada", UserId(current), before,
-                new { booking.ClassGroupId, booking.StartsAt, booking.EndsAt, booking.Recurrence,
+                new { booking.ClassGroupId, booking.Students, booking.StartsAt, booking.EndsAt, booking.Recurrence,
                     booking.RepeatUntil, booking.TurnExceptionConfirmed, booking.NoSpecialRequirements,
                     Resources = booking.Resources.Select(r => new { r.ResourceCatalogItemId, r.Quantity }).ToArray() });
             await ApplyAssignmentNeeds(db, booking);

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import type { Need, Software } from "../types";
-import { Checkbox, Field, SearchableSelect } from "./UI";
+import { Checkbox, Field, Modal, SearchableSelect } from "./UI";
 
 export const defaultNeed: Need = {
   needsProjector: true,
@@ -13,8 +13,8 @@ export const defaultNeed: Need = {
   softwareIds: [],
 };
 
-export function NeedFields({ value, onChange, software, resourcePicker = false }: {
-  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean;
+export function NeedFields({ value, onChange, software, resourcePicker = false, actions, children }: {
+  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; actions?: ReactNode; children?: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const set = <K extends keyof Need>(key: K, next: Need[K]) => onChange({ ...value, [key]: next });
@@ -42,12 +42,19 @@ export function NeedFields({ value, onChange, software, resourcePicker = false }
           <button type="button" aria-label={`Remover ${name}`} className="rounded p-1 hover:bg-white/10" onClick={() => set("softwareIds", value.softwareIds.filter((selected) => selected !== id))}><X size={14} aria-hidden="true" /></button>
         </li>;
       })}</ul> : <p className="muted">Nenhum software selecionado.</p>}
-      <button type="button" className="btn-secondary" aria-expanded={adding} onClick={() => setAdding((open) => !open)}><Plus size={16} aria-hidden="true" /> Adicionar software</button>
-      {adding && <div className="rounded-panel border border-line p-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" /> Adicionar software</button>
+        {actions}
+      </div>
+      {adding && <Modal title="Adicionar software" width="max-w-lg" onClose={() => setAdding(false)}
+        footer={<button type="button" className="btn-secondary" onClick={() => setAdding(false)}>Cancelar</button>}>
+        <div onKeyDown={event => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault(); }}>
         {available.length ? <SearchableSelect label="Software do catálogo" options={[{ value: "", label: "Selecione para adicionar" }, ...available.map((item) => ({ value: String(item.id), label: item.name }))]} value="" onChange={(id) => {
-          if (id && available.some(item => item.id === Number(id))) set("softwareIds", [...value.softwareIds, Number(id)]);
+          if (id && available.some(item => item.id === Number(id))) { set("softwareIds", [...value.softwareIds, Number(id)]); setAdding(false); }
         }} searchThreshold={0} /> : <p className="muted">Nenhum software disponível no catálogo.</p>}
-      </div>}
+        </div>
+      </Modal>}
+      {children}
       <p className="text-xs text-muted-ink">Softwares exigem computadores compatíveis para os alunos, mesmo sem marcar a opção acima.</p>
     </div> : software.length > 0 && <div>
       <p className="field-label mb-2">Programas necessários</p>

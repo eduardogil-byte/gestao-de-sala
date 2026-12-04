@@ -30,8 +30,6 @@ public static partial class ApiEndpoints
         var assignments = await db.Assignments.AsNoTracking().Include(a => a.Software)
             .Where(a => a.TeacherId == booking.TeacherId && a.ClassGroupId == booking.ClassGroupId &&
                 a.CurricularUnitId == booking.CurricularUnitId && a.EndedAtUtc == null).ToListAsync();
-        if (booking.ClassGroupId is int classId)
-            booking.Students = await db.Classes.Where(c => c.Id == classId).Select(c => c.Students).SingleAsync();
         if (assignments.Count == 0) return;
         booking.NeedsProjector |= assignments.Any(a => a.NeedsProjector);
         booking.NeedsTeacherComputer |= assignments.Any(a => a.NeedsTeacherComputer);

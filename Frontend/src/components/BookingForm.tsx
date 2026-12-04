@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Info, Plus } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { localDate, nextDate, resultMessage, dateBR, roomKind } from "../lib/utils";
 import { useData } from "../lib/data";
 import { NeedFields, defaultNeed } from "./NeedFields";
 import { WeeklyCalendar, RepeatUntilCalendar, recurrenceLimit, weekStart } from "./BookingCalendars";
-import { Checkbox, Field, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
+import { Checkbox, Field, Modal, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
+import { InfoTooltip } from "./InfoTooltip";
 import type { Booking, Need, ResourceCatalogItem, Shift, User } from "../types";
 
 type Resource = { name: string; quantity: number };
@@ -63,6 +64,9 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const [changeShift, setChangeShift] = useState(false);
   const reason = editing?.reason ?? "Aula";
   const [students, setStudents] = useState(editing?.students ?? 25);
+  const studentClass = useRef(editing?.classGroupId == null ? "" : String(editing.classGroupId));
+  const studentsErrorId = useId();
+  const studentsInvalid = !Number.isInteger(students) || students < 1 || students > 500;
   const [recurring, setRecurring] = useState(editing?.recurrence === "Semanal");
   const [weekdays, setWeekdays] = useState<number[]>(editing?.recurrence === "Semanal" ? [0, 1, 2, 3, 4, 5, 6].filter((day) => (editing.weekdaysMask & (1 << day)) !== 0) : [asDay(editing?.startsAt.slice(0, 10) ?? today)]);
   const [repeatUntil, setRepeatUntil] = useState(editing?.repeatUntil ?? nextDate(today, 28));
@@ -158,10 +162,11 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     if (!classGroupId && classes.length === 1) setClassGroupId(String(classes[0]));
     if (classGroupId) {
       const group = data.classes.find((item) => String(item.id) === classGroupId);
-      if (group) setStudents(group.students);
+      if (group && studentClass.current !== classGroupId) { setStudents(group.students); studentClass.current = classGroupId; }
       if (!unitId && units.length === 1) setUnitId(String(units[0].curricularUnitId));
     }
     const activity = `${classGroupId}:${unitId}`;
+    if (!classGroupId) studentClass.current = "";
     if (selectedUnit && filledActivity.current !== activity) {
       filledActivity.current = activity;
       applyClassShift(classGroupId, unitId);
@@ -237,6 +242,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (studentsInvalid) { setError("Informe uma quantidade de alunos entre 1 e 500."); return; }
     if (checkingClass || classCheckError) { setError("Aguarde a verificação da turma ou tente verificar novamente."); return; }
     if (allClassDatesBlocked) { setError("Selecione uma data livre para a turma."); return; }
     if (!dates.length || dates.some(d => d < today)) { setError("Selecione datas válidas a partir de hoje."); return; }
@@ -319,13 +325,10 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       let section = (event.target as HTMLElement).closest("details");
       while (section) { section.open = true; section = section.parentElement?.closest("details") ?? null; }
     }} onChange={(event) => { if ((event.target as HTMLInputElement).type !== "search") setDirty(true); }} className="space-y-5 [&_input]:scroll-mb-32 [&_select]:scroll-mb-32 [&_summary]:scroll-mb-32 [&_button]:scroll-mb-32">
-      {!editing && <ol aria-label="Etapas da reserva" className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-ink">
-        <li aria-current="step" className="font-semibold text-ink">1. Dados da aula</li><li>2. Escolher sala</li><li>3. Confirmar</li>
-      </ol>}
       {error && <div ref={errorRef} tabIndex={-1} className="rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"><Notice message={error} /></div>}
       <fieldset disabled={busy} className="space-y-5">
-      <section aria-label="Turma e atividade" className="space-y-3">
-      <h3 className="font-semibold text-ink">Turma e atividade</h3>
+      <section aria-label="Turma e atividade" className="rounded-panel border border-line p-3 sm:p-4 space-y-3">
+      <h3 className="font-semibold text-ink">Aula</h3>
       {admin && <SearchableSelect label="Instrutor responsável" required value={teacherId}
         options={[{ value: "", label: "Selecione um instrutor" }, ...data.teachers.map((teacher) => ({ value: teacher.id, label: teacher.displayName }))]}
         disabled={!!editing}
@@ -370,11 +373,16 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         </Field>}
         {pedagogical && selectedUnit?.qualificationWarning &&
           <Notice type="info" message="Habilitação para esta UC não cadastrada no perfil. A reserva pode prosseguir." />}
-        <p className="self-end py-2 text-sm text-muted-ink">Alunos: <strong className="font-medium text-ink">{classGroupId ? students : "Selecione uma turma"}</strong></p>
+        <Field label="Quantidade de alunos"><input type="number" className="field" inputMode="numeric" required min={1} max={500} step={1}
+          value={students || ""} onChange={event => setStudents(Number(event.target.value))} aria-invalid={studentsInvalid} aria-describedby={studentsInvalid ? studentsErrorId : undefined} />
+          {studentsInvalid && <span id={studentsErrorId} className="mt-1 block text-sm text-ink">Informe entre 1 e 500 alunos.</span>}
+        </Field>
       </div>
       </section>
-      <section aria-label="Datas e turno" className="space-y-3">
-        <h3 className="font-semibold text-ink">Datas e turno</h3>
+      <section aria-label="Datas e turno" className="rounded-panel border border-line p-3 sm:p-4 space-y-3">
+        <div className="flex items-center gap-2"><h3 className="font-semibold text-ink">Datas e turno</h3><InfoTooltip label="Como selecionar datas">
+          {recurring ? "Selecione os dias da semana e a data final da repetição." : "Selecione datas da mesma semana. Ao selecionar em outra semana, as anteriores são substituídas."}
+        </InfoTooltip></div>
         {shift && !changeShift ? <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-ink"><strong>{shift.name}</strong> · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}{exceptionConfirmed ? " · Exceção" : ""}</p>
           {data.shifts.length > 1 && <button type="button" className="btn-quiet" onClick={() => setChangeShift(true)}>Alterar turno</button>}
@@ -402,10 +410,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         checked={recurring}
         onChange={(value) => { if (value && exceptionConfirmed) { setError("Exceção de turno não pode ser recorrente. Volte ao turno oficial para repetir."); return; } if (!value) setSelectedDates([date]); setRecurring(value); }}
       />
-      <p className="flex items-start gap-2 text-sm text-muted-ink">
-        <Info size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-        <span>{recurring ? "Selecione os dias da semana e a data final da repetição." : "Selecione datas da mesma semana. Ao selecionar em outra semana, as anteriores são substituídas."}</span>
-      </p>
         <WeeklyCalendar key={`${classGroupId}:${unitId}`} selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} earliest={earliest} latest={latest}
           unavailableDates={unavailableDates} loading={checkingClass || !!classCheckError} onViewChange={setVisibleWeek} onSelect={(selected) => {
           if (blockedDates.has(selected)) return;
@@ -466,7 +470,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <details open={editing ? true : undefined}>
       <summary className="min-h-11 cursor-pointer py-3 font-semibold text-ink">Recursos adicionais (opcional)</summary>
       <div className="space-y-3">
-      {(resourceSummary || resources.length === 0) && <p className="break-words text-sm text-muted-ink">{resourceSummary ? `Nesta reserva: ${resourceSummary}` : "Nenhum recurso adicional selecionado."}</p>}
+      {resourceSummary && <p className="break-words text-sm text-muted-ink">Nesta reserva: {resourceSummary}</p>}
       {resources.map(resource => <div key={resource.resourceCatalogItemId} className="grid gap-3 rounded-panel border border-line p-3 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
         <p className="min-w-0 break-words font-medium text-ink">{resource.name} <span className="text-sm font-normal text-muted-ink">· {resource.category}</span></p>
         <Field label={`Quantidade de ${resource.name}`}><input className="field" type="number" required min={1} max={100000} step={1} value={resource.quantity || ""}
@@ -475,9 +479,13 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         <button type="button" className="btn-quiet min-h-11 text-[var(--color-remove-ink)]" aria-label={`Remover ${resource.name}`}
           onClick={() => { setDirty(true); setResources(current => current.filter(item => item.resourceCatalogItemId !== resource.resourceCatalogItemId)); }}>Remover</button>
       </div>)}
-      <button type="button" className="btn-secondary min-h-11" aria-expanded={resourcesOpen} aria-controls="booking-resources"
-        onClick={() => setResourcesOpen(open => !open)}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>
-      <div id="booking-resources" hidden={!resourcesOpen} className="border-t border-line pt-4 space-y-3">
+      <div className="space-y-3">
+        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker
+          actions={<button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" aria-expanded={resourcesOpen} aria-controls="booking-resources"
+            onClick={() => setResourcesOpen(true)}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>}>
+      {resourcesOpen && <Modal title="Adicionar recurso" width="max-w-lg" onClose={() => setResourcesOpen(false)}
+        footer={<button type="button" className="btn-secondary" onClick={() => setResourcesOpen(false)}>Cancelar</button>}>
+      <div id="booking-resources" className="space-y-3" onKeyDown={event => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault(); }}>
         {resourceCatalogBusy ? <p role="status" className="muted">Carregando equipamentos e recursos…</p>
           : resourceCatalogError ? <div className="space-y-2"><Notice message={resourceCatalogError} />
             <button type="button" className="btn-secondary" onClick={() => void loadResourceCatalog()}>Tentar novamente</button></div>
@@ -485,14 +493,14 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
             options={[{ value: "", label: "Selecione para adicionar" }, ...resourceCatalog.filter(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id))
               .map(item => ({ value: String(item.id), label: `${item.name} · ${item.category}` }))]}
             onChange={value => {
-              const item = resourceCatalog.find(item => String(item.id) === value);
-              if (item) { setDirty(true); setResources(current => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]); }
+              const item = resourceCatalog.find(item => String(item.id) === value && item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id));
+              if (item) { setDirty(true); setResources(current => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]); setResourcesOpen(false); }
             }} />}
         {!resourceCatalogBusy && !resourceCatalogError && !resourceCatalog.some(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id)) &&
           <p className="muted">Nenhum outro equipamento ou recurso disponível no catálogo.</p>}
       </div>
-      <details><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-ink">Computadores, projetor e softwares</summary><div className="border-t border-line pt-4 space-y-3">
-        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker />
+      </Modal>}
+        </NeedFields>
         {(need.needsStudentComputers || need.softwareIds.length > 0) && (
           <Field label="Alunos por computador (1, dupla ou grupo)">
             <input
@@ -506,7 +514,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           </Field>
         )}
       </div>
-      </details>
       </div>
       </details>
       <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-muted-ink">Informações adicionais</summary>
@@ -525,7 +532,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       {!editing && <p className="text-sm text-muted-ink">A reserva será confirmada após escolher a sala.</p>}
       <div className={`gap-2 ${onCancel ? "grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:justify-end" : "flex justify-end"}`}>
         {onCancel && <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Cancelar</button>}
-        <SubmitButton busy={busy} disabled={checkingClass || !!classCheckError || allClassDatesBlocked || !dates.length}>{editing ? "Salvar alterações" : "Escolher sala"}</SubmitButton>
+        <SubmitButton busy={busy} disabled={studentsInvalid || checkingClass || !!classCheckError || allClassDatesBlocked || !dates.length}>{editing ? "Salvar alterações" : "Escolher sala"}</SubmitButton>
       </div>
       </div>
       </fieldset>

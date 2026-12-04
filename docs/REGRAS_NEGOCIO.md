@@ -12,6 +12,7 @@
 ## Regras de reservas e turmas — decisões confirmadas pelo projeto
 1. Turmas já possuem dias/turnos de aula definidos pela instituição. O SalaGest distribui os **ambientes**, não gera toda a grade escolar do zero.
 2. Uma turma pode ter vários professores e utilizar salas distintas ao longo do semestre. Não vincular uma turma permanentemente a uma sala nem a um único professor.
+   A quantidade de alunos da reserva inicia com o total da turma e pode ser ajustada entre 1 e 500. O ajuste vale somente para a reserva e não altera o cadastro da turma.
 3. O professor escolhe datas, dias da semana, período e sala; o sistema mostra as opções **ordenadas por adequação**, incluindo opções ocupadas ou inadequadas com explicação explícita. Mostrar alternativas não é autorização para confirmar um conflito.
 4. Antes de confirmar, verificar disponibilidade efetiva, número de alunos, recursos e compatibilidade técnica. **Jamais aceitar duas ocupações confirmadas para mesmo ambiente/data/turno.** Proteger também contra operações simultâneas no backend/banco.
 5. Na recorrência, indicar datas indisponíveis, responsável e turma; solicitar confirmação explícita para reservar somente as datas livres. Mostrar as ocorrências propostas e a última data efetiva.

@@ -1,19 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
 test("datas específicas podem ser marcadas, desmarcadas e enviadas sem recorrência", { skip: !chromePath }, async () => {
-  const { evaluate, waitFor, close } = await openAdminFixture("bookingUx");
+  const { evaluate, waitFor, command, close } = await openAdminFixture("bookingUx");
   try {
     await waitFor("document.querySelector('select')?.options.length > 1");
     await evaluate("adminTest.select('Turma', '20')");
     await waitFor("!document.querySelector('button[type=submit]').disabled");
+    assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Etapas da reserva\"]')"), false);
+    const setStudents = (value: number) => evaluate(`(() => {
+      const field = [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent === 'Quantidade de alunos').querySelector('input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, '${value}');
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+    })()`);
+    await setStudents(0);
+    assert.equal(await evaluate("document.querySelector('button[type=submit]').disabled && !document.querySelector('form').checkValidity()"), true);
+    await setStudents(501);
+    assert.equal(await evaluate("document.querySelector('button[type=submit]').disabled"), true);
+    assert.equal(await evaluate("adminTest.requests.length"), 0);
+    await setStudents(12);
+    const captures = await mkdtemp(join(tmpdir(), 'salagest-booking-simple-'));
+    for (const theme of ['light', 'dark']) for (const width of [375, 1280]) {
+      await command('Emulation.setDeviceMetricsOverride', {width, height: 900, deviceScaleFactor: 1, mobile: width === 375});
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'; new Promise(resolve => setTimeout(resolve, 200))`);
+      assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth"), true);
+      const screenshot = await command('Page.captureScreenshot', {format: 'png'});
+      await writeFile(join(captures, `${theme}-${width}.png`), Buffer.from(screenshot.data, 'base64'));
+    }
+    console.log(`Capturas da reserva simplificada: ${captures}`);
     await evaluate("document.querySelector('button[aria-label=\"Próxima semana\"]').click()");
     await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-busy]')?.getAttribute('aria-busy') === 'false'");
     await evaluate("document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed]:not([disabled])').click()");
     await waitFor("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length === 1");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
-    assert.equal(await evaluate("document.body.innerText.includes('Ao selecionar em outra semana, as anteriores são substituídas.')"), true);
+    await evaluate("document.querySelector('[aria-label=\"Como selecionar datas\"]').click()");
+    await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('as anteriores são substituídas')");
+    await evaluate("document.querySelector('[aria-label=\"Como selecionar datas\"]').click()");
     await waitFor("!document.querySelector('button[type=submit]').disabled");
     const freeDay = "document.querySelector('[aria-label=\"Calendário semanal\"] button[aria-pressed=false]:not([disabled])')";
     await evaluate(`${freeDay}.click()`);
@@ -26,6 +52,7 @@ test("datas específicas podem ser marcadas, desmarcadas e enviadas sem recorrê
     await waitFor("adminTest.requests.length === 1");
     const payload = await evaluate<{ recurrence: string; repeatUntil: string; weekdaysMask: number; startsAt: string }>("adminTest.requests[0]");
     assert.equal(payload.recurrence, "Nenhuma");
+    assert.equal(await evaluate("adminTest.requests[0].students"), 12);
     assert.equal(payload.weekdaysMask.toString(2).replaceAll("0", "").length, 2);
     assert.ok(payload.repeatUntil >= payload.startsAt.slice(0, 10));
     assert.deepEqual(await evaluate("({ turma: adminTest.requests[0].classGroupId, uc: adminTest.requests[0].curricularUnitId, capacidade: adminTest.requests[0].curricularCapabilityId })"),
@@ -81,13 +108,27 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     assert.equal(await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Recursos adicionais (opcional)').parentElement.open"), false);
     await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Recursos adicionais (opcional)').click()");
     await evaluate("adminTest.click('Adicionar recurso')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('h2').textContent"), "Adicionar recurso");
+    await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('[aria-label=Fechar]').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+    assert.equal(await evaluate("!!document.querySelector('button[aria-label=\"Remover Máquina reta\"]')"), false);
+    await evaluate("adminTest.click('Adicionar recurso')");
     await waitFor("document.querySelector('button[aria-controls=\"booking-resources\"]').getAttribute('aria-expanded')==='true'");
     await waitFor("[...document.querySelectorAll('label')].some(l=>l.textContent.includes('Equipamento ou recurso'))");
     await evaluate("adminTest.select('Equipamento ou recurso','7')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     await waitFor("!!document.querySelector('button[aria-label=\"Remover Máquina reta\"]')");
-    await evaluate("[...document.querySelectorAll('summary')].find(item=>item.textContent==='Computadores, projetor e softwares').click()");
     await evaluate("adminTest.click('Adicionar software')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('h2').textContent"), "Adicionar software");
+    await evaluate("[...[...document.querySelectorAll('[role=dialog]')].at(-1).querySelectorAll('button')].find(button => button.textContent === 'Cancelar').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+    assert.equal(await evaluate("!!document.querySelector('button[aria-label=\"Remover CAD\"]')"), false);
+    await evaluate("adminTest.click('Adicionar software')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     await evaluate("adminTest.select('Software do catálogo', '1')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     await waitFor("!!document.querySelector('button[aria-label=\"Remover CAD\"]')");
     await waitFor("!document.querySelector('button[type=submit]').disabled");
     await evaluate("document.querySelector('form')?.requestSubmit()");
