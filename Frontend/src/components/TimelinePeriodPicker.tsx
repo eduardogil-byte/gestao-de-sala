@@ -8,9 +8,10 @@ import { Field, Modal } from "./UI";
 const weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const months = Array.from({ length: 12 }, (_, month) => new Date(2027, month, 1).toLocaleDateString("pt-BR", { month: "long" }));
 
-export function TimelinePeriodPicker({ view, anchor, semesterId, semesters, label, onDate, onSemester }: {
+export function TimelinePeriodPicker({ view, anchor, semesterId, semesters, label, onDate, onSemester, minDate, maxDate }: {
   view: TimelineView; anchor: string; semesterId: string; semesters: Semester[]; label: string;
   onDate: (date: string) => void; onSemester: (id: string) => void;
+  minDate?: string; maxDate?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(anchor.slice(0, 7) + "-01");
@@ -41,14 +42,14 @@ export function TimelinePeriodPicker({ view, anchor, semesterId, semesters, labe
         {view === "month" ? <div className="grid grid-cols-3 gap-2">{months.map((name, index) => {
           const value = `${year}-${String(index + 1).padStart(2, "0")}-01`;
           const selected = anchor.slice(0, 7) === value.slice(0, 7);
-          return <button type="button" key={name} aria-pressed={selected} onClick={() => selectDate(value)} className={`min-h-11 min-w-0 rounded-control border p-2 text-sm capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${selected ? "border-skybrand-500 bg-canvas text-ink ring-2 ring-skybrand-500" : "border-line text-ink hover:bg-canvas"}`}>{name}</button>;
+          return <button type="button" key={name} disabled={Boolean(minDate && value.slice(0, 7) < minDate.slice(0, 7) || maxDate && value.slice(0, 7) > maxDate.slice(0, 7))} aria-pressed={selected} onClick={() => selectDate(value)} className={`min-h-11 min-w-0 rounded-control border p-2 text-sm capitalize disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${selected ? "border-skybrand-500 bg-canvas text-ink ring-2 ring-skybrand-500" : "border-line text-ink hover:bg-canvas"}`}>{name}</button>;
         })}</div> : <>
           <p className="mb-2 text-center text-sm font-semibold capitalize text-ink" aria-live="polite">{new Date(`${month}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</p>
           <div className="grid grid-cols-7 gap-1 text-center">{weekdays.map(name => <span key={name} className="py-1 text-xs font-semibold text-muted-ink">{name}</span>)}
             {days.map(date => {
               const selected = weekStart(date) === weekStart(anchor);
-              return <button type="button" key={date} aria-pressed={selected} aria-current={date === localDate(new Date()) ? "date" : undefined} aria-label={`${dateBR(date)}, semana de ${dateBR(weekStart(date))}`}
-                onClick={() => selectDate(date)} className={`min-h-11 min-w-0 rounded-control border text-sm tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${selected ? "border-skybrand-500 bg-canvas text-ink ring-1 ring-skybrand-500" : "border-transparent text-ink hover:border-line hover:bg-canvas"} ${date.slice(0, 7) !== month.slice(0, 7) ? "text-muted-ink" : ""} ${date === localDate(new Date()) ? "font-bold underline underline-offset-4" : ""}`}>{Number(date.slice(-2))}</button>;
+              return <button type="button" key={date} disabled={Boolean(minDate && date < minDate || maxDate && date > maxDate)} aria-pressed={selected} aria-current={date === localDate(new Date()) ? "date" : undefined} aria-label={`${dateBR(date)}, semana de ${dateBR(weekStart(date))}`}
+                onClick={() => selectDate(date)} className={`min-h-11 min-w-0 rounded-control border text-sm tabular-nums disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${selected ? "border-skybrand-500 bg-canvas text-ink ring-1 ring-skybrand-500" : "border-transparent text-ink hover:border-line hover:bg-canvas"} ${date.slice(0, 7) !== month.slice(0, 7) ? "text-muted-ink" : ""} ${date === localDate(new Date()) ? "font-bold underline underline-offset-4" : ""}`}>{Number(date.slice(-2))}</button>;
             })}
           </div><p className="mt-3 text-xs text-muted-ink">Selecione um dia para consultar sua semana.</p>
         </>}

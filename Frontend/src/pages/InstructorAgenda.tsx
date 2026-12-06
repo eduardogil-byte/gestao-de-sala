@@ -3,7 +3,7 @@ import { RefreshCcw } from "lucide-react";
 import { api } from "../lib/api";
 import { useData } from "../lib/data";
 import { agendaErrorMessage, loadSemesterAgenda } from "../lib/instructorAgenda";
-import { movePeriod, weekStart, type TimelineView } from "../lib/roomTimeline";
+import { movePeriod, period, weekStart, type TimelineView } from "../lib/roomTimeline";
 import { dateBR, formatMonthWeek, localDate, nextDate, statusText } from "../lib/utils";
 import { Busy, Card, Field, FilterBar, Modal, Notice, Title } from "../components/UI";
 import { InstructorSearch } from "../components/InstructorSearch";
@@ -48,6 +48,7 @@ function Activity({ item, onSelect, continuous = false }: { item: AgendaOccupati
     title={[item.actualClassGroupName ?? classGroup?.name, item.roomName].filter(Boolean).join(" – ")}
     className={`instructor-activity instructor-activity-container block min-h-11 w-full rounded-control border border-l-2 border-line bg-canvas p-2.5 text-left text-sm leading-5 text-ink [overflow-wrap:anywhere] transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${item.conflicts.length ? "border-l-rose-500" : special(item) ? "border-l-amber-500" : "border-l-skybrand-500"}`}>
     <InstructorActivityLabel item={item} classLabel={classGroup?.code || item.actualClassGroupName || classGroup?.name} />
+    <span className="block text-xs text-muted-ink">{item.shiftName || "Turno não identificado"} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span>
     {!confirmed && <span className="mt-1 inline-block rounded border border-line bg-surface px-1.5 text-xs font-medium">{status}</span>}
     {item.isBorrowed && status !== "Empréstimo" && <span className="block text-xs font-medium">Empréstimo</span>}
     {special(item) && <span className="block font-medium">{special(item)}</span>}
@@ -128,7 +129,22 @@ export function InstructorAgenda({ user, onOpenRelated, onManage }: { user: User
       const index = data.semesters.findIndex((item) => item.id === semester.id);
       const next = data.semesters[index + direction];
       if (next) selectSemester(String(next.id));
-    } else setAnchor(movePeriod(view, anchor, direction));
+    } else if (period(view, movePeriod(view, anchor, direction), semester)) selectDate(movePeriod(view, anchor, direction));
+  }
+  function selectDate(date: string) {
+    if (semester) setAnchor(date < semester.startDate ? semester.startDate : date > semester.endDate ? semester.endDate : date);
+  }
+  const today = localDate(new Date());
+  const currentSemester = data.semesters.find(entry => entry.startDate <= today && today <= entry.endDate);
+  function goToday() {
+    if (!currentSemester) return;
+    setSemesterId(String(currentSemester.id));
+    setAnchor(today);
+  }
+  function canNavigate(direction: number) {
+    if (!semester) return false;
+    if (view === "semester") return Boolean(data.semesters[data.semesters.findIndex(entry => entry.id === semester.id) + direction]);
+    return Boolean(period(view, movePeriod(view, anchor, direction), semester));
   }
   function changeView(next: TimelineView) {
     setView(next);
@@ -140,21 +156,22 @@ export function InstructorAgenda({ user, onOpenRelated, onManage }: { user: User
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Visualização da agenda">{(["week", "month", "semester"] as TimelineView[]).map((choice) => <button key={choice} type="button"
           aria-pressed={view === choice} onClick={() => changeView(choice)} className={view === choice ? "btn-primary" : "btn-secondary"}>{viewNames[choice]}</button>)}
+          <button type="button" className="btn-secondary" disabled={!currentSemester} title={!currentSemester ? "A data de hoje não pertence a um semestre cadastrado" : "Ir para a data de hoje"} onClick={goToday}>Hoje</button>
         </div>
         <div className="min-w-0 space-y-2">
           {view === "week" && <p className="text-sm font-semibold text-ink text-center" aria-live="polite">{formatMonthWeek(anchor)}</p>}
           <div className="flex min-w-0 items-center gap-1 rounded-control border border-line bg-surface p-1 md:min-w-[20rem]" aria-label="Navegação entre períodos">
-          <button type="button" className="btn-quiet shrink-0" onClick={() => navigate(-1)} aria-label="Período anterior">‹</button>
+          <button type="button" className="btn-quiet min-h-11 min-w-11 shrink-0" disabled={!canNavigate(-1)} onClick={() => navigate(-1)} aria-label="Período anterior">‹</button>
           <TimelinePeriodPicker view={view} anchor={anchor} semesterId={semesterId} semesters={data.semesters} label={periodLabel}
-            onDate={setAnchor} onSemester={selectSemester} />
-          <button type="button" className="btn-quiet shrink-0" onClick={() => navigate(1)} aria-label="Próximo período">›</button>
+            onDate={selectDate} onSemester={selectSemester} minDate={semester?.startDate} maxDate={semester?.endDate} />
+          <button type="button" className="btn-quiet min-h-11 min-w-11 shrink-0" disabled={!canNavigate(1)} onClick={() => navigate(1)} aria-label="Próximo período">›</button>
           </div>
         </div>
       </div>
       <FilterBar embedded>
-        <Field label="Semestre"><select className="field" value={semesterId} onChange={(event) => selectSemester(event.target.value)}>
+        {view !== "semester" && <Field label="Semestre"><select className="field" value={semesterId} onChange={(event) => selectSemester(event.target.value)}>
           <option value="">Selecione</option>{data.semesters.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-        </select></Field>
+        </select></Field>}
         {admin && <InstructorSearch teachers={data.teachers} value={teacherId} onChange={setTeacherId} />}
         <Field label="Turno"><select className="field" value={shiftId} onChange={event => setShiftId(event.target.value)}>
           <option value="">Todos</option>{data.shifts.map(shift => <option key={shift.id} value={shift.id}>{shift.name} · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}</option>)}
@@ -169,8 +186,8 @@ export function InstructorAgenda({ user, onOpenRelated, onManage }: { user: User
       <div className="mb-3 flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs text-muted-ink" aria-label="Legenda da agenda">
         <span className="border-l-2 border-skybrand-500 pl-2">Aula</span><span className="border-l-2 border-rose-500 pl-2">Conflito</span><span className="border-l-2 border-amber-500 pl-2">Dia especial</span><span>— Sem aula registrada; disponibilidade não confirmada.</span>
       </div>
-      <InstructorSchedule teachers={teachers} occupations={(items ?? []).filter(item => !shiftId || String(item.shiftId) === shiftId)} shifts={data.shifts.filter(shift => !shiftId || String(shift.id) === shiftId)} semester={semester} anchor={anchor} view={view}
-        renderActivity={(item, continuous) => <Activity item={item} continuous={continuous} onSelect={setSelected} />} onMonth={month => { setAnchor(month); setView("month"); }} />
+      <InstructorSchedule personal={!admin} onDate={selectDate} teachers={teachers} occupations={(items ?? []).filter(item => !shiftId || String(item.shiftId) === shiftId)} shifts={data.shifts.filter(shift => !shiftId || String(shift.id) === shiftId)} semester={semester} anchor={anchor} view={view}
+        renderActivity={(item, continuous) => <Activity item={item} continuous={continuous} onSelect={setSelected} />} onMonth={month => { selectDate(month); setView("month"); }} />
     </>}
     {semester && shiftId && <p className="mb-3 text-sm text-muted-ink">O filtro de turno se aplica à grade presencial; as aulas EAD são exibidas separadamente.</p>}
     {semester && <OnlineLessons semester={semester} teacherId={teacherId} from={view === "week" ? week : view === "month" ? monthStart : undefined} to={view === "week" ? nextDate(week, 6) : view === "month" ? nextDate(monthEnd, -1) : undefined} refreshKey={revision} />}
