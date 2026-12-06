@@ -423,16 +423,59 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           <Notice message={error} onClose={() => setError("")} />
         </div>
       )}
-      {detail && <Modal width="max-w-3xl" title={`${detail.room.code || `#${detail.room.id}`} · ${detail.room.name}`} onClose={() => setDetail(null)}>
+      {detail && <Modal width="max-w-3xl" title={detail.room.name} initialFocus="dialog" onClose={() => setDetail(null)} footer={<>
+        <button type="button" className="btn-secondary" onClick={() => setDetail(null)}>Fechar</button>
+        {admin && <button type="button" className="btn-primary" onClick={() => { const room = detail.room; setDetail(null); void open(room); }}>Editar ambiente</button>}
+      </>}>
         <div className="space-y-5">
-          <p className="muted">Ficha técnica cadastrada. Os turnos oferecidos não comprovam disponibilidade para reserva.</p>
-          <dl className="grid gap-3 sm:grid-cols-2 text-sm">
-            {[["Tipo", roomKind(detail.room.kind)], ["Localização", detail.room.location || "Não informada"], ["Capacidade", `${detail.room.seats} alunos`], ["Carteiras", String(detail.room.desks)], ["Situação", detail.room.active ? "Ativa" : "Inativa"], ["Turnos configurados", shiftLabel(detail.room)], ["Turnos com ocupação", occupiedShiftLabel(detail.room)]].map(([label, value]) => <div key={label} className="rounded-control border border-line p-3"><dt className="text-muted-ink">{label}</dt><dd className="mt-1 font-semibold text-ink">{value}</dd></div>)}
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            {[["Localização", detail.room.location || "Não informada"], ["Capacidade", `${detail.room.seats} alunos`], ["Tipo", roomKind(detail.room.kind)], ["Situação", detail.room.active ? "Ativa" : "Inativa"], ...(detail.room.code ? [["Código", detail.room.code]] : [])].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-ink">{label}</dt><dd className="mt-1 break-words font-semibold text-ink">{value}</dd></div>)}
           </dl>
-          <div className="space-y-3"><SectionHeading title="Grupos de computadores" subtitle="Quantidades operacionais desconhecidas permanecem sem confirmação." />
+          {admin && <section className="border-t border-line pt-4 space-y-2" aria-label="Turnos do ambiente">
+            <h3 className="font-semibold text-ink">Turnos</h3>
+            {semesterId ? <>
+              <dl className="grid gap-3 sm:grid-cols-2 text-sm">
+                <div><dt className="text-muted-ink">Turnos oferecidos</dt><dd className="mt-1 text-ink">{shiftLabel(detail.room)}</dd></div>
+                <div><dt className="text-muted-ink">Turnos com reservas</dt><dd className="mt-1 text-ink">{occupiedShiftLabel(detail.room)}</dd></div>
+              </dl>
+              <p className="muted">Os turnos oferecidos não garantem que o ambiente esteja livre na data desejada.</p>
+            </> : <p className="muted">Para consultar os turnos, feche esta janela e selecione um semestre na página de ambientes.</p>}
+          </section>}
+          <section className="space-y-3" aria-label="Equipamentos e recursos">
+            <SectionHeading title="Equipamentos e recursos" />
+            {detail.inventory.resources.length ? <div className="overflow-hidden rounded-panel border border-line">
+              <table className="w-full table-fixed text-left text-sm text-ink">
+                <caption className="sr-only">Equipamentos e recursos do ambiente</caption>
+                <thead className="bg-canvas"><tr className="border-b border-line">
+                  <th scope="col" className="p-3 font-semibold">Recurso</th>
+                  <th scope="col" className="w-28 p-3 font-semibold sm:w-40">Quantidade</th>
+                </tr></thead>
+                <tbody className="divide-y divide-line bg-surface">{detail.inventory.resources.map((item, index) => <tr key={item.id ?? index}>
+                  <th scope="row" className="break-words p-3 font-medium">
+                    {item.name}<span className="mt-1 block text-xs font-normal text-muted-ink">{item.type}</span>
+                    {(item.description || item.technicalDetails || item.condition || item.voltage || item.warrantyExpiresOn || item.licenseExpiresOn) && <details className="mt-2 font-normal">
+                      <summary className="min-h-11 cursor-pointer py-3 text-sm">Ver detalhes</summary>
+                      <div className="space-y-2 text-muted-ink">
+                        {item.description && <p>{item.description}</p>}
+                        {item.technicalDetails && <p>{item.technicalDetails}</p>}
+                        {item.condition && <p>Condição: {item.condition}</p>}
+                        {item.voltage && <p>Voltagem: {item.voltage} V</p>}
+                        {item.warrantyExpiresOn && <p>Garantia até {item.warrantyExpiresOn}</p>}
+                        {item.licenseExpiresOn && <p>Licença até {item.licenseExpiresOn}</p>}
+                      </div>
+                    </details>}
+                  </th>
+                  <td className="p-3 align-top tabular-nums"><span className="font-semibold">{item.quantity}</span><span className="mt-1 block text-xs text-muted-ink">{item.operationalQuantity == null ? "Funcionamento não informado" : `${item.operationalQuantity} funcionando`}</span></td>
+                </tr>)}</tbody>
+              </table>
+            </div> : <p className="muted">Nenhum equipamento informado.</p>}
+          </section>
+          <section className="space-y-3" aria-label="Computadores"><SectionHeading title="Computadores" />
             {detail.inventory.computerGroups.length ? detail.inventory.computerGroups.map((group, index) => <div key={group.id ?? index} className="rounded-control border border-line p-4 text-sm space-y-2">
-              <h3 className="font-semibold text-ink"><HardDrive size={16} className="inline mr-2" />{group.description}</h3>
-              <p>{group.quantity} cadastrados · {group.operationalQuantity == null ? "Operacionais não informados" : `${group.operationalQuantity} operacionais`}</p>
+              <h3 className="font-semibold text-ink"><HardDrive aria-hidden="true" size={16} className="inline mr-2" />{group.description}</h3>
+              <p>{group.operationalQuantity == null ? `${group.quantity} computadores · Quantidade funcionando não informada` : `${group.operationalQuantity} de ${group.quantity} computadores funcionando`}</p>
+              <details>
+              <summary className="min-h-11 cursor-pointer py-3 font-medium text-ink">Ver detalhes técnicos</summary>
               <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
                 {[["Processador", stated(group.processor)], ["RAM", group.ramGb ? `${group.ramGb} GB` : "Não informada"],
                   ["Armazenamento", stated(group.storage)], ["Placa de vídeo", stated(group.graphicsCard)],
@@ -440,25 +483,18 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
                   ["Sistema operacional", stated(group.operatingSystem)], ["Virtualização", yesNoUnknown(group.virtualization)],
                   ["Docker / WSL", yesNoUnknown(group.dockerWsl)], ["Suporte a CAD", yesNoUnknown(group.cadCompatible)],
                   ["Suporte a simuladores", yesNoUnknown(group.simulatorCompatible)],
-                  ["Internet no grupo", yesNoUnknown(group.internetAvailable)], ["Rede e restrições", stated(group.networkDetails)]].map(([label, value]) =>
+                  ["Internet no grupo", yesNoUnknown(group.internetAvailable)], ["Rede e restrições", stated(group.networkDetails)]].filter(([, value]) => value !== "Não informado" && value !== "Não informada").map(([label, value]) =>
                   <div key={label}><dt className="text-muted-ink">{label}</dt><dd className="text-ink break-words">{value}</dd></div>)}
               </dl>
+              <p className="muted mt-2">As especificações não exibidas não foram informadas.</p>
               <div className="border-t border-line pt-3"><h4 className="font-semibold text-ink mb-2">Softwares e licenças</h4>
                 {group.software.length ? <ul className="space-y-2">{group.software.map((item) => <li key={item.softwareId}>
                   <strong>{item.name}</strong> · Versão: {stated(item.version)} · {item.installedQuantity} instalações · Licenças: {item.licenseQuantity ?? "Não informadas"} · Validade: {stated(item.licenseExpiresOn)}
                 </li>)}</ul> : <p className="muted">Nenhum software informado.</p>}
               </div>
+              </details>
             </div>) : <p className="muted">Nenhum grupo cadastrado.</p>}
-          </div>
-          <div className="space-y-3"><SectionHeading title="Equipamentos e recursos" />
-            {detail.inventory.resources.length ? detail.inventory.resources.map((item, index) => <div key={item.id ?? index} className="rounded-control border border-line p-4 text-sm">
-              <h3 className="font-semibold text-ink">{item.name} · {item.type}</h3><p>{item.quantity} cadastrados · {item.operationalQuantity == null ? "Operacionais não informados" : `${item.operationalQuantity} operacionais`}</p>
-              {item.description && <p className="muted">{item.description}</p>}
-              {item.technicalDetails && <p className="muted">{item.technicalDetails}</p>}
-              <p className="muted">{[item.condition && `Condição: ${item.condition}`, item.voltage && `Voltagem: ${item.voltage} V`, item.warrantyExpiresOn && `Garantia até ${item.warrantyExpiresOn}`, item.licenseExpiresOn && `Licença até ${item.licenseExpiresOn}`].filter(Boolean).join(" · ")}</p>
-            </div>) : <p className="muted">Nenhum equipamento cadastrado.</p>}
-          </div>
-          {admin && <button type="button" className="btn-secondary" onClick={() => { const room = detail.room; setDetail(null); void open(room); }}>Editar</button>}
+          </section>
         </div>
       </Modal>}
       {form && (
