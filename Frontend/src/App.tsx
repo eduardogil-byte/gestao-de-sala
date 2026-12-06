@@ -23,7 +23,6 @@ import {
   PanelLeftOpen,
   RefreshCcw,
   SearchCheck,
-  Settings,
   Sun,
   Table2,
   UserRound,
@@ -391,13 +390,6 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
               </section>
               );
             })}
-            {admin && <button type="button" aria-label="Configurações" title={collapsed ? "Configurações" : undefined}
-              aria-expanded={accountOpen} aria-controls="account-actions"
-              onClick={() => { menuReturnFocusRef.current = accountHeaderRef.current; setMenu(false); setAccountOpen(true); window.requestAnimationFrame(() => firstAccountActionRef.current?.focus()); }}
-              className={`flex min-h-11 w-full items-center gap-3 rounded-[9px] px-4 py-2 text-left text-sm font-medium text-[#d4e0f2] hover:bg-white/[.07] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-300 ${collapsed ? "lg:justify-center lg:px-2" : ""}`}>
-              <Settings aria-hidden="true" size={19} strokeWidth={1.8} className="shrink-0" />
-              <span className={collapsed ? "lg:sr-only" : ""}>Configurações</span>
-            </button>}
           </nav>
         </div>
       </aside>
