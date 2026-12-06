@@ -2,9 +2,9 @@ import { InfoTooltip } from "./InfoTooltip";
 import { ComputerGroupFields } from "./ComputerGroupFields";
 import { QuickResourceCreate } from "./QuickResourceCreate";
 import { RemoveIconButton } from "./RemoveIconButton";
-import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import type { ComputerGroup, ResourceCatalogItem, RoomResource, Software } from "../types";
-import { Checkbox, Field, SectionHeading } from "./UI";
+import { Field, SectionHeading } from "./UI";
 
 const optionalNumber = (value: string) => value === "" ? null : Number(value);
 
@@ -14,14 +14,11 @@ export function RoomInventoryFields({ groups, resources, software, catalog, onGr
   onGroups: (groups: ComputerGroup[]) => void; onResources: (resources: RoomResource[]) => void;
   onRemoveGroup: (index: number) => void; onRemoveSoftware: (index: number, softwareId: number) => void;
 }) {
-  const [quantityMode, setQuantityMode] = useState<Record<string, boolean>>({});
   const nextGroupName = () => {
     let number = 1;
     while (groups.some((group) => group.description.trim().toLocaleLowerCase("pt-BR") === `grupo ${number}`)) number++;
     return `Grupo ${number}`;
   };
-  const usesQuantity = (resource: RoomResource, index: number) =>
-    quantityMode[String(resource.id ?? `new-${index}`)] ?? !(resource.quantity === 1 && resource.operationalQuantity === 1);
   const changeGroup = (index: number, patch: Partial<ComputerGroup>) =>
     onGroups(groups.map((group, i) => i === index ? { ...group, ...patch } : group));
   const changeResource = (index: number, patch: Partial<RoomResource>) =>
@@ -56,7 +53,12 @@ export function RoomInventoryFields({ groups, resources, software, catalog, onGr
         <SectionHeading title="Equipamentos e recursos" />
         <InfoTooltip label="Informações sobre equipamentos e recursos">Máquinas, ferramentas, mobiliário e demais recursos do ambiente.</InfoTooltip>
       </div>
-      <Field label="Adicionar recurso do catálogo"><select className="field" value="" onChange={(event) => {
+      <QuickResourceCreate catalog={catalog} onCreated={(item) => { onCatalogCreated(item);
+        if (!resources.some((resource) => resource.resourceCatalogItemId === item.id))
+          onResources([...resources, { resourceCatalogItemId: item.id, name: item.name, type: item.category, quantity: 1, operationalQuantity: 1, description: null, condition: null, technicalDetails: null, voltage: null, warrantyExpiresOn: null, licenseExpiresOn: null }]);
+      }} />
+    </div>
+    <Field label="Adicionar recurso"><select className="field" value="" onChange={(event) => {
         const selected = catalog.find((item) => item.id === Number(event.target.value));
         if (selected) onResources([...resources, { resourceCatalogItemId: selected.id,
           name: selected.name, type: selected.category, quantity: 1, operationalQuantity: 1,
@@ -67,31 +69,31 @@ export function RoomInventoryFields({ groups, resources, software, catalog, onGr
           (resource.name.toLocaleUpperCase("pt-BR") === item.name.toLocaleUpperCase("pt-BR") &&
             resource.type.toLocaleUpperCase("pt-BR") === item.category.toLocaleUpperCase("pt-BR"))))
         .map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}</select></Field>
-    </div>
-    <QuickResourceCreate catalog={catalog} onCreated={(item) => { onCatalogCreated(item);
-      if (!resources.some((resource) => resource.resourceCatalogItemId === item.id))
-        onResources([...resources, { resourceCatalogItemId: item.id, name: item.name, type: item.category, quantity: 1, operationalQuantity: 1, description: null, condition: null, technicalDetails: null, voltage: null, warrantyExpiresOn: null, licenseExpiresOn: null }]);
-    }} />
     {resources.length === 0 && <p className="rounded-control border border-dashed border-line p-4 muted">Nenhum equipamento ou recurso cadastrado.</p>}
-    {resources.map((resource, index) => <fieldset key={resource.id ?? `new-${index}`} className="relative border border-line rounded-panel p-4 pt-5 sm:p-5">
-      <legend className={`font-semibold px-1 break-words max-w-full ${!resource.id ? "pr-12" : ""}`}>{resource.name} · {resource.type}{resource.id ? ` · ID ${resource.id}` : ""}</legend>
-      {!resource.id && <RemoveIconButton label={`Remover recurso ${resource.name}`} onClick={() => onResources(resources.filter((_, i) => i !== index))} />}
-      {resource.resourceCatalogItemId ? <div className="grid sm:grid-cols-2 gap-3">
-        <Field label={`Disponibilidade de ${resource.name}`}><select className="field"
-          value={usesQuantity(resource, index) ? "quantity" : "presence"}
-          onChange={(event) => { const counted = event.target.value === "quantity";
-            setQuantityMode((current) => ({ ...current, [String(resource.id ?? `new-${index}`)]: counted }));
-            if (!counted) changeResource(index, { quantity: 1, operationalQuantity: 1 });
-            else changeResource(index, { quantity: Math.max(1, resource.quantity), operationalQuantity: resource.operationalQuantity ?? 0 }); }}>
-          <option value="presence">Presente (sem contagem)</option><option value="quantity">Quantidade disponível</option>
-        </select></Field>
-        {usesQuantity(resource, index) &&
-          <Field label="Quantidade disponível"><input className="field" type="number" min={0} max={100000}
+    {resources.length > 0 && <div className="overflow-hidden rounded-panel border border-line">
+      <table className="w-full table-fixed text-left text-sm text-ink">
+        <caption className="sr-only">Equipamentos e recursos do ambiente</caption>
+        <thead className="bg-canvas"><tr className="border-b border-line">
+          <th scope="col" className="p-3 font-semibold">Recurso</th>
+          <th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Quantidade</th>
+          <th scope="col" className="w-14 px-1 py-3"><span className="sr-only">Ações</span></th>
+        </tr></thead>
+        <tbody className="divide-y divide-line bg-surface">
+    {resources.map((resource, index) => <tr key={resource.id ?? `new-${index}`}>
+      <th scope="row" className="break-words p-3 font-medium">{resource.name}<span className="mt-1 block text-xs font-normal text-muted-ink">{resource.type}{resource.id ? ` · ID ${resource.id}` : ""}</span></th>
+      <td className="px-2 py-3">
+      {resource.resourceCatalogItemId ? <label className="block"><span className="sr-only">Quantidade de {resource.name}</span>
+          <input className="field min-h-11 w-full" type="number" min={0} max={100000} step={1}
             value={resource.operationalQuantity ?? ""} onChange={(event) => {
               const value = optionalNumber(event.target.value);
               changeResource(index, { quantity: Math.max(resource.quantity, value ?? 0), operationalQuantity: value });
-            }} /></Field>}
-      </div> : <p className="muted">Recurso legado preservado: {resource.quantity} cadastrado(s), {resource.operationalQuantity ?? "disponibilidade não informada"} disponível(is).</p>}
-    </fieldset>)}
+            }} />
+      </label> : <p className="muted">Recurso legado preservado: {resource.quantity} cadastrado(s), {resource.operationalQuantity ?? "disponibilidade não informada"} disponível(is).</p>}
+      </td>
+      <td className="px-1 py-3">{!resource.id && <button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover recurso ${resource.name}`} onClick={() => onResources(resources.filter((_, i) => i !== index))}><Trash2 size={18} aria-hidden="true" /></button>}</td>
+    </tr>)}
+        </tbody>
+      </table>
+    </div>}
   </section>;
 }

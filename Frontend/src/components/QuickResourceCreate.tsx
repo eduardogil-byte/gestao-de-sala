@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { post } from "../lib/api";
 import { resultMessage } from "../lib/utils";
 import type { ResourceCatalogItem } from "../types";
-import { Field, Notice } from "./UI";
+import { Field, Modal, Notice } from "./UI";
 
 export function QuickResourceCreate({ catalog, onCreated }: {
   catalog: ResourceCatalogItem[]; onCreated: (item: ResourceCatalogItem) => void;
@@ -27,9 +27,9 @@ export function QuickResourceCreate({ catalog, onCreated }: {
     finally { setBusy(false); }
   }
   return <div>
-    <button type="button" className="btn-secondary" aria-expanded={open} aria-controls="quick-resource-fields" disabled={busy} onClick={() => setOpen(!open)}><Plus aria-hidden="true" size={16} />Novo recurso</button>
-    {open && <fieldset id="quick-resource-fields" disabled={busy} className="mt-3 space-y-3 rounded-lg border border-line p-3">
-      <legend className="font-semibold text-ink">Novo recurso do catálogo</legend>
+    <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={busy} onClick={() => { setError(""); setOpen(true); }}><Plus aria-hidden="true" size={16} />Novo recurso</button>
+    {open && <Modal title="Novo recurso do catálogo" width="max-w-lg" onClose={() => { if (!busy) setOpen(false); }}>
+    <fieldset disabled={busy} className="space-y-4">
       {error && <Notice message={error} />}
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Nome do recurso"><input className="field" maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></Field>
@@ -40,7 +40,11 @@ export function QuickResourceCreate({ catalog, onCreated }: {
         <Field label="Descrição do recurso"><input className="field mt-2" maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
       </details>
       <p className="muted text-xs">O recurso será salvo no catálogo compartilhado.</p>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void create()}>{busy ? "Salvando…" : "Salvar e adicionar ao ambiente"}</button>
-    </fieldset>}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => setOpen(false)}>Cancelar</button>
+        <button type="button" className="btn-primary" disabled={busy} onClick={() => void create()}>{busy ? "Salvando…" : "Salvar e adicionar ao ambiente"}</button>
+      </div>
+    </fieldset>
+    </Modal>}
   </div>;
 }

@@ -100,13 +100,20 @@ test("modal adiciona recurso compartilhado e mantém detalhes técnicos recolhid
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] label')].some(item => item.textContent.includes('Carteiras'))"), false);
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] details')].find(item => item.querySelector('summary').textContent.includes('Computadores e softwares')).open"), false);
     await evaluate("adminTest.click('Novo recurso')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    assert.equal(await evaluate("document.activeElement.closest('label')?.querySelector('span')?.textContent"), 'Nome do recurso');
+    await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+    await evaluate("adminTest.click('Novo recurso')");
     await evaluate("adminTest.click('Salvar e adicionar ao ambiente')");
+    await waitFor("document.querySelectorAll('[role=dialog]')[1]?.innerText.includes('Informe nome e categoria.')");
     assert.equal(await evaluate("adminTest.pending.some(item => item.path === '/api/resource-catalog')"), false);
     await evaluate("adminTest.input('Nome do recurso', 'Projetor'); adminTest.input('Categoria do recurso', 'Audiovisual')");
     await evaluate("adminTest.click('Salvar e adicionar ao ambiente')");
     await waitFor("adminTest.pending.some(item => item.path === '/api/resource-catalog')");
     await evaluate("adminTest.reply('/api/resource-catalog', {id: 99, name: 'Projetor', category: 'Audiovisual', description: null, active: true}, 201)");
-    await waitFor("[...document.querySelectorAll('[role=dialog] legend')].some(item => item.textContent.includes('Projetor'))");
+    await waitFor("[...document.querySelectorAll('[role=dialog] table tbody tr')].some(item => item.textContent.includes('Projetor'))");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
     await evaluate("adminTest.click('Novo recurso')");
     await evaluate("adminTest.input('Nome do recurso', 'projetor'); adminTest.input('Categoria do recurso', 'Audiovisual'); adminTest.click('Salvar e adicionar ao ambiente')");
     await waitFor("document.body.innerText.includes('Este recurso já existe')");
@@ -114,6 +121,11 @@ test("modal adiciona recurso compartilhado e mantém detalhes técnicos recolhid
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
       await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width === 360 });
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      assert.equal(await evaluate("(() => { const rect = document.querySelectorAll('[role=dialog]')[1].getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight; })()"), true);
     }
+    await evaluate("adminTest.click('Cancelar')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+    await evaluate("document.querySelector('button[aria-label=\"Remover recurso Projetor\"]').click()");
+    await waitFor("![...document.querySelectorAll('[role=dialog] table tbody tr')].some(item => item.textContent.includes('Projetor'))");
   } finally { await close(); }
 });
