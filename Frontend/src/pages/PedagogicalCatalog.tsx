@@ -20,9 +20,10 @@ type FormValues = {
   description: string;
   contents: string;
   requiredHours: string;
+  plannedHours: string;
 };
 const blankForm: FormValues = {
-  code: "", name: "", active: true, description: "", contents: "", requiredHours: "",
+  code: "", name: "", active: true, description: "", contents: "", requiredHours: "", plannedHours: "",
 };
 const levelNames: Record<Level, string> = {
   course: "curso", module: "módulo", unit: "unidade curricular", capability: "capacidade",
@@ -170,8 +171,8 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   const saveEntry = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!admin || submitting.current) return;
-    if (level === "capability") {
-      try { parseHours(form.requiredHours); setHoursError(""); }
+    if (level === "capability" || (level === "unit" && editId === null)) {
+      try { parseHours(level === "unit" ? form.plannedHours : form.requiredHours, level === "unit"); setHoursError(""); }
       catch (cause) { setHoursError(catalogErrorMessage(cause)); hoursInput.current?.focus(); return; }
     }
     submitting.current = true;
@@ -190,7 +191,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
       } else if (level === "unit" && courseId !== null && moduleId !== null) {
         if (!form.code.trim() || !form.name.trim()) throw new Error("Informe código e nome da UC.");
         path = catalogPath(courseId, moduleId);
-        payload = { code: form.code.trim(), name: form.name.trim() };
+        payload = { code: form.code.trim(), name: form.name.trim(), ...(editId === null ? { plannedHours: parseHours(form.plannedHours, true) } : {}) };
       } else if (unitPath) {
         if (!form.description.trim())
           throw new Error("Informe a descrição da capacidade.");
@@ -260,6 +261,13 @@ export function PedagogicalCatalog({ user }: { user: User }) {
             {level !== "capability" && <Field label="Nome">
               <input className="field" required maxLength={level === "module" ? 120 : 160}
                 value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+            </Field>}
+            {level === "unit" && editId === null && <Field label="Carga horária prevista (h, opcional)" className="md:col-span-2">
+              <input ref={hoursInput} className="field" inputMode="decimal" placeholder="Ex.: 80" value={form.plannedHours}
+                aria-invalid={!!hoursError} aria-describedby={hoursError ? "catalog-unit-hours-help catalog-unit-hours-error" : "catalog-unit-hours-help"}
+                onChange={event => { setForm({ ...form, plannedHours: event.target.value }); setHoursError(""); }} />
+              <span id="catalog-unit-hours-help" className="mt-2 block text-sm text-muted-ink">Deixe em branco se a carga horária ainda não estiver definida.</span>
+              {hoursError && <span id="catalog-unit-hours-error" role="alert" className="mt-2 block text-sm text-[var(--color-remove-ink)]">{hoursError}</span>}
             </Field>}
             {level === "course" && <Field label="Situação">
               <select className="field" value={form.active ? "active" : "inactive"}

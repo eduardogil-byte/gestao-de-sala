@@ -2,6 +2,43 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
+test("cadastro de UC aceita carga opcional e rejeita horas inválidas", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
+  try {
+    await evaluate("adminTest.reset('catalog')");
+    await waitFor("document.body.textContent.includes('Ver módulos')");
+    await evaluate("adminTest.click('Ver módulos')");
+    await waitFor("document.body.textContent.includes('Ver UCs')");
+    await evaluate("adminTest.click('Ver UCs')");
+    await waitFor("document.body.textContent.includes('Nova unidade curricular')");
+    await evaluate("adminTest.click('Nova unidade curricular')");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    const label = 'Carga horária prevista (h, opcional)';
+    for (const theme of ['light','dark']) for (const width of [375,1280]) {
+      await command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===375});
+      await evaluate(`document.documentElement.dataset.theme='${theme}'`);
+      assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),true);
+      assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] label')].find(l=>l.textContent.includes('Carga horária prevista')).querySelector('input').required"),false);
+    }
+    await evaluate("adminTest.input('Nome','UC sem carga'); adminTest.click('Salvar unidade curricular')");
+    const path = '/api/courses/1/modules/2/curricular-units';
+    await waitFor(`adminTest.pending.some(r=>r.path==='${path}')`);
+    assert.equal(await evaluate(`adminTest.pending.find(r=>r.path==='${path}').body.plannedHours`),null);
+    await evaluate(`adminTest.reply('${path}',{},201)`);
+    await waitFor("!document.querySelector('[role=dialog]')");
+    await evaluate("adminTest.click('Nova unidade curricular')");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate(`adminTest.input('Nome','UC com carga'); adminTest.input('${label}','0'); adminTest.click('Salvar unidade curricular')`);
+    await waitFor("!!document.querySelector('[aria-invalid=true]')");
+    assert.equal(await evaluate("adminTest.pending.length"),0);
+    await evaluate(`adminTest.input('${label}','80,5'); adminTest.click('Salvar unidade curricular')`);
+    await waitFor(`adminTest.pending.some(r=>r.path==='${path}')`);
+    assert.equal(await evaluate(`adminTest.pending.find(r=>r.path==='${path}').body.plannedHours`),80.5);
+    await evaluate(`adminTest.reply('${path}',{},201)`);
+    await waitFor("!document.querySelector('[role=dialog]')");
+  } finally { await close(); }
+});
+
 test("catálogo preserva contexto, rascunhos, validações e permissões", { skip: !chromePath, timeout: 90000 }, async (t) => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   const click = (text: string) => evaluate(`(() => { const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)}); button.focus(); button.click(); })()`);

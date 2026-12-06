@@ -22,6 +22,25 @@ namespace SalaGest.Backend.Tests;
 public class CatalogEditingEndpointTests
 {
     [Fact]
+    public async Task UnitCreationAcceptsOptionalHoursAndRejectsInvalidValues()
+    {
+        await using var host = await Host.CreateAsync();
+        var course = await host.Create("/api/courses", new { code = "C", name = "Curso", active = true });
+        var modules = $"/api/courses/{course.GetProperty("id").GetInt32()}/modules";
+        var module = await host.Create(modules, new { name = "Módulo" });
+        var path = $"{modules}/{module.GetProperty("id").GetInt32()}/curricular-units";
+        var undefined = await host.Create(path, new { code = "U1", name = "Sem horas" });
+        Assert.Equal(JsonValueKind.Null, undefined.GetProperty("plannedHours").ValueKind);
+        var defined = await host.Create(path, new { code = "U2", name = "Com horas", plannedHours = 80.5m });
+        Assert.Equal(80.5m, defined.GetProperty("plannedHours").GetDecimal());
+        var saved = await host.Client.GetFromJsonAsync<JsonElement>($"{path}/{defined.GetProperty("id").GetInt32()}");
+        Assert.Equal(80.5m, saved.GetProperty("plannedHours").GetDecimal());
+        foreach (var value in new[] { 0m, -1m, 1.234m, 10000000m })
+            Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync(path,
+                new { code = "INV", name = "Inválida", plannedHours = value })).StatusCode);
+    }
+
+    [Fact]
     public async Task OrdersStartAtOneAndAdvanceWithinParentWhileEditingPreservesOrder()
     {
         await using var host = await Host.CreateAsync();

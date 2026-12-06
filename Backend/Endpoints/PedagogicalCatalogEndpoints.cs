@@ -155,6 +155,7 @@ public static partial class ApiEndpoints
             if (!await db.CourseModules.AnyAsync(x => x.Id == moduleId && x.CourseId == courseId))
                 return Results.NotFound();
             var error = PedagogicalCatalogRules.ValidateCurricularUnit(input.Code, input.Name);
+            error ??= PedagogicalCatalogRules.ValidateHours(input.PlannedHours, allowUndefined: true);
             if (error is not null) return Error(error);
             var code = input.Code.Trim();
             var name = input.Name.Trim();
@@ -166,7 +167,7 @@ public static partial class ApiEndpoints
             var item = new CurricularUnit
             {
                 CourseModuleId = moduleId, Code = code, NormalizedCode = codeKey,
-                Name = name, NormalizedName = nameKey
+                Name = name, NormalizedName = nameKey, PlannedHours = input.PlannedHours
             };
             db.CurricularUnits.Add(item);
             try { await db.SaveChangesAsync(); }
