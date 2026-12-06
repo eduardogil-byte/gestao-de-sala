@@ -118,6 +118,19 @@ test("menu móvel e sidebar recolhível preservam teclado e navegação por perf
     await evaluate("shellTest.reset('Professor')");
     await waitFor("document.querySelector('main h1')?.textContent?.includes('Professor')");
     assert.equal(await evaluate("[...document.querySelectorAll('nav button')].some(button => button.textContent?.includes('Exportar'))"), false);
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('nav p')].map(item => item.textContent.trim())"), ['Meu trabalho', 'Consultas']);
+    const labels = await evaluate<string[]>("[...document.querySelectorAll('nav button')].map(item => item.textContent.trim())");
+    assert.equal(labels.indexOf('Reservas'), labels.indexOf('Meu planejamento') + 1);
+    for (const theme of ['light', 'dark']) for (const width of [1366, 375]) {
+      await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width === 375 });
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      if (width === 375) await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').click()");
+      assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      assert.equal(await evaluate("[...document.querySelectorAll('nav button')].every(button => button.getBoundingClientRect().height >= 44)"), true);
+      await evaluate("[...document.querySelectorAll('nav button')].find(button => button.textContent.trim() === 'Meu planejamento').click()");
+      await waitFor("document.querySelector('nav button[aria-current=page]')?.textContent.trim() === 'Meu planejamento'");
+      if (width === 375) assert.equal(await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').getAttribute('aria-expanded')"), 'false');
+    }
   } finally { await close(); }
 });
 

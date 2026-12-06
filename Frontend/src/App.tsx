@@ -364,7 +364,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                   <GroupIcon aria-hidden="true" size={19} strokeWidth={1.8} className="shrink-0" />
                   <span className={collapsed ? "lg:sr-only" : ""}>{section.title}</span>
                   <ChevronDown aria-hidden="true" size={16} className={`ml-auto shrink-0 transition-transform ${expanded ? "" : "-rotate-90"} ${collapsed ? "lg:hidden" : ""}`} />
-                </button> : !admin && <p className={`mb-1.5 px-4 text-[10px] font-bold uppercase tracking-[.14em] text-[#94a8c8] ${collapsed ? "lg:sr-only" : ""}`}>
+                </button> : !admin && section.items.length > 1 && <p className={`mb-1.5 px-4 text-xs font-semibold uppercase tracking-[.08em] text-[#94a8c8] ${collapsed ? "lg:sr-only" : ""}`}>
                   {section.title}
                 </p>}
                 <div id={groupId} hidden={!!GroupIcon && !expanded} className={`${admin ? "space-y-0.5" : "space-y-1.5"} ${GroupIcon ? `ml-4 border-l border-[#32435f] pl-1 ${collapsed ? "lg:hidden" : ""}` : ""}`}>

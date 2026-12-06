@@ -88,11 +88,11 @@ export function getNavigationSections(isAdmin: boolean): NavigationSection[] {
 }
 
 function buildSections(isAdmin: boolean): NavigationSection[] {
+  const item = (page: Page, label?: string): NavigationItem => {
+    const existing = sections.flatMap((section) => section.items).find((entry) => entry.page === page)!;
+    return label ? { ...existing, label } : { ...existing };
+  };
   if (isAdmin) {
-    const item = (page: Page, label?: string): NavigationItem => {
-      const existing = sections.flatMap((section) => section.items).find((entry) => entry.page === page)!;
-      return label ? { ...existing, label } : { ...existing };
-    };
     return [
       { title: "Visão geral", items: [item("dashboard")] },
       { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
@@ -102,14 +102,12 @@ function buildSections(isAdmin: boolean): NavigationSection[] {
       { title: "Gestão", icon: "opportunity", items: [item("opportunities"), item("imports"), item("exports")] },
     ];
   }
-  return sections
-    .map((section) => {
-      const items = section.items.filter((item) => (isAdmin || !item.adminOnly) && (loansEnabled || item.page !== "loans"));
-      const agenda = items.findIndex((item) => item.page === "instructor-agenda");
-      const timeline = items.findIndex((item) => item.page === "room-timeline");
-      if (!isAdmin && agenda > timeline && timeline >= 0) {
-        [items[timeline], items[agenda]] = [items[agenda], items[timeline]];
-      }
-      return { ...section, items };
-    });
+  return [
+    { title: "Visão geral", items: [item("dashboard")] },
+    { title: "Meu trabalho", items: [item("instructor-agenda"), item("academic"),
+      { ...item("semester-planning"), teacherLabel: "Meu planejamento" }, item("bookings"),
+      ...(loansEnabled ? [item("loans")] : [])] },
+    { title: "Consultas", items: [{ ...item("room-timeline"), teacherLabel: "Agenda dos ambientes" },
+      item("rooms"), item("pedagogical-catalog")] },
+  ];
 }
