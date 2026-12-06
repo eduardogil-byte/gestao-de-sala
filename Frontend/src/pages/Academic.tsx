@@ -1,4 +1,5 @@
 import { InfoTooltip } from "../components/InfoTooltip";
+import { InstitutionalShifts } from "../components/InstitutionalShifts";
 import { useEffect, useRef, useState } from "react";
 import {
   Plus,
@@ -577,7 +578,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const openClass = (id: number) => { setExpandedClassId(id); setAssignmentClassId(String(id)); setAssignmentUnitId(""); setEditingClass(null); setOfferingError(""); setError(""); };
   const tabs = [{ key: "classes", label: "Turmas" }, { key: "semesters", label: "Semestres" }] as const;
   return <div className="space-y-5">
-    <Title title={admin ? "Turmas e semestres" : "Minhas turmas"} />
+    <Title title={admin ? "Turmas e semestres" : "Minhas turmas"} action={admin ? <InstitutionalShifts /> : undefined} />
     {success && !selectedClass && <Notice type="success" message={success} onClose={() => setSuccess("")} />}
     {error && !createModal && !selectedClass && <Notice message={error} onClose={() => setError("")} />}
     <div role="tablist" aria-label="Turmas e semestres" className="flex gap-2 border-b border-line pb-3">
