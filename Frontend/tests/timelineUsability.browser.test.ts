@@ -311,7 +311,7 @@ test("retornar ao cronograma restaura data, modo, filtros, dia selecionado e rol
     await evaluate("shellTest.reset('Admin', true)");
     await waitFor("!!document.querySelector('nav')");
     const navigate = (name: string) => `[...document.querySelectorAll('nav button')].find(b => b.textContent.includes('${name}')).click()`;
-    await evaluate(navigate("Cronograma de Ambientes"));
+    await evaluate(navigate("Agenda dos ambientes"));
     await waitFor("!!document.querySelector('table')");
     await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Mês').click()");
     await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal\"]')");
@@ -324,7 +324,7 @@ test("retornar ao cronograma restaura data, modo, filtros, dia selecionado e rol
     assert.ok(scroll > 0);
     await evaluate("[...document.querySelectorAll('main button')].find(b => b.textContent.trim() === 'Reservas').click()");
     await waitFor("!document.querySelector('[aria-label=\"Calendário mensal\"]')");
-    await evaluate(navigate("Cronograma de Ambientes"));
+    await evaluate(navigate("Agenda dos ambientes"));
     await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal\"]')");
     await waitFor(`Math.abs(window.scrollY - ${scroll}) < 2`);
     assert.equal(await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').textContent"), date);

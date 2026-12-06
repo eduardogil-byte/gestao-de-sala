@@ -7,6 +7,12 @@ const itemsFor = (isAdmin: boolean): string[] => getNavigationSections(isAdmin)
 
 test("admin encontra as áreas de gestão", () => {
   const items = itemsFor(true);
+  const sections = getNavigationSections(true);
+  assert.deepEqual(sections.map(section => section.title), ['Visão geral', 'Planejamento', 'Reservas', 'Agenda', 'Cadastros', 'Importar e exportar']);
+  assert.deepEqual(sections[1].items.map(item => item.page), ['semester-planning']);
+  assert.deepEqual(sections[2].items.map(item => item.page), ['bookings']);
+  assert.deepEqual(sections[3].items.map(item => item.page), ['room-timeline', 'instructor-agenda']);
+  assert.equal(sections[3].items[0].label, 'Agenda dos ambientes');
   assert.ok(!items.includes("agenda"));
   assert.equal(items.filter((page) => page === "instructor-agenda").length, 1);
   assert.ok(items.indexOf("room-timeline") < items.indexOf("instructor-agenda"));

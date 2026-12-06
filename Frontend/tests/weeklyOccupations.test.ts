@@ -37,7 +37,7 @@ test("início preserva navegação, tema e ocupações em ambos os perfis e tama
       await evaluate(`shellTest.reset('${role}', true)`);
       await waitFor("!!document.querySelector('main h1')");
       assert.equal(await evaluate("!!document.querySelector('main table')"), false);
-      const timelineLabel = role === "Admin" ? "Cronograma de Ambientes" : "Agenda dos ambientes";
+      const timelineLabel = "Agenda dos ambientes";
       await evaluate(`[...document.querySelectorAll('nav button')].find(button => button.textContent.includes('${timelineLabel}')).click()`);
       await waitFor("!!document.querySelector('section[aria-label=\"Laboratório de Informática\"] table')");
       const menu = await evaluate<string[]>("[...document.querySelectorAll('nav button')].map(button => button.textContent)");

@@ -95,11 +95,12 @@ function buildSections(isAdmin: boolean): NavigationSection[] {
   if (isAdmin) {
     return [
       { title: "Visão geral", items: [item("dashboard")] },
-      { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
       // Sem ícone de grupo: o Planejamento Semestral aparece como item direto "Planejamento".
       { title: "Planejamento", items: [item("semester-planning", "Planejamento"), item("schedules")] },
-      { title: "Agenda", icon: "calendar", items: [item("room-timeline"), item("instructor-agenda"), item("bookings"), ...(loansEnabled ? [item("loans")] : [])] },
-      { title: "Gestão", icon: "opportunity", items: [item("opportunities"), item("imports"), item("exports")] },
+      { title: "Reservas", items: [item("bookings")] },
+      { title: "Agenda", icon: "calendar", items: [item("room-timeline", "Agenda dos ambientes"), item("instructor-agenda"), ...(loansEnabled ? [item("loans")] : [])] },
+      { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
+      { title: "Importar e exportar", icon: "import", items: [item("opportunities"), item("imports"), item("exports")] },
     ];
   }
   return [

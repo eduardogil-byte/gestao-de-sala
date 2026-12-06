@@ -134,6 +134,34 @@ test("menu móvel e sidebar recolhível preservam teclado e navegação por perf
   } finally { await close(); }
 });
 
+test("menu do admin mantém planejamento e reservas diretos e consultas agrupadas", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, command, close } = await openAdminFixture("appShell");
+  try {
+    await waitFor("!!document.querySelector('main h1')");
+    for (const theme of ['light', 'dark']) for (const width of [1366, 375]) {
+      await evaluate("shellTest.reset('Admin')");
+      await waitFor("!!document.querySelector('nav button[aria-current=page]')");
+      await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width === 375 });
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      if (width === 375) await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').click()");
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('nav > section')].map(section => section.getAttribute('aria-label'))"), ['Visão geral', 'Planejamento', 'Reservas', 'Agenda', 'Cadastros', 'Importar e exportar']);
+      assert.equal(await evaluate("document.querySelector('nav button[aria-label=\"Cadastros\"]').getAttribute('aria-expanded')"), 'false');
+      await evaluate("document.querySelector('nav button[aria-label=\"Reservas\"]').click()");
+      await waitFor("document.querySelector('nav button[aria-current=page]')?.textContent.trim() === 'Reservas'");
+      if (width === 375) await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').click()");
+      await evaluate("document.querySelector('nav button[aria-label=\"Planejamento\"]').click()");
+      await waitFor("document.querySelector('nav button[aria-current=page]')?.textContent.trim() === 'Planejamento'");
+      if (width === 375) await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').click()");
+      await evaluate("document.querySelector('nav button[aria-label=\"Agenda\"]').click()");
+      await waitFor("document.querySelector('nav button[aria-label=\"Agenda\"]').getAttribute('aria-expanded') === 'true'");
+      assert.equal(await evaluate("document.querySelector('nav button[aria-label=\"Agenda dos ambientes\"]').getClientRects().length > 0"), true);
+      await evaluate("document.querySelector('nav button[aria-label=\"Importar e exportar\"]').click()");
+      await waitFor("document.querySelector('nav button[aria-label=\"Importar Dados\"]').getClientRects().length > 0");
+      assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+    }
+  } finally { await close(); }
+});
+
 test("avatar do cabeçalho abre conta, alterna tema e preserva senha e saída", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("appShell");
   try {
