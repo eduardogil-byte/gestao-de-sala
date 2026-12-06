@@ -39,7 +39,7 @@ test("menu de professor mantém tarefas cotidianas e oculta áreas administrativ
   assert.equal(items.filter((page) => page === "instructor-agenda").length, 1);
   assert.ok(items.indexOf("instructor-agenda") < items.indexOf("room-timeline"));
   const work = getNavigationSections(false).find(section => section.title === "Meu trabalho")!;
-  assert.deepEqual(work.items.map(item => item.page), ["instructor-agenda", "academic", "semester-planning", "bookings"]);
+  assert.deepEqual(work.items.map(item => item.page), ["semester-planning", "bookings", "instructor-agenda", "academic"]);
   assert.equal(work.items.find(item => item.page === "semester-planning")?.teacherLabel, "Meu planejamento");
   const consultations = getNavigationSections(false).find(section => section.title === "Consultas")!;
   assert.deepEqual(consultations.items.map(item => item.page), ["room-timeline", "rooms", "pedagogical-catalog"]);

@@ -105,8 +105,8 @@ function buildSections(isAdmin: boolean): NavigationSection[] {
   }
   return [
     { title: "Visão geral", items: [item("dashboard")] },
-    { title: "Meu trabalho", items: [item("instructor-agenda"), item("academic"),
-      { ...item("semester-planning"), teacherLabel: "Meu planejamento" }, item("bookings"),
+    { title: "Meu trabalho", items: [{ ...item("semester-planning"), teacherLabel: "Meu planejamento" }, item("bookings"),
+      item("instructor-agenda"), item("academic"),
       ...(loansEnabled ? [item("loans")] : [])] },
     { title: "Consultas", items: [{ ...item("room-timeline"), teacherLabel: "Agenda dos ambientes" },
       item("rooms"), item("pedagogical-catalog")] },
