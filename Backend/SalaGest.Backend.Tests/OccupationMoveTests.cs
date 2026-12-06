@@ -23,6 +23,164 @@ namespace SalaGest.Backend.Tests;
 public sealed class OccupationMoveTests
 {
     [Theory]
+    [InlineData("booking")]
+    [InlineData("schedule")]
+    [InlineData("consecutive")]
+    public async Task RoomTransferRequiresCurrentWarningsAndRecordsAcceptance(string source)
+    {
+        await using var host = await Host.CreateAsync();
+        var ids = source == "consecutive" ? await AddConsecutiveTransferDays(host) : null;
+        if (ids is not null)
+        {
+            using var setup = host.App.Services.CreateScope();
+            var db = setup.ServiceProvider.GetRequiredService<AppDbContext>();
+            var otherLesson = await db.Occupations.SingleAsync(row => row.RoomId == host.RoomBId && row.StartsAt == new DateTime(2027, 3, 3, 8, 0, 0));
+            otherLesson.CancelledAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        var id = source == "schedule" ? host.ScheduledId : host.RecurringFirstId;
+        host.AsTeacher();
+        var options = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
+            $"/api/occupations/{id}/{(ids is null ? "room-options" : "consecutive-room-options")}");
+        var option = options.EnumerateArray().Single(room => room.GetProperty("id").GetInt32() == host.SmallRoomId);
+        Assert.False(option.GetProperty("compatible").GetBoolean());
+        Assert.True(option.GetProperty("technicalExceptionAvailable").GetBoolean());
+        var reasons = option.GetProperty("technicalReasons").EnumerateArray().Select(reason => reason.GetString()!).ToList();
+        Assert.NotEmpty(reasons);
+        var input = new MoveOccupation(host.SmallRoomId, ConsecutiveOccupationIds: ids?.ToList());
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync($"/api/occupations/{id}/room", input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync($"/api/occupations/{id}/room",
+            input with { AcceptedTechnicalReasons = new() { "Aviso antigo" } })).StatusCode);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(host.RoomAId, (await db.Occupations.AsNoTracking().SingleAsync(row => row.Id == id)).RoomId);
+            Assert.False(await db.OccupationChanges.AnyAsync(row => row.RoomOccupationId == id));
+        }
+        var response = await host.Client.PutAsJsonAsync($"/api/occupations/{id}/room", input with { AcceptedTechnicalReasons = reasons });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        using var check = host.App.Services.CreateScope();
+        var saved = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var affected = ids ?? new[] { id };
+        Assert.All(await saved.Occupations.AsNoTracking().Where(row => affected.Contains(row.Id)).ToListAsync(), row => Assert.Equal(host.SmallRoomId, row.RoomId));
+        Assert.All(await saved.OccupationChanges.Where(row => affected.Contains(row.RoomOccupationId)).ToListAsync(), row => Assert.Contains("Avisos aceitos:", row.Details));
+    }
+
+    [Fact]
+    public async Task TechnicalAcceptanceDoesNotAllowInactiveRooms()
+    {
+        await using var host = await Host.CreateAsync();
+        using (var setup = host.App.Services.CreateScope())
+        {
+            var db = setup.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Rooms.SingleAsync(room => room.Id == host.SmallRoomId)).Active = false;
+            await db.SaveChangesAsync();
+        }
+        host.AsTeacher();
+        var response = await host.Client.PutAsJsonAsync($"/api/occupations/{host.RecurringFirstId}/room",
+            new MoveOccupation(host.SmallRoomId, AcceptedTechnicalReasons: new() { "Sala inativa" }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await host.AssertOccupation(host.RecurringFirstId, host.RoomAId, new(2027, 3, 1, 8, 0, 0));
+    }
+
+    private static async Task<int[]> AddConsecutiveTransferDays(Host host)
+    {
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var first = await db.Occupations.AsNoTracking().SingleAsync(o => o.Id == host.RecurringFirstId);
+        var added = new[] { 2, 3 }.Select(day => new RoomOccupation
+        {
+            RoomId = first.RoomId, TeacherId = first.TeacherId, ClassGroupId = first.ClassGroupId,
+            BookingRequestId = first.BookingRequestId, Kind = first.Kind,
+            StartsAt = new(2027, 3, day, 8, 0, 0), EndsAt = new(2027, 3, day, 12, 0, 0)
+        }).ToArray();
+        db.Occupations.AddRange(added);
+        // A mudança de horário interrompe a sequência, mesmo com a mesma reserva.
+        db.Occupations.Add(new RoomOccupation
+        {
+            RoomId = first.RoomId, TeacherId = first.TeacherId, ClassGroupId = first.ClassGroupId,
+            BookingRequestId = first.BookingRequestId, Kind = first.Kind,
+            StartsAt = new(2027, 3, 4, 13, 0, 0), EndsAt = new(2027, 3, 4, 17, 0, 0)
+        });
+        await db.SaveChangesAsync();
+        return new[] { first.Id, added[0].Id, added[1].Id };
+    }
+
+    [Fact]
+    public async Task ConsecutiveTransferDiscoversBothDirectionsAndMovesAllWithHistory()
+    {
+        await using var host = await Host.CreateAsync();
+        var ids = await AddConsecutiveTransferDays(host);
+        using (var setup = host.App.Services.CreateScope())
+        {
+            var seed = setup.ServiceProvider.GetRequiredService<AppDbContext>();
+            var otherLesson = await seed.Occupations.SingleAsync(o => o.RoomId == host.RoomBId && o.StartsAt == new DateTime(2027, 3, 3, 8, 0, 0));
+            otherLesson.CancelledAtUtc = DateTime.UtcNow;
+            await seed.SaveChangesAsync();
+        }
+        host.AsTeacher();
+        var sequence = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
+            $"/api/occupations/{ids[1]}/consecutive");
+        Assert.Equal(ids, sequence.EnumerateArray().Select(item => item.GetProperty("id").GetInt32()));
+        var response = await host.Client.PutAsJsonAsync($"/api/occupations/{ids[1]}/room",
+            new MoveOccupation(host.RoomCId, ConsecutiveOccupationIds: ids.ToList()));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.Occupations.AsNoTracking().Where(o => ids.Contains(o.Id)).OrderBy(o => o.StartsAt).ToListAsync();
+        Assert.All(rows, row => Assert.Equal(host.RoomCId, row.RoomId));
+        Assert.Equal(new[] { 1, 2, 3 }, rows.Select(o => o.StartsAt.Day));
+        Assert.All(rows, row => Assert.Equal(new TimeSpan(8, 0, 0), row.StartsAt.TimeOfDay));
+        Assert.Equal(3, await db.OccupationChanges.CountAsync(c => ids.Contains(c.RoomOccupationId)));
+        // O titular não recebe notificação da própria ação, conforme a regra existente.
+        Assert.False(await db.Notifications.AnyAsync(n => n.RelatedType == "Occupation" && ids.Contains(n.RelatedId!.Value)));
+        await host.AssertOccupation(host.RecurringSecondId, host.RoomAId, new(2027, 3, 8, 8, 0, 0));
+    }
+
+    [Fact]
+    public async Task ConsecutiveTransferShowsUnavailableDateAndRollsBackEarlierTransfers()
+    {
+        await using var host = await Host.CreateAsync();
+        var ids = await AddConsecutiveTransferDays(host);
+        host.AsTeacher();
+        var options = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
+            $"/api/occupations/{ids[0]}/consecutive-room-options");
+        var room = options.EnumerateArray().Single(item => item.GetProperty("id").GetInt32() == host.RoomBId);
+        Assert.False(room.GetProperty("available").GetBoolean());
+        Assert.Contains("2027-03-03", room.GetProperty("unavailableDates").ToString());
+        var response = await host.Client.PutAsJsonAsync($"/api/occupations/{ids[0]}/room",
+            new MoveOccupation(host.RoomBId, ConsecutiveOccupationIds: ids.ToList()));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("03/03/2027", await response.Content.ReadAsStringAsync());
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.All(await db.Occupations.AsNoTracking().Where(o => ids.Contains(o.Id)).ToListAsync(), o => Assert.Equal(host.RoomAId, o.RoomId));
+        Assert.False(await db.OccupationChanges.AnyAsync(c => ids.Contains(c.RoomOccupationId)));
+        Assert.False(await db.Notifications.AnyAsync(n => n.RelatedType == "Occupation" && ids.Contains(n.RelatedId!.Value)));
+    }
+
+    [Fact]
+    public async Task ConsecutiveTransferRejectsForeignDisjointDuplicateAndStaleSelections()
+    {
+        await using var host = await Host.CreateAsync();
+        var ids = await AddConsecutiveTransferDays(host);
+        host.AsOtherTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync($"/api/occupations/{ids[0]}/consecutive")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync($"/api/occupations/{ids[0]}/consecutive-room-options")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync($"/api/occupations/{ids[0]}/room",
+            new MoveOccupation(host.RoomCId, ConsecutiveOccupationIds: ids.ToList()))).StatusCode);
+        host.AsTeacher();
+        foreach (var selection in new[] { ids.Take(2).ToList(), new List<int> { ids[0], host.RecurringSecondId } })
+            Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync($"/api/occupations/{ids[0]}/room",
+                new MoveOccupation(host.RoomCId, ConsecutiveOccupationIds: selection))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync($"/api/occupations/{ids[0]}/room",
+            new MoveOccupation(host.RoomCId, ConsecutiveOccupationIds: new() { ids[0], ids[0] }))).StatusCode);
+        // Sem o checkbox, a transferência continua alterando somente a data selecionada.
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"/api/occupations/{ids[0]}/room", new MoveOccupation(host.RoomCId))).StatusCode);
+        await host.AssertOccupation(ids[1], host.RoomAId, new(2027, 3, 2, 8, 0, 0));
+    }
+
+    [Theory]
     [InlineData("offer")]
     [InlineData("1/accept")]
     [InlineData("1/finalize")]

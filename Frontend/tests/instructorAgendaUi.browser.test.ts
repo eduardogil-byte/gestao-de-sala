@@ -5,6 +5,172 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
+test("dias consecutivos exigem sala livre em todas as datas e confirmação conjunta", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
+  const captures = await mkdtemp(join(tmpdir(), "salagest-consecutive-transfer-"));
+  try {
+    await evaluate(`adminTest.reset('instructor','Professor',{
+      '/api/agenda':[{...adminTest.occupation,originalTeacherId:'t0',date:'2027-03-03',startsAt:'2027-03-03T08:00:00',endsAt:'2027-03-03T12:00:00'}],
+      '/api/occupations/5/consecutive':['03','04','05'].map((day,index)=>({id:5+index,startsAt:'2027-03-'+day+'T08:00:00',endsAt:'2027-03-'+day+'T12:00:00'})),
+      '/api/occupations/5/room-options':[{id:11,name:'Sala parcial',seats:30,compatible:true,available:true}],
+      '/api/occupations/5/consecutive-room-options':[
+        {id:11,name:'Sala parcial',seats:30,compatible:true,available:false,unavailableDates:['2027-03-04']},
+        {id:12,name:'Sala para todos os dias',seats:10,compatible:false,technicalExceptionAvailable:true,technicalReasons:['Capacidade de alunos insuficiente'],incompatibility:'Capacidade de alunos insuficiente',available:true,unavailableDates:[]}]
+    })`);
+    await waitFor("!!document.querySelector('.instructor-activity')");
+    await evaluate("document.querySelector('.instructor-activity').click()");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate("adminTest.click('Gerenciar alocação')");
+    await waitFor("document.querySelector('[role=dialog]').textContent.includes('Transferir também os dias consecutivos')");
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Transferir também')).querySelector('input').checked"),false);
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Escolher sala'&&!b.disabled)");
+    await evaluate("adminTest.click('Escolher sala')");
+    await waitFor("!!document.querySelector('.room-choice button')");
+    await evaluate("document.querySelector('.room-choice button').click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Transferência de sala\"]')");
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(label=>label.textContent.includes('Transferir também')).parentElement.previousElementSibling.textContent"), 'Trocar sala');
+    await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Transferir também')).querySelector('input').click()");
+    await waitFor("adminTest.calls.some(r=>r.path.endsWith('/consecutive-room-options')) && [...document.querySelectorAll('button')].some(b=>b.textContent==='Escolher sala'&&!b.disabled)");
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Todas as datas serão transferidas juntas.')"), false);
+    assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Transferência de sala\"]')"),false);
+    await evaluate("adminTest.click('Escolher sala')");
+    await waitFor("document.querySelectorAll('.room-choice').length===2");
+    assert.equal(await evaluate("[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('Sala parcial')).disabled"),true);
+    assert.equal(await evaluate("[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('Sala parcial')).textContent.includes('04/03/2027')"),true);
+    for (const theme of ['light','dark']) for (const width of [375,1280]) {
+      await command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===375});
+      await evaluate(`document.documentElement.dataset.theme='${theme}'`);
+      await evaluate("Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})))");
+      assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),true);
+      const screenshot=await command('Page.captureScreenshot',{format:'png'});
+      await writeFile(join(captures,`${theme}-${width}.png`),Buffer.from(screenshot.data,'base64'));
+    }
+    await evaluate("[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('Sala para todos')).click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===1");
+    await evaluate("adminTest.click('Confirmar transferência')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).textContent.includes('03/03/2027, 04/03/2027, 05/03/2027')"),true);
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).textContent.includes('Capacidade de alunos insuficiente')"),true);
+    await evaluate("adminTest.click('Cancelar')");
+    assert.equal(await evaluate("adminTest.pending.some(r=>r.path==='/api/occupations/5/room')"),false);
+    await evaluate("adminTest.click('Confirmar transferência')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    await evaluate("adminTest.click('Aceitar avisos e transferir')");
+    await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/room')");
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:12,notifyTeachers:true,consecutiveOccupationIds:[5,6,7],acceptedTechnicalReasons:['Capacidade de alunos insuficiente']});
+    await evaluate("adminTest.reply('/api/occupations/5/room',{error:'A sala ficou ocupada em 05/03/2027. Nenhuma reserva foi alterada.'},409)");
+    await waitFor("document.querySelector('[role=alert]')?.textContent.includes('Nenhuma reserva foi alterada')");
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Gerenciar alocação')"),true);
+    console.log(`Capturas da transferência conjunta: ${captures}`);
+  } finally { await close(); }
+});
+
+test("gerenciamento na minha agenda transfere sala e preserva data, filtros e permissões", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
+  const captures = await mkdtemp(join(tmpdir(), "salagest-agenda-manager-"));
+  try {
+    await evaluate(`adminTest.reset('instructor', 'Professor', {
+      '/api/agenda': [{...adminTest.occupation,originalTeacherId:'t0',bookingRequestId:20}],
+      '/api/occupations/5/room-options': [
+        {id:11,name:'Sala alternativa',seats:30,computers:20,compatible:true,available:true},
+        {id:12,name:'Sala ocupada',seats:30,computers:20,compatible:true,available:false},
+        {id:13,name:'Sala inadequada',seats:5,computers:0,compatible:false,available:true}]
+    })`);
+    await waitFor("!!document.querySelector('.instructor-activity')");
+    await evaluate("adminTest.click('Mês'); adminTest.select('Turno','1')");
+    await evaluate("document.querySelector('.instructor-activity').click()");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate("adminTest.click('Gerenciar alocação')");
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Escolher sala' && !b.disabled)");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
+    assert.equal(await evaluate("document.activeElement === document.querySelector('[role=dialog] select')"), true);
+    for (const theme of ['light','dark']) for (const width of [375,1280]) {
+      await command('Emulation.setDeviceMetricsOverride', {width,height:900,deviceScaleFactor:1,mobile:width===375});
+      await evaluate(`document.documentElement.dataset.theme='${theme}'`);
+      await evaluate("Promise.all(document.getAnimations().map(animation=>animation.finished.catch(()=>{})))");
+      assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth + 1"), true);
+      assert.equal(await evaluate("(() => { const buttons=[...document.querySelectorAll('button')]; const open=buttons.find(b=>b.textContent==='Abrir reserva').getBoundingClientRect(); const release=buttons.find(b=>b.textContent.trim()==='Liberar esta data').getBoundingClientRect(); return Math.abs(open.top-release.top)<2 && release.left>open.left; })()"),true);
+      const screenshot = await command('Page.captureScreenshot',{format:'png'});
+      await writeFile(join(captures,`${theme}-${width}.png`),Buffer.from(screenshot.data,'base64'));
+      await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Escolher sala').focus(); adminTest.click('Escolher sala')");
+      await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+      assert.equal(await evaluate("document.querySelector('[aria-label=\"Ambientes sugeridos para transferência\"]').scrollWidth <= document.querySelector('[aria-label=\"Ambientes sugeridos para transferência\"]').clientWidth + 1"),true);
+      const pickerScreenshot = await command('Page.captureScreenshot',{format:'png'});
+      await writeFile(join(captures,`${theme}-${width}-salas.png`),Buffer.from(pickerScreenshot.data,'base64'));
+      await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await waitFor("document.querySelectorAll('[role=dialog]').length===1");
+      assert.equal(await evaluate("document.activeElement.textContent==='Escolher sala'"),true);
+    }
+    await evaluate("adminTest.click('Escolher sala')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    for (const name of ['Sala ocupada','Sala inadequada']) {
+      assert.equal(await evaluate(`[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('${name}')).disabled`),true);
+    }
+    await evaluate("adminTest.input('Buscar sala','inexistente')");
+    await waitFor("document.body.textContent.includes('Nenhuma sala encontrada')");
+    await evaluate("adminTest.click('Limpar filtros')");
+    await waitFor("document.querySelectorAll('.room-choice').length===3");
+    await evaluate("[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('Sala alternativa')).click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===1");
+    assert.equal(await evaluate("(() => { const summary=document.querySelector('[aria-label=\"Transferência de sala\"]'); return summary.textContent.includes('Laboratório sintético') && summary.textContent.includes('→') && summary.textContent.includes('Sala alternativa'); })()"),true);
+    for (const theme of ['light','dark']) for (const width of [375,1280]) {
+      await command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===375});
+      await evaluate(`document.documentElement.dataset.theme='${theme}'`);
+      await evaluate("Promise.all(document.getAnimations().map(animation=>animation.finished.catch(()=>{})))");
+      assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth + 1"),true);
+      const screenshot = await command('Page.captureScreenshot',{format:'png'});
+      await writeFile(join(captures,`${theme}-${width}-transferencia.png`),Buffer.from(screenshot.data,'base64'));
+    }
+    await evaluate("adminTest.click('Confirmar transferência')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    await evaluate("adminTest.click('Cancelar')");
+    assert.equal(await evaluate("adminTest.pending.length"), 0);
+    await evaluate("adminTest.click('Confirmar transferência')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    await evaluate("adminTest.click('Transferir sala')");
+    await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/room')");
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:11,notifyTeachers:true});
+    await evaluate("adminTest.reply('/api/occupations/5/room',{error:'A sala foi ocupada por outra reserva.'},409)");
+    await waitFor("document.querySelector('[role=alert]')?.textContent.includes('A sala foi ocupada')");
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Gerenciar alocação')"),true);
+    await evaluate("adminTest.click('Confirmar transferência')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    await evaluate("adminTest.click('Transferir sala')");
+    await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/room')");
+    await evaluate("adminTest.catalog['/api/agenda'][0].roomId=11; adminTest.catalog['/api/agenda'][0].roomName='Sala alternativa'; adminTest.reply('/api/occupations/5/room',null,204)");
+    await waitFor("!document.querySelector('[role=dialog]') && document.querySelector('.instructor-schedule')?.textContent.includes('Sala alternativa')");
+    assert.equal(await evaluate("document.body.innerText.includes('Minha Agenda') && document.body.innerText.includes('Agenda do mês')"),true);
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Turno').querySelector('select').value"),'1');
+    assert.equal(await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').textContent.includes('março de 2027')"),true);
+    await evaluate("document.querySelector('.instructor-activity').click()");
+    await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Detalhes da atividade')");
+    await evaluate("adminTest.click('Gerenciar alocação')");
+    await waitFor("!!document.querySelector('[role=dialog] select')");
+    await evaluate("adminTest.select('Situação deste dia','Ead'); adminTest.click('Salvar situação')");
+    await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/day-status')");
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/day-status').body"),{status:'Ead'});
+    await evaluate("adminTest.reply('/api/occupations/5/day-status',null,204)");
+    await waitFor("!document.querySelector('[role=dialog]') && !!document.querySelector('.instructor-activity')");
+    await evaluate("document.querySelector('.instructor-activity').click()");
+    await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Detalhes da atividade')");
+    await evaluate("adminTest.click('Gerenciar alocação')");
+    await waitFor("!!document.querySelector('[role=dialog] select')");
+    await evaluate("adminTest.click('Liberar esta data')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    await evaluate("adminTest.click('Liberar data')");
+    await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/release')");
+    await evaluate("adminTest.catalog['/api/agenda']=[]; adminTest.reply('/api/occupations/5/release',null,204)");
+    await waitFor("!document.querySelector('[role=dialog]') && !document.querySelector('.instructor-activity')");
+    await evaluate("adminTest.reset('instructor','Professor',{'/api/agenda':[{...adminTest.occupation,originalTeacherId:'outro'}]})");
+    await waitFor("!!document.querySelector('.instructor-activity')");
+    await evaluate("document.querySelector('.instructor-activity').click()");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Gerenciar alocação')"),false);
+    console.log(`Capturas do gerenciamento: ${captures}`);
+  } finally { await close(); }
+});
+
 test("agenda sugere instrutores ao digitar e apresenta turma e UC nos dois temas", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   const captures = await mkdtemp(join(tmpdir(), "salagest-instructor-ui-"));

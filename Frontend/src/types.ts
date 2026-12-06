@@ -374,6 +374,9 @@ export type Usage = {
   rooms: { roomId: number; occurrences: number; hours: number }[];
 };
 export type RoomOption = {
+  technicalExceptionAvailable?: boolean;
+  technicalReasons?: string[];
+  unavailableDates?: string[];
   id: number;
   name: string;
   location: string;

@@ -177,3 +177,8 @@ Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), respo
 - Nova capacidade, filtros, detalhes, novo recurso e detalhes do recurso usam modais. Remover recurso usa lixeira sem confirmação e altera apenas o preenchimento atual.
 - A descrição das capacidades cadastradas pode ser ajustada na proposta, preservando o vínculo e os requisitos da capacidade original. O catálogo da UC não é modificado. Inclusão no catálogo continua restrita às capacidades adicionais e depende da decisão do Admin.
 - Aprovação, publicação, calendário, conflitos e permissões mantêm as validações existentes. Sem mudança no esquema do banco.
+
+## Troca de sala — aceite de avisos técnicos (2026-12-06)
+
+- **Confirmada pelo responsável:** a troca de sala, inclusive de dias consecutivos, segue o aceite de avisos técnicos das reservas e do planejamento. Compatibilidade orienta a escolha; limitações técnicas não impedem a transferência após aceite explícito dos avisos atuais, registrado no histórico.
+- Sala inativa, conflitos, autorização e demais impedimentos existentes continuam bloqueantes. Nos dias consecutivos, a transferência permanece integral e transacional. Sem mudança no banco.

@@ -51,7 +51,8 @@ public record BookingUpdate(BookingCreate Booking, string Version);
 public record ConfirmBooking(int RoomId, bool ConfirmPartial = false, bool ReplaceOwnClassBooking = false,
     List<DateOnly>? ExpectedAvailableDates = null, List<string>? AcceptedTechnicalReasons = null);
 public record DayStatusChange(ClassDayStatus Status);
-public record MoveOccupation(int RoomId, bool NotifyTeachers = true);
+public record MoveOccupation(int RoomId, bool NotifyTeachers = true, List<int>? ConsecutiveOccupationIds = null,
+    List<string>? AcceptedTechnicalReasons = null);
 public record LoanOffer(List<int> RoomOccupationIds, string BorrowerId, string Reason);
 public record LoanFinish(OwnerClassDisposition Disposition, int? ReplacementRoomId = null);
 public record ApproveBooking(int RoomId);

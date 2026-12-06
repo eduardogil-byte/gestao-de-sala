@@ -7,15 +7,17 @@ import { RoomChoiceFacts } from "../RoomChoiceFacts";
 export type PlanningRoom = {
   id: number; name: string; classification: string; available: boolean; reasons: string[];
   technicalExceptionAvailable?: boolean; technicalReasons?: string[];
-  code?: string; location?: string; seats?: number; kind?: string;
+  availabilityLabel?: string;
+  code?: string; location?: string; seats?: number; computers?: number; kind?: string;
 };
 export const canChooseRoom = (room: PlanningRoom) => room.available &&
   (room.classification === "Compatible" || room.technicalExceptionAvailable === true);
 export const roomCompatibility = (room: PlanningRoom) => room.classification === "Compatible" ? "Compatível" :
   room.technicalExceptionAvailable ? "Com avisos" : room.classification === "Partial" ? "Parcial" : "Incompatível";
 
-export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose }: {
+export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose, label = "Ambientes sugeridos para o planejamento" }: {
   rooms: PlanningRoom[]; selected: number | null; context: string; onSelect: (id: number) => void; onClose: () => void;
+  label?: string;
 }) {
   const [search, setSearch] = useState("");
   const [onlyFree, setOnlyFree] = useState(false);
@@ -30,14 +32,15 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
         <Field label="Buscar sala"><input type="search" className="field" placeholder="Nome, código ou localização" value={search} onChange={event => setSearch(event.target.value)} /></Field>
         <RoomPickerFilters count={Number(onlyFree)}><Checkbox label="Somente salas livres" checked={onlyFree} onChange={setOnlyFree} /></RoomPickerFilters>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2" aria-label="Ambientes sugeridos para o planejamento">
+      <div className="grid gap-3 sm:grid-cols-2" aria-label={label}>
         {visible.map(room => <div key={room.id} className="room-choice min-w-0 rounded-panel border border-line bg-surface">
           <button type="button" aria-pressed={selected === room.id} disabled={!canChooseRoom(room)} onClick={() => onSelect(room.id)}
             className={`min-h-11 w-full space-y-2 rounded-panel p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 disabled:cursor-not-allowed ${selected === room.id ? "ring-2 ring-inset ring-skybrand-500 bg-canvas" : "enabled:hover:bg-canvas"}`}>
             <span className="block break-words text-lg font-semibold text-ink">{room.code ? `${room.code} · ` : ""}{room.name}</span>
+            <span className="block text-sm font-medium text-ink">{roomCompatibility(room)}</span>
             {room.id === recommended?.id && <span className="block text-sm font-semibold text-ink">Recomendada</span>}
-            <RoomChoiceFacts location={room.location} seats={room.seats} free={room.available}
-              availability={room.available ? "Livre em todas as datas" : "Indisponível nas datas escolhidas"}
+            <RoomChoiceFacts location={room.location} seats={room.seats} computers={room.computers} free={room.available}
+              availability={room.availabilityLabel ?? (room.available ? "Livre em todas as datas" : "Indisponível nas datas escolhidas")}
               warning={room.classification === "Compatible" ? undefined : room.reasons[0] || room.technicalReasons?.[0] || "Recursos precisam de atenção"} />
             <span className="room-choice-action">{selected === room.id ? "Selecionada" : canChooseRoom(room) ? "Usar esta sala" : "Não disponível para escolha"}{selected === room.id ? <Check size={18} aria-hidden="true" /> : canChooseRoom(room) && <ArrowRight size={18} aria-hidden="true" />}</span>
           </button>

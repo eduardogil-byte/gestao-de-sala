@@ -150,185 +150,14 @@ public static partial class ApiEndpoints
         });
 
         // Recomenda outras salas, inclusive ocupadas, mostrando as diferenças técnicas.
-        api.MapGet("/{id:int}/room-options", async (int id, ClaimsPrincipal current, AppDbContext db) =>
-        {
-            var occ = await db.Occupations.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id && o.CancelledAtUtc == null);
-            if (occ is null) return Results.NotFound();
-            if (occ.TeacherId != UserId(current) && !current.IsInRole("Admin")) return Results.Forbid();
-            RoomNeed need;
-            if (occ.BookingRequestId is int bookingId)
-            {
-                var booking = await db.Bookings.Include(b => b.Software).FirstOrDefaultAsync(b => b.Id == bookingId);
-                if (booking is null) return Error("Reserva original não encontrada");
-                need = Need(booking);
-            }
-            else if (occ.WeeklyClassId is int weeklyId)
-            {
-                var weekly = await db.WeeklyClasses.Include(w => w.Assignment)
-                    .ThenInclude(a => a.ClassGroup).Include(w => w.Assignment)
-                    .ThenInclude(a => a.Software).FirstOrDefaultAsync(w => w.Id == weeklyId);
-                if (weekly is null) return Error("Atribuição original não encontrada");
-                need = Need(weekly.Assignment);
-            }
-            else if (occ.ScheduleUnitMeetingId is int meetingId)
-            {
-                var meeting = await LoadScheduleUnitMeeting(db, meetingId);
-                if (meeting is null) return Error("Aula da grade publicada não encontrada");
-                var candidateRooms = await AllRooms(db);
-                var currentOverlaps = await db.Occupations.AsNoTracking().Where(o =>
-                    o.Id != id && o.CancelledAtUtc == null &&
-                    o.StartsAt < occ.EndsAt && occ.StartsAt < o.EndsAt).ToListAsync();
-                return Results.Ok(candidateRooms.Select(candidate =>
-                {
-                    var evaluation = EnvironmentCompatibility.Evaluate(null, candidate,
-                        meeting.Plan.Offering.ClassGroup.Students, DateOnly.FromDateTime(occ.StartsAt), false,
-                        meeting.Plan.Offering.CurricularUnit.ResourceRequirements);
-                    var compatible = candidate.Active &&
-                        candidate.Seats >= meeting.Plan.Offering.ClassGroup.Students &&
-                        (meeting.Plan.Offering.CurricularUnit.ResourceRequirements.Count == 0 ||
-                         evaluation.Classification == "Compatible");
-                    var occupiedBy = currentOverlaps.Where(o => o.RoomId == candidate.Id)
-                        .Select(o => new { o.Id, o.TeacherId, o.ClassGroupId }).ToList();
-                    return new
-                    {
-                        candidate.Id, candidate.Name, candidate.Location, candidate.Purpose,
-                        candidate.Kind, candidate.Seats,
-                        Computers = candidate.ComputerGroups.Sum(g => g.Quantity),
-                        Compatible = compatible,
-                        Incompatibility = compatible ? null :
-                            string.Join("; ", evaluation.Findings.Where(f => f.Status != "Met").Select(f => f.Detail)),
-                        Available = occupiedBy.Count == 0, OccupiedBy = occupiedBy,
-                        Score = compatible ? 1 : 0
-                    };
-                }).OrderByDescending(x => x.Compatible).ThenByDescending(x => x.Available).ToList());
-            }
-            else
-            {
-                var count = occ.ClassGroupId is int classId
-                    ? await db.Classes.Where(c => c.Id == classId).Select(c => c.Students).FirstOrDefaultAsync() : 1;
-                need = new RoomNeed(Math.Max(1, count), false, false, false,
-                    HardwareTier.Basico, Array.Empty<int>(), 0, false);
-            }
-            var rooms = await AllRooms(db);
-            var overlapping = await db.Occupations.AsNoTracking().Where(o =>
-                o.Id != id && o.CancelledAtUtc == null &&
-                o.StartsAt < occ.EndsAt && occ.StartsAt < o.EndsAt).ToListAsync();
-            return Results.Ok(rooms.Select(room =>
-            {
-                var mismatch = RoomCompatibility.Incompatibility(room, need);
-                var occupiedBy = overlapping.Where(o => o.RoomId == room.Id)
-                    .Select(o => new { o.Id, o.TeacherId, o.ClassGroupId }).ToList();
-                return new
-                {
-                    room.Id,
-                    room.Name,
-                    room.Location,
-                    room.Purpose,
-                    room.Kind,
-                    room.Seats,
-                    Computers = room.ComputerGroups.Sum(g => g.Quantity),
-                    Compatible = mismatch is null,
-                    Incompatibility = mismatch,
-                    Available = occupiedBy.Count == 0,
-                    OccupiedBy = occupiedBy,
-                    Score = RoomCompatibility.Score(room, need)
-                };
-            }).OrderByDescending(x => x.Compatible)
-              .ThenByDescending(x => x.Score)
-              .ThenByDescending(x => x.Available).ToList());
-        });
+        api.MapGet("/{id:int}/room-options", (int id, ClaimsPrincipal current, AppDbContext db) =>
+            GetTransferRoomOptions(id, current, db));
+        MapConsecutiveRoomTransfers(api);
 
         // Transferir a própria ocorrência não requer aprovação e preserva histórico.
-        api.MapPut("/{id:int}/room", async (int id, MoveOccupation input,
-            ClaimsPrincipal current, AppDbContext db) =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-            var occ = await db.Occupations.FirstOrDefaultAsync(o => o.Id == id && o.CancelledAtUtc == null);
-            if (occ is null) return Results.NotFound();
-            if (occ.TeacherId != UserId(current) && !current.IsInRole("Admin")) return Results.Forbid();
-            if (occ.Kind == OccupationKind.Bloqueio) return Error("Bloqueios não podem ser transferidos");
-            if (occ.RoomId == input.RoomId) return Error("A ocorrência já está nessa sala");
-            if (await db.Loans.AnyAsync(l => l.RoomOccupationId == id && l.Status != LoanStatus.Rejeitado))
-                return Results.Conflict(new ApiError("Não transfira uma sala com empréstimo ativo ou pendente"));
-            var room = (await AllRooms(db)).FirstOrDefault(r => r.Id == input.RoomId);
-            if (room is null) return Results.NotFound();
-            RoomNeed need;
-            if (occ.BookingRequestId is int bookingId)
-            {
-                var booking = await db.Bookings.Include(b => b.Software).FirstOrDefaultAsync(b => b.Id == bookingId);
-                if (booking is null) return Error("Reserva de origem não encontrada");
-                need = Need(booking);
-            }
-            else if (occ.WeeklyClassId is int weeklyId)
-            {
-                var weekly = await db.WeeklyClasses.Include(w => w.Assignment)
-                    .ThenInclude(a => a.ClassGroup).Include(w => w.Assignment)
-                    .ThenInclude(a => a.Software).FirstOrDefaultAsync(w => w.Id == weeklyId);
-                if (weekly is null) return Error("Atribuição original não encontrada");
-                need = Need(weekly.Assignment);
-            }
-            else if (occ.ScheduleUnitMeetingId is int meetingId)
-            {
-                var meeting = await LoadScheduleUnitMeeting(db, meetingId);
-                if (meeting is null || meeting.Plan.Schedule.Status != ScheduleStatus.Publicada)
-                    return Error("Aula da grade publicada não encontrada");
-                var evaluation = EnvironmentCompatibility.Evaluate(null, room,
-                    meeting.Plan.Offering.ClassGroup.Students, DateOnly.FromDateTime(occ.StartsAt), false,
-                    meeting.Plan.Offering.CurricularUnit.ResourceRequirements);
-                if (!room.Active || room.Seats < meeting.Plan.Offering.ClassGroup.Students ||
-                    meeting.Plan.Offering.CurricularUnit.ResourceRequirements.Count > 0 &&
-                    evaluation.Classification != "Compatible")
-                    return Error("Compatibilidade técnica do ambiente de destino não comprovada");
-                var scheduleConflict = await ReservationRules.ConflictAsync(db, room.Id,
-                    occ.StartsAt, occ.EndsAt, occ.TeacherId, occ.ClassGroupId, exceptOccupationId: occ.Id);
-                if (scheduleConflict is not null) return Results.Conflict(new ApiError(scheduleConflict));
-                var previousRoomId = occ.RoomId;
-                occ.RoomId = room.Id;
-                meeting.RoomId = room.Id;
-                occ.ChangedById = UserId(current);
-                db.OccupationChanges.Add(new OccupationChange
-                {
-                    RoomOccupationId = id, ChangedById = UserId(current), Action = "Transferida",
-                    Details = $"Sala {previousRoomId} -> sala {room.Id}"
-                });
-                if (occ.TeacherId is string scheduleTeacherId)
-                    AuditTrail.Notify(db, scheduleTeacherId, UserId(current), "Ambiente alterado",
-                        $"Sua aula em {occ.StartsAt:dd/MM/yyyy HH:mm} foi transferida da sala {previousRoomId} para {room.Name}.",
-                        "Occupation", occ.Id);
-                await db.SaveChangesAsync();
-                await tx.CommitAsync();
-                return Results.Ok(new { occ.Id, OldRoomId = previousRoomId, occ.RoomId });
-            }
-            else
-            {
-                var count = occ.ClassGroupId is int classId
-                    ? await db.Classes.Where(c => c.Id == classId).Select(c => c.Students).FirstOrDefaultAsync() : 1;
-                need = new RoomNeed(Math.Max(1, count), false, false, false,
-                    HardwareTier.Basico, Array.Empty<int>(), 0, false);
-            }
-            var mismatch = RoomCompatibility.Incompatibility(room, need);
-            if (mismatch is not null) return Error($"Sala substituta inadequada: {mismatch}");
-            var conflict = await ReservationRules.ConflictAsync(db, room.Id,
-                occ.StartsAt, occ.EndsAt, occ.TeacherId, occ.ClassGroupId, exceptOccupationId: occ.Id);
-            if (conflict is not null) return Results.Conflict(new ApiError(conflict));
-            var oldRoomId = occ.RoomId;
-            occ.RoomId = input.RoomId;
-            occ.ChangedById = UserId(current);
-            db.OccupationChanges.Add(new OccupationChange
-            {
-                RoomOccupationId = id,
-                ChangedById = UserId(current),
-                Action = "Transferida",
-                Details = $"Sala {oldRoomId} -> sala {room.Id}"
-            });
-            if (occ.TeacherId is string teacherId)
-                AuditTrail.Notify(db, teacherId, UserId(current), "Ambiente alterado",
-                    $"Sua aula em {occ.StartsAt:dd/MM/yyyy HH:mm} foi transferida da sala {oldRoomId} para {room.Name}.",
-                    "Occupation", occ.Id);
-            await db.SaveChangesAsync();
-            await tx.CommitAsync();
-            return Results.Ok(new { occ.Id, OldRoomId = oldRoomId, occ.RoomId });
-        });
+        api.MapPut("/{id:int}/room", (int id, MoveOccupation input, ClaimsPrincipal current, AppDbContext db) =>
+            input.ConsecutiveOccupationIds is null ? TransferOccupationRoom(id, input, current, db)
+                : TransferConsecutiveRooms(id, input, current, db));
 
         var notifications = app.MapGroup("/api/notifications").RequireAuthorization().WithTags("Notificações");
         notifications.MapGet("", async (ClaimsPrincipal current, AppDbContext db) =>
@@ -434,4 +263,191 @@ public static partial class ApiEndpoints
             });
         }).RequireAuthorization();
     }
+    private static async Task<IResult> GetTransferRoomOptions(int id, ClaimsPrincipal current, AppDbContext db)
+    {
+            var occ = await db.Occupations.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id && o.CancelledAtUtc == null);
+            if (occ is null) return Results.NotFound();
+            if (occ.TeacherId != UserId(current) && !current.IsInRole("Admin")) return Results.Forbid();
+            RoomNeed need;
+            if (occ.BookingRequestId is int bookingId)
+            {
+                var booking = await db.Bookings.Include(b => b.Software).FirstOrDefaultAsync(b => b.Id == bookingId);
+                if (booking is null) return Error("Reserva original não encontrada");
+                need = Need(booking);
+            }
+            else if (occ.WeeklyClassId is int weeklyId)
+            {
+                var weekly = await db.WeeklyClasses.Include(w => w.Assignment)
+                    .ThenInclude(a => a.ClassGroup).Include(w => w.Assignment)
+                    .ThenInclude(a => a.Software).FirstOrDefaultAsync(w => w.Id == weeklyId);
+                if (weekly is null) return Error("Atribuição original não encontrada");
+                need = Need(weekly.Assignment);
+            }
+            else if (occ.ScheduleUnitMeetingId is int meetingId)
+            {
+                var meeting = await LoadScheduleUnitMeeting(db, meetingId);
+                if (meeting is null) return Error("Aula da grade publicada não encontrada");
+                var candidateRooms = await AllRooms(db);
+                var currentOverlaps = await db.Occupations.AsNoTracking().Where(o =>
+                    o.Id != id && o.CancelledAtUtc == null &&
+                    o.StartsAt < occ.EndsAt && occ.StartsAt < o.EndsAt).ToListAsync();
+                return Results.Ok(candidateRooms.Select(candidate =>
+                {
+                    var evaluation = EnvironmentCompatibility.Evaluate(null, candidate,
+                        meeting.Plan.Offering.ClassGroup.Students, DateOnly.FromDateTime(occ.StartsAt), false,
+                        meeting.Plan.Offering.CurricularUnit.ResourceRequirements);
+                    var compatible = candidate.Active &&
+                        candidate.Seats >= meeting.Plan.Offering.ClassGroup.Students &&
+                        (meeting.Plan.Offering.CurricularUnit.ResourceRequirements.Count == 0 ||
+                         evaluation.Classification == "Compatible");
+                    var occupiedBy = currentOverlaps.Where(o => o.RoomId == candidate.Id)
+                        .Select(o => new TransferRoomOccupant(o.Id, o.TeacherId, o.ClassGroupId)).ToList();
+                    return new TransferRoomOption
+                    {
+                        Id = candidate.Id, Name = candidate.Name, Location = candidate.Location, Purpose = candidate.Purpose,
+                        Kind = candidate.Kind, Seats = candidate.Seats,
+                        Computers = candidate.ComputerGroups.Sum(g => g.Quantity),
+                        Compatible = compatible,
+                        TechnicalExceptionAvailable = !compatible && BookingTechnicalException.Pedagogical(null, candidate, evaluation) is not null,
+                        TechnicalReasons = compatible ? [] : BookingTechnicalException.Pedagogical(null, candidate, evaluation) ?? [],
+                        Incompatibility = compatible ? null :
+                            string.Join("; ", evaluation.Findings.Where(f => f.Status != "Met").Select(f => f.Detail)),
+                        Available = occupiedBy.Count == 0, OccupiedBy = occupiedBy,
+                        Score = compatible ? 1 : 0
+                    };
+                }).OrderByDescending(x => x.Compatible).ThenByDescending(x => x.Available).ToList());
+            }
+            else
+            {
+                var count = occ.ClassGroupId is int classId
+                    ? await db.Classes.Where(c => c.Id == classId).Select(c => c.Students).FirstOrDefaultAsync() : 1;
+                need = new RoomNeed(Math.Max(1, count), false, false, false,
+                    HardwareTier.Basico, Array.Empty<int>(), 0, false);
+            }
+            var rooms = await AllRooms(db);
+            var overlapping = await db.Occupations.AsNoTracking().Where(o =>
+                o.Id != id && o.CancelledAtUtc == null &&
+                o.StartsAt < occ.EndsAt && occ.StartsAt < o.EndsAt).ToListAsync();
+            return Results.Ok(rooms.Select(room =>
+            {
+                var date = DateOnly.FromDateTime(occ.StartsAt);
+                var mismatch = RoomCompatibility.Incompatibility(room, need, date);
+                var occupiedBy = overlapping.Where(o => o.RoomId == room.Id)
+                    .Select(o => new TransferRoomOccupant(o.Id, o.TeacherId, o.ClassGroupId)).ToList();
+                return new TransferRoomOption
+                {
+                    Id = room.Id, Name = room.Name, Location = room.Location,
+                    Purpose = room.Purpose, Kind = room.Kind, Seats = room.Seats,
+                    Computers = room.ComputerGroups.Sum(g => g.Quantity),
+                    Compatible = mismatch is null,
+                    TechnicalExceptionAvailable = mismatch is not null && BookingTechnicalException.Common(room, need, date) is not null,
+                    TechnicalReasons = mismatch is null ? [] : BookingTechnicalException.Common(room, need, date) ?? [],
+                    Incompatibility = mismatch,
+                    Available = occupiedBy.Count == 0,
+                    OccupiedBy = occupiedBy,
+                    Score = RoomCompatibility.Score(room, need)
+                };
+            }).OrderByDescending(x => x.Compatible)
+              .ThenByDescending(x => x.Score)
+              .ThenByDescending(x => x.Available).ToList());
+    }
+
+    private static async Task<IResult> TransferOccupationRoom(int id, MoveOccupation input,
+        ClaimsPrincipal current, AppDbContext db, bool ownTransaction = true)
+    {
+            await using var tx = ownTransaction ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable) : null;
+            var occ = await db.Occupations.FirstOrDefaultAsync(o => o.Id == id && o.CancelledAtUtc == null);
+            if (occ is null) return Results.NotFound();
+            if (occ.TeacherId != UserId(current) && !current.IsInRole("Admin")) return Results.Forbid();
+            if (occ.Kind == OccupationKind.Bloqueio) return Error("Bloqueios não podem ser transferidos");
+            if (occ.RoomId == input.RoomId) return Error("A ocorrência já está nessa sala");
+            if (await db.Loans.AnyAsync(l => l.RoomOccupationId == id && l.Status != LoanStatus.Rejeitado))
+                return Results.Conflict(new ApiError("Não transfira uma sala com empréstimo ativo ou pendente"));
+            var room = (await AllRooms(db)).FirstOrDefault(r => r.Id == input.RoomId);
+            if (room is null) return Results.NotFound();
+            if (!room.Active) return Error("Sala inativa");
+            RoomNeed need;
+            if (occ.BookingRequestId is int bookingId)
+            {
+                var booking = await db.Bookings.Include(b => b.Software).FirstOrDefaultAsync(b => b.Id == bookingId);
+                if (booking is null) return Error("Reserva de origem não encontrada");
+                need = Need(booking);
+            }
+            else if (occ.WeeklyClassId is int weeklyId)
+            {
+                var weekly = await db.WeeklyClasses.Include(w => w.Assignment)
+                    .ThenInclude(a => a.ClassGroup).Include(w => w.Assignment)
+                    .ThenInclude(a => a.Software).FirstOrDefaultAsync(w => w.Id == weeklyId);
+                if (weekly is null) return Error("Atribuição original não encontrada");
+                need = Need(weekly.Assignment);
+            }
+            else if (occ.ScheduleUnitMeetingId is int meetingId)
+            {
+                var meeting = await LoadScheduleUnitMeeting(db, meetingId);
+                if (meeting is null || meeting.Plan.Schedule.Status != ScheduleStatus.Publicada)
+                    return Error("Aula da grade publicada não encontrada");
+                var evaluation = EnvironmentCompatibility.Evaluate(null, room,
+                    meeting.Plan.Offering.ClassGroup.Students, DateOnly.FromDateTime(occ.StartsAt), false,
+                    meeting.Plan.Offering.CurricularUnit.ResourceRequirements);
+                var reasons = BookingTechnicalException.Pedagogical(null, room, evaluation);
+                if (reasons is null)
+                    return Error("Compatibilidade técnica do ambiente de destino não comprovada");
+                if (!TransferWarningsAccepted(input, reasons))
+                    return Results.Conflict(new { Error = "Confira e aceite os avisos técnicos atuais.", TechnicalReasons = reasons });
+                var scheduleConflict = await ReservationRules.ConflictAsync(db, room.Id,
+                    occ.StartsAt, occ.EndsAt, occ.TeacherId, occ.ClassGroupId, exceptOccupationId: occ.Id);
+                if (scheduleConflict is not null) return Results.Conflict(new ApiError(scheduleConflict));
+                var previousRoomId = occ.RoomId;
+                occ.RoomId = room.Id;
+                meeting.RoomId = room.Id;
+                occ.ChangedById = UserId(current);
+                db.OccupationChanges.Add(new OccupationChange
+                {
+                    RoomOccupationId = id, ChangedById = UserId(current), Action = "Transferida",
+                    Details = $"Sala {previousRoomId} -> sala {room.Id}" + (reasons.Length > 0 ? $"; Avisos aceitos: {string.Join("; ", reasons)}" : "")
+                });
+                if (occ.TeacherId is string scheduleTeacherId)
+                    AuditTrail.Notify(db, scheduleTeacherId, UserId(current), "Ambiente alterado",
+                        $"Sua aula em {occ.StartsAt:dd/MM/yyyy HH:mm} foi transferida da sala {previousRoomId} para {room.Name}.",
+                        "Occupation", occ.Id);
+                await db.SaveChangesAsync();
+                if (tx is not null) await tx.CommitAsync();
+                return Results.Ok(new { occ.Id, OldRoomId = previousRoomId, occ.RoomId });
+            }
+            else
+            {
+                var count = occ.ClassGroupId is int classId
+                    ? await db.Classes.Where(c => c.Id == classId).Select(c => c.Students).FirstOrDefaultAsync() : 1;
+                need = new RoomNeed(Math.Max(1, count), false, false, false,
+                    HardwareTier.Basico, Array.Empty<int>(), 0, false);
+            }
+            var technicalReasons = BookingTechnicalException.Common(room, need, DateOnly.FromDateTime(occ.StartsAt));
+            if (technicalReasons is null) return Error("Sala substituta inadequada");
+            if (!TransferWarningsAccepted(input, technicalReasons))
+                return Results.Conflict(new { Error = "Confira e aceite os avisos técnicos atuais.", TechnicalReasons = technicalReasons });
+            var conflict = await ReservationRules.ConflictAsync(db, room.Id,
+                occ.StartsAt, occ.EndsAt, occ.TeacherId, occ.ClassGroupId, exceptOccupationId: occ.Id);
+            if (conflict is not null) return Results.Conflict(new ApiError(conflict));
+            var oldRoomId = occ.RoomId;
+            occ.RoomId = input.RoomId;
+            occ.ChangedById = UserId(current);
+            db.OccupationChanges.Add(new OccupationChange
+            {
+                RoomOccupationId = id,
+                ChangedById = UserId(current),
+                Action = "Transferida",
+                Details = $"Sala {oldRoomId} -> sala {room.Id}" + (technicalReasons.Length > 0 ? $"; Avisos aceitos: {string.Join("; ", technicalReasons)}" : "")
+            });
+            if (occ.TeacherId is string teacherId)
+                AuditTrail.Notify(db, teacherId, UserId(current), "Ambiente alterado",
+                    $"Sua aula em {occ.StartsAt:dd/MM/yyyy HH:mm} foi transferida da sala {oldRoomId} para {room.Name}.",
+                    "Occupation", occ.Id);
+            await db.SaveChangesAsync();
+            if (tx is not null) await tx.CommitAsync();
+            return Results.Ok(new { occ.Id, OldRoomId = oldRoomId, occ.RoomId });
+    }
+
+    private static bool TransferWarningsAccepted(MoveOccupation input, string[] reasons) => reasons.Length == 0 ||
+        input.AcceptedTechnicalReasons is not null && reasons.OrderBy(reason => reason, StringComparer.Ordinal)
+            .SequenceEqual(input.AcceptedTechnicalReasons.OrderBy(reason => reason, StringComparer.Ordinal));
 }
