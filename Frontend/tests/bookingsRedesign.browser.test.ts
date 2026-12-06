@@ -354,7 +354,7 @@ test("escolha de sala preserva erros, confirma datas e não reutiliza sugestões
     await captureViews(browser,'Admin-room');
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('Substituir alocações de Docente 0 nesta mesma turma')"),true);
     await evaluate("[...document.querySelectorAll('[role=dialog] label')].find(label=>label.textContent.includes('Substituir aloca'))?.querySelector('input').click()");
-    await lastButton('Confirmar 2 datas'); await waitFor("document.querySelectorAll('[role=dialog]').length===3");
+    await lastButton('Reservar 2 datas'); await waitFor("document.querySelectorAll('[role=dialog]').length===3");
     const review=await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText");
     assert.match(review,/Avisos de recursos/);
     assert.match(review,/Máquina reta/);
@@ -365,7 +365,7 @@ test("escolha de sala preserva erros, confirma datas e não reutiliza sugestões
     await waitFor("adminTest.pending.some(r=>r.path==='/api/bookings/7/confirm')");
     assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/bookings/7/confirm').body"),{roomId:10,confirmPartial:true,replaceOwnClassBooking:true,expectedAvailableDates:['2027-03-01','2027-03-03']});
     await evaluate("adminTest.reply('/api/bookings/7/confirm',{error:'A disponibilidade mudou. Consulte novamente.'},409)");
-    await waitFor("!!document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Confirmar 2'))?.disabled===false");
+    await waitFor("!!document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Reservar 2'))?.disabled===false");
     assert.equal(await evaluate("document.querySelector('[role=alert]').textContent.includes('A disponibilidade mudou')"),true);
     for(const theme of ['light','dark']) for(const width of [375,1366]) {
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
@@ -390,6 +390,43 @@ test("escolha de sala preserva erros, confirma datas e não reutiliza sugestões
   } finally {await close();}
 });
 
+test("escolha de sala ordena opções, recolhe filtros e permite recuperar busca vazia", options, async () => {
+  const {evaluate,waitFor,close} = await openAdminFixture('adminIntegrations');
+  const rooms = "document.querySelector('[aria-label=\"Ambientes sugeridos para a reserva\"]')";
+    const base = {location:'Bloco A',seats:35,computerGroups:[{quantity:30,operationalQuantity:24,ramGb:8,software:[]}],conflicts:[],totalOccurrences:3};
+  try {
+    await evaluate(setup('Professor', {'/api/bookings/7/suggestions':[
+      {...base,id:13,name:'Sala ocupada',compatible:true,available:false,availableOccurrences:0},
+      {...base,id:12,name:'Sala parcial',compatible:true,available:false,availableOccurrences:2},
+      {...base,id:10,name:'Sala livre',compatible:true,available:true,availableOccurrences:3},
+      {...base,id:11,name:'Sala com aviso',compatible:false,available:true,availableOccurrences:3,
+        technicalFindings:[{requirement:'computers',status:'Partial',detail:'Faltam 5 computadores'}]},
+    ]}));
+    await waitFor("!!document.getElementById('booking-7')");
+    await evaluate(`([...${row}.querySelectorAll('button')].find(b=>b.textContent==='Escolher sala')).click()`);
+    await waitFor(`${rooms}?.querySelectorAll('button').length===4`);
+    assert.deepEqual(await evaluate(`[...${rooms}.querySelectorAll('button')].map(b=>b.querySelector('p').textContent)`),
+      ['Sala livre','Sala com aviso','Sala parcial','Sala ocupada']);
+    assert.equal(await evaluate(`${rooms}.textContent.includes('Faltam 5 computadores')`),true);
+    assert.equal(await evaluate(`${rooms}.textContent.includes('24 PCs disponíveis')`),true);
+    assert.equal(await evaluate(`${rooms}.textContent.includes('35 lugares')`),true);
+    assert.equal(await evaluate(`${rooms}.textContent.includes('Livre em 2 de 3 datas')`),true);
+    assert.equal(await evaluate(`${rooms}.querySelector('button').textContent.includes('Recomendada')`),true);
+    assert.equal(await evaluate("document.querySelector('[role=dialog] button[aria-expanded=false]').textContent"),'Filtros');
+    await evaluate("document.querySelector('[role=dialog] button[aria-expanded=false]').click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Filtros de salas\"]')");
+    await evaluate("document.querySelector('[aria-label=\"Filtros de salas\"] input[type=checkbox]').click()");
+    await waitFor(`${rooms}.querySelectorAll('button').length===3`);
+    assert.equal(await evaluate("document.querySelector('[role=dialog] button[aria-expanded=true]').textContent"),'Filtros(1)');
+    await evaluate("[...document.querySelectorAll('[aria-label=\"Filtros de salas\"] button')].find(b=>b.textContent==='Concluir').click()");
+    await evaluate("adminTest.input('Buscar sala','inexistente')");
+    await waitFor(`${rooms}.querySelectorAll('button').length===0`);
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Limpar filtros').click()");
+    await waitFor(`${rooms}.querySelectorAll('button').length===4`);
+    assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"),false);
+  } finally {await close();}
+});
+
 test("sala abre detalhes sem rodapé, preserva filtros e ignora disponibilidade após voltar", options, async () => {
   const browser = await openAdminFixture('adminIntegrations');
   const {evaluate,waitFor,command,close} = browser;
@@ -400,7 +437,7 @@ test("sala abre detalhes sem rodapé, preserva filtros e ignora disponibilidade 
     await evaluate(setup()); await waitFor("!!document.getElementById('booking-7')");
     await evaluate(`([...${row}.querySelectorAll('button')].find(b=>b.textContent==='Escolher sala')).click()`);
     await waitFor(`!!${rooms}?.querySelector('button:not([disabled])')`);
-    await evaluate("adminTest.input('Buscar ambiente','Informática')");
+    await evaluate("adminTest.input('Buscar sala','Informática')");
     await captureViews(browser,'Admin-room-list');
     await evaluate(`adminTest.deferred.push(${JSON.stringify(path)}); ${rooms}.querySelector('button').focus()`);
     await waitFor(`document.activeElement === ${rooms}.querySelector('button')`);
@@ -417,7 +454,7 @@ test("sala abre detalhes sem rodapé, preserva filtros e ignora disponibilidade 
     await waitFor(`!${details}`);
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"),1);
     await waitFor(`document.activeElement === ${rooms}.querySelector('button')`);
-    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Buscar ambiente').querySelector('input').value"),'Informática');
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Buscar sala').querySelector('input').value"),'Informática');
     await evaluate(`adminTest.reply(${JSON.stringify(path)},{total:99,available:99,days:[]})`);
     await evaluate("new Promise(r=>setTimeout(r,100))");
     assert.equal(await evaluate(`!!${details}`),false);

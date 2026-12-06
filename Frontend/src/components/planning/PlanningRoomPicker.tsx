@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Check, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { Checkbox, Field, Modal } from "../UI";
+import { RoomPickerFilters } from "../RoomPickerFilters";
+import { RoomChoiceFacts } from "../RoomChoiceFacts";
 
 export type PlanningRoom = {
   id: number; name: string; classification: string; available: boolean; reasons: string[];
@@ -24,24 +26,25 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
   return <Modal title="Escolher sala" onClose={onClose} width="max-w-4xl">
     <div className="space-y-4">
       <p className="break-words text-sm text-muted-ink">{context}</p>
-      <Field label="Buscar ambiente"><input type="search" className="field" placeholder="Nome, código ou localização" value={search} onChange={event => setSearch(event.target.value)} /></Field>
-      <Checkbox label="Somente salas livres" checked={onlyFree} onChange={setOnlyFree} />
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+        <Field label="Buscar sala"><input type="search" className="field" placeholder="Nome, código ou localização" value={search} onChange={event => setSearch(event.target.value)} /></Field>
+        <RoomPickerFilters count={Number(onlyFree)}><Checkbox label="Somente salas livres" checked={onlyFree} onChange={setOnlyFree} /></RoomPickerFilters>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2" aria-label="Ambientes sugeridos para o planejamento">
-        {visible.map(room => <div key={room.id} className="min-w-0 rounded-panel border border-line bg-surface">
+        {visible.map(room => <div key={room.id} className="room-choice min-w-0 rounded-panel border border-line bg-surface">
           <button type="button" aria-pressed={selected === room.id} disabled={!canChooseRoom(room)} onClick={() => onSelect(room.id)}
             className={`min-h-11 w-full space-y-2 rounded-panel p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 disabled:cursor-not-allowed ${selected === room.id ? "ring-2 ring-inset ring-skybrand-500 bg-canvas" : "enabled:hover:bg-canvas"}`}>
-            <span className="block break-words font-semibold text-ink">{room.code ? `${room.code} · ` : ""}{room.name}</span>
+            <span className="block break-words text-lg font-semibold text-ink">{room.code ? `${room.code} · ` : ""}{room.name}</span>
             {room.id === recommended?.id && <span className="block text-sm font-semibold text-ink">Recomendada</span>}
-            {(room.location || room.seats != null) && <span className="block break-words text-sm text-muted-ink">{[room.location, room.seats != null ? `${room.seats} lugares` : null].filter(Boolean).join(" · ")}</span>}
-            <span className="block text-sm text-ink">{room.available ? "Livre em todas as datas" : "Indisponível nas datas escolhidas"}</span>
-            <span className="flex items-center gap-2 text-sm text-ink">{room.classification === "Compatible" ? <Check size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}{roomCompatibility(room)}</span>
-            {room.reasons[0] && <span className="block break-words text-sm text-muted-ink">{room.reasons[0]}</span>}
-            {selected === room.id && <span className="block text-sm font-semibold text-ink">Sala selecionada</span>}
+            <RoomChoiceFacts location={room.location} seats={room.seats} free={room.available}
+              availability={room.available ? "Livre em todas as datas" : "Indisponível nas datas escolhidas"}
+              warning={room.classification === "Compatible" ? undefined : room.reasons[0] || room.technicalReasons?.[0] || "Recursos precisam de atenção"} />
+            <span className="room-choice-action">{selected === room.id ? "Selecionada" : canChooseRoom(room) ? "Usar esta sala" : "Não disponível para escolha"}{selected === room.id ? <Check size={18} aria-hidden="true" /> : canChooseRoom(room) && <ArrowRight size={18} aria-hidden="true" />}</span>
           </button>
-          {!!room.reasons.length && <details className="px-4 pb-3 text-sm text-muted-ink"><summary className="min-h-11 cursor-pointer py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">Ver avisos</summary><ul className="space-y-2 break-words">{room.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul></details>}
+          {room.reasons.length > (room.classification === "Compatible" ? 0 : 1) && <details className="px-4 pb-3 text-sm text-muted-ink"><summary className="min-h-11 cursor-pointer py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">Ver detalhes</summary><ul className="space-y-2 break-words">{room.reasons.slice(room.classification === "Compatible" ? 0 : 1).map(reason => <li key={reason}>{reason}</li>)}</ul></details>}
         </div>)}
       </div>
-      {!visible.length && <p role="status" className="text-sm text-muted-ink">Nenhuma sala encontrada.</p>}
+      {!visible.length && <div className="space-y-2"><p role="status" className="text-sm text-muted-ink">Nenhuma sala encontrada.</p>{(search || onlyFree) && <button type="button" className="btn-secondary min-h-11" onClick={() => { setSearch(""); setOnlyFree(false); }}>Limpar filtros</button>}</div>}
     </div>
   </Modal>;
 }

@@ -54,7 +54,7 @@ export function NeedFields({ value, onChange, software, resourcePicker = false, 
         {available.length ? <SearchCombobox label="Buscar software do catálogo" showAllOnFocus placeholder="Nome do software"
           clearLabel="Limpar busca de software" resultsLabel="Softwares encontrados" emptyMessage="Nenhum software encontrado."
           options={available.map((item) => ({ id: String(item.id), displayName: item.name }))} value="" onChange={(id) => {
-          if (id && available.some(item => item.id === Number(id))) { set("softwareIds", [...value.softwareIds, Number(id)]); setAdding(false); }
+          if (id && available.some(item => item.id === Number(id))) { onChange({ ...value, softwareIds: [...value.softwareIds, Number(id)], needsStudentComputers: true }); setAdding(false); }
         }} /> : <p className="muted">Nenhum software disponível no catálogo.</p>}
         </div>
       </Modal>}
@@ -63,7 +63,7 @@ export function NeedFields({ value, onChange, software, resourcePicker = false, 
       <p className="field-label mb-2">Programas necessários</p>
       <div className="grid sm:grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-100 rounded-xl max-h-36 overflow-y-auto">
         {software.map((item) => <Checkbox key={item.id} label={item.name} checked={value.softwareIds.includes(item.id)}
-          onChange={(selected) => set("softwareIds", selected ? [...value.softwareIds, item.id] : value.softwareIds.filter((id) => id !== item.id))} />)}
+          onChange={(selected) => onChange({ ...value, softwareIds: selected ? [...value.softwareIds, item.id] : value.softwareIds.filter((id) => id !== item.id), needsStudentComputers: selected || value.needsStudentComputers })} />)}
       </div>
       <p className="text-xs text-slate-500 mt-2">A seleção de softwares exige computadores compatíveis para os alunos, mesmo se a caixa de computadores não estiver marcada.</p>
     </div>}

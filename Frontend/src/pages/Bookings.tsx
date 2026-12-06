@@ -8,6 +8,10 @@ import {
   ChevronDown,
   Search,
   SlidersHorizontal,
+  ArrowRight,
+  MapPin,
+  Monitor,
+  Users,
 } from "lucide-react";
 import { useData } from "../lib/data";
 import { ApiError, post, read } from "../lib/api";
@@ -26,6 +30,8 @@ import {
   useConfirmation,
 } from "../components/UI";
 import { BookingForm } from "../components/BookingForm";
+import { RoomPickerFilters } from "../components/RoomPickerFilters";
+import { RoomChoiceFacts } from "../components/RoomChoiceFacts";
 import { AuditHistory } from "../components/AuditHistory";
 import type {
   Booking,
@@ -54,6 +60,18 @@ function compatibilityLabel(room: Suggestion) {
   if (findings.some(item => item.requirement === "requirements" && item.status === "Unknown")) return "Requisitos não cadastrados";
   if (findings.some(item => item.status === "Unknown")) return "Compatibilidade não comprovada";
   return "Requisitos não atendidos";
+}
+
+function roomResourceSummary(room: Suggestion) {
+  if (room.active === false) return "Sala inativa";
+  const warning = room.technicalFindings?.find(item => item.status !== "Met");
+  if (warning) return warning.detail;
+  return room.compatible ? "Atende aos recursos pedidos" : room.incompatibility || "Recursos precisam de atenção";
+}
+
+function operationalComputers(room: Suggestion) {
+  return room.computerGroups?.length && room.computerGroups.every(group => group.operationalQuantity != null)
+    ? room.computerGroups.reduce((sum, group) => sum + group.operationalQuantity!, 0) : null;
 }
 
 export function Bookings({
@@ -326,8 +344,14 @@ export function Bookings({
   const normalizeRoomSearch = (value: string) => value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
   const filteredRooms = suggestions.filter(room => normalizeRoomSearch(`${roomOptions.get(room.id)?.code ?? ""} ${room.name} ${room.location}`)
     .includes(normalizeRoomSearch(roomSearch.trim())) && (!roomType || kindOf(room) === roomType) &&
-    (!onlyFreeRooms || room.availableOccurrences > 0));
+    (!onlyFreeRooms || room.availableOccurrences > 0))
+    .sort((a, b) => Number(b.active !== false) - Number(a.active !== false) ||
+      Number(b.available) - Number(a.available) || Number(b.availableOccurrences > 0) - Number(a.availableOccurrences > 0) ||
+      Number(b.compatible) - Number(a.compatible));
+  const recommendedRoom = suggestions.find(room => room.active !== false && room.available && room.compatible &&
+    !room.technicalFindings?.some(item => item.status !== "Met"));
   const technicalBlocked = !!selected && !selected.compatible && selected.technicalExceptionAvailable === false;
+  const roomWarnings = selected?.technicalFindings?.filter(item => item.status !== "Met") ?? [];
   const detail = data.bookings.find((item) => item.id === detailId);
   const detailClass = data.classes.find((item) => item.id === detail?.classGroupId);
   const detailResources = detail ? [detail.needsProjector && "Projetor", detail.needsTeacherComputer && "Computador do instrutor",
@@ -526,68 +550,90 @@ export function Bookings({
             <p className="text-muted-ink">{dateBR(booking.startsAt)}{booking.repeatUntil && ` a ${dateBR(booking.repeatUntil)}`} · {booking.startsAt.slice(11, 16)}–{booking.endsAt.slice(11, 16)} · {booking.students} alunos</p>
             {admin && <p className="text-muted-ink">Instrutor: {teacher(booking.teacherId)}</p>}
           </div>
-          {suggestions.length > 0 && <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Buscar ambiente"><input type="search" className="field" placeholder="Nome, código ou localização" value={roomSearch} onChange={event => setRoomSearch(event.target.value)} /></Field>
-            <Field label="Tipo de ambiente"><select className="field" value={roomType} onChange={event => setRoomType(event.target.value)}>
-              <option value="">Todos os tipos</option>{roomKinds.map(kind => <option key={kind} value={kind}>{roomKind(kind)}</option>)}
-            </select></Field>
-            <Checkbox label="Com pelo menos uma data disponível" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />
+          {suggestions.length > 0 && <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+            <Field label="Buscar sala"><input type="search" className="field" placeholder="Nome, código ou localização" value={roomSearch} onChange={event => setRoomSearch(event.target.value)} /></Field>
+            <RoomPickerFilters count={Number(!!roomType) + Number(onlyFreeRooms)}>
+                <Field label="Tipo de sala"><select className="field" value={roomType} onChange={event => setRoomType(event.target.value)}>
+                  <option value="">Todos os tipos</option>{roomKinds.map(kind => <option key={kind} value={kind}>{roomKind(kind)}</option>)}
+                </select></Field>
+                <Checkbox label="Com pelo menos uma data disponível" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />
+            </RoomPickerFilters>
           </div>}
           {error && !selectedRoom && <div className="space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() => void choose(booking)}>Tentar novamente</button></div>}
           {busy && !selectedRoom && <p role="status" className="text-sm text-muted-ink">Consultando disponibilidade…</p>}
           <div className="grid gap-3 sm:grid-cols-2" aria-label="Ambientes sugeridos para a reserva">
             {filteredRooms.map((s) => <button key={s.id} type="button" aria-haspopup="dialog" aria-expanded={selectedRoom === String(s.id)} disabled={busy || confirming}
               onClick={() => void selectRoom(String(s.id))}
-              className={`min-w-0 space-y-2 rounded-panel border p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${selectedRoom === String(s.id) ? "border-skybrand-500 bg-canvas ring-1 ring-skybrand-500" : "border-line hover:border-skybrand-500"}`}>
-              <p className="break-words font-semibold text-ink">{roomOptions.get(s.id)?.code && `${roomOptions.get(s.id)?.code} · `}{s.name}</p>
-              <p className="break-words text-sm text-muted-ink">{[kindOf(s) && roomKind(kindOf(s)), s.location, `${s.seats} lugares`].filter(Boolean).join(" · ")}</p>
-              <p className="text-sm text-ink">Recursos: {compatibilityLabel(s)}</p>
-              <p className="text-sm font-medium text-ink">{s.available ? "Livre em todas as datas consultadas" : `Livre em ${s.availableOccurrences} de ${s.totalOccurrences} datas consultadas`}</p>
-              <span className="block text-sm font-semibold text-skybrand-600">Ver detalhes e reservar</span>
+              className={`room-choice min-w-0 space-y-3 rounded-panel border bg-surface p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${selectedRoom === String(s.id) ? "border-skybrand-500 bg-canvas ring-1 ring-skybrand-500" : "border-line hover:border-skybrand-500"}`}>
+              <p className="break-words text-lg font-semibold text-ink">{roomOptions.get(s.id)?.code && `${roomOptions.get(s.id)?.code} · `}{s.name}</p>
+              {s.id === recommendedRoom?.id && <span className="inline-block rounded-control border border-line bg-canvas px-2 py-1 text-sm font-medium text-ink">Recomendada</span>}
+              <RoomChoiceFacts location={[kindOf(s) && roomKind(kindOf(s)), s.location].filter(Boolean).join(" · ")} seats={s.seats}
+                computers={operationalComputers(s)}
+                free={s.available} partial={s.availableOccurrences > 0}
+                availability={s.available ? "Livre em todas as datas" : s.availableOccurrences > 0 ? `Livre em ${s.availableOccurrences} de ${s.totalOccurrences} datas` : "Indisponível nas datas escolhidas"}
+                warning={s.compatible && !s.technicalFindings?.some(item => item.status !== "Met") && s.active !== false ? undefined : roomResourceSummary(s)}
+                resources={(s.technicalFindings ?? []).flatMap(item => {
+                  const label = item.requirement === "projector" ? "Projetor" : item.requirement === "teacherComputer" ? "PC do instrutor" :
+                    item.requirement === "computers" ? "Computadores" : item.requirement.startsWith("resource:") ? item.requirement.split(":").slice(2).join(":") :
+                    item.requirement.startsWith("software:") ? data.software.find(software => software.id === Number(item.requirement.split(":")[1]))?.name : undefined;
+                  return label ? [{ label, met: item.status === "Met" }] : [];
+                })} />
+              <span className="room-choice-action">Ver sala<ArrowRight size={18} aria-hidden="true" /></span>
             </button>)}
           </div>
           {!suggestions.length && !busy && !error && <Empty title="Nenhuma sala cadastrada" />}
           {suggestions.length > 0 && !filteredRooms.length && <div className="space-y-2">
             <p role="status" className="muted">Nenhum ambiente corresponde aos filtros.</p>
-            <button type="button" className="btn-secondary" onClick={() => { setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false); }}>Limpar filtros de ambientes</button>
+            <button type="button" className="btn-secondary min-h-11" onClick={() => { setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false); }}>Limpar filtros</button>
           </div>}
         </div>
       </Modal>}
       {booking && selected && <Modal title={selected.name} width="max-w-2xl" onClose={closeRoom} initialFocus="dialog">
-          <section className="space-y-4" aria-label="Detalhes da sala selecionada">
-            <div className="space-y-2 rounded-panel border border-line bg-canvas p-4 text-sm">
-              <p className="break-words text-muted-ink">{[kindOf(selected) && roomKind(kindOf(selected)), selected.location, `${selected.seats} lugares`].filter(Boolean).join(" · ")}</p>
-              <p className="text-ink">Recursos: {compatibilityLabel(selected)}</p>
-              <p className="break-words font-semibold text-ink">{turma(booking.classGroupId)} · {booking.students} alunos</p>
-              {booking.curricularUnitName && <p className="break-words text-ink">{booking.curricularUnitName}</p>}
-              <p className="text-muted-ink">{dateBR(booking.startsAt)}{booking.repeatUntil && ` a ${dateBR(booking.repeatUntil)}`} · {booking.startsAt.slice(11, 16)}–{booking.endsAt.slice(11, 16)}</p>
-              {admin && <p className="text-muted-ink">Instrutor: {teacher(booking.teacherId)}</p>}
+          <section className="room-choice space-y-4" aria-label="Detalhes da sala selecionada">
+            <div className="space-y-3">
+              <p className="flex items-start gap-2 text-sm text-muted-ink"><MapPin size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{[kindOf(selected) && roomKind(kindOf(selected)), selected.location].filter(Boolean).join(" · ") || "Localização não informada"}</span></p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Users size={17} aria-hidden="true" />Lugares</span><strong className="mt-1 block text-2xl tabular-nums text-ink">{selected.seats}</strong></div>
+                <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Monitor size={17} className="shrink-0" aria-hidden="true" />PCs disponíveis</span><strong className={`mt-1 block text-ink ${operationalComputers(selected) == null ? "text-sm" : "text-2xl tabular-nums"}`}>{operationalComputers(selected) ?? "Não informado"}</strong></div>
+              </div>
+              <div className="space-y-1 border-b border-line pb-3 text-sm">
+                <p className="break-words font-semibold text-ink">{turma(booking.classGroupId)} · {booking.students} alunos</p>
+                {booking.curricularUnitName && <p className="break-words text-muted-ink">{booking.curricularUnitName}</p>}
+                <p className="text-muted-ink">{dateBR(booking.startsAt)}{booking.repeatUntil && ` a ${dateBR(booking.repeatUntil)}`} · {booking.startsAt.slice(11, 16)}–{booking.endsAt.slice(11, 16)}{admin && ` · ${teacher(booking.teacherId)}`}</p>
+              </div>
             </div>
             {error && <div className="space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() => void selectRoom(selectedRoom)}>Tentar novamente</button></div>}
             {busy && <p role="status" className="text-sm text-muted-ink">Verificando as datas desta sala…</p>}
             {technicalBlocked && <Notice type="info" message="Consulte os detalhes, escolha outro ambiente ou peça ao Admin para atualizar o inventário." />}
             {technicalBlocked && <button type="button" className="btn-secondary" onClick={() => { closeChoice(); setReturnToRoomChoice(true); setEditing(booking); }}>Editar solicitação</button>}
-            {selected.technicalFindings?.some(item => item.status === "Warning") && <div role="status" className="space-y-2 rounded-panel border border-line bg-canvas p-4 text-sm text-ink">
-              <h4 className="flex items-center gap-2 font-semibold"><AlertTriangle size={17} aria-hidden="true" />Avisos de recursos</h4>
-              <ul className="list-disc space-y-1 pl-5">{selected.technicalFindings.filter(item => item.status === "Warning").map((item, index) => <li key={index}>{item.detail}</li>)}</ul>
-              <p>Você pode confirmar a reserva com estes avisos.</p>
-            </div>}
-            {availability && <div className="space-y-3 rounded-panel border border-line bg-canvas p-4">
-              <p role="status" className="font-semibold text-ink">{availability.total} {availability.total === 1 ? "data solicitada" : "datas solicitadas"} · {acceptedDates.length} para confirmar{unavailableDays.length > 0 && ` · ${unavailableDays.length} ${unavailableDays.length === 1 ? "indisponível" : "indisponíveis"}`}</p>
+            {availability && <div className="space-y-3 rounded-panel border border-line p-4">
+              <p role="status" className={`room-choice-status ${acceptedDates.length === availability.total ? "is-free" : acceptedDates.length > 0 ? "is-partial" : "is-unavailable"}`}>
+                {acceptedDates.length === availability.total ? <Check size={19} aria-hidden="true" /> : <AlertTriangle size={19} aria-hidden="true" />}
+                <span><strong className="block text-lg">{acceptedDates.length} de {availability.total} datas para reservar</strong><span className="block text-sm font-normal">{availability.total} {availability.total === 1 ? "data solicitada" : "datas solicitadas"}{unavailableDays.length > 0 && ` · ${unavailableDays.length} ${unavailableDays.length === 1 ? "indisponível" : "indisponíveis"}`}</span></span>
+              </p>
               {unavailableDays.length > 0 && <p className="text-sm text-ink">Apenas {acceptedDates.length} de {availability.total} datas serão reservadas nesta confirmação.</p>}
               {replace && acceptedDates.length > availability.available && <p className="text-sm text-ink">{acceptedDates.length - availability.available} data(s) incluem a substituição de alocações do instrutor desta turma.</p>}
-              {unavailableDays.length > 0 && <div className="space-y-2"><h4 className="flex items-center gap-2 text-sm font-semibold text-ink"><AlertTriangle size={17} aria-hidden="true" />Datas que ficarão de fora</h4>
-                <ul className="space-y-2 text-sm text-muted-ink">{unavailableDays.map((day) => <li key={day.start} className="break-words">{dateTimeBR(day.start)}: {day.calendarReason ? `${day.calendarReason}${day.conflicts.length ? `; Ocupada: ${conflicts(day.conflicts)}` : ""}` : day.availabilityReason || `Ocupada: ${conflicts(day.conflicts)}`}</li>)}</ul>
+              {unavailableDays.length > 0 && <div className="room-choice-warning !block space-y-2"><h4 className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={17} aria-hidden="true" />Datas que ficarão de fora</h4>
+                <ul className="space-y-2 text-sm">{unavailableDays.map((day) => <li key={day.start} className="break-words">{dateTimeBR(day.start)}: {day.calendarReason ? `${day.calendarReason}${day.conflicts.length ? `; Ocupada: ${conflicts(day.conflicts)}` : ""}` : day.availabilityReason || `Ocupada: ${conflicts(day.conflicts)}`}</li>)}</ul>
               </div>}
               <details className="text-sm"><summary className="min-h-11 cursor-pointer py-3 font-medium text-ink">Ver todas as datas ({availability.total})</summary>
                 <ul className="space-y-2 pt-2 text-muted-ink">{availability.days.map((day) => <li key={day.start}>{dateTimeBR(day.start)} · {acceptedDates.includes(day.start.slice(0, 10)) ? day.available ? "Disponível" : "Substituição de alocação" : "Indisponível"}</li>)}</ul>
               </details>
             </div>}
+            {(roomWarnings.length > 0 || selected.incompatibility) && <div role="status" className="room-choice-warning !block space-y-2">
+              <h4 className="flex items-center gap-2 font-semibold"><AlertTriangle size={17} aria-hidden="true" />Avisos de recursos</h4>
+              <ul className="list-disc space-y-2 pl-5">{roomWarnings.length ? roomWarnings.map((item, index) => <li key={index}>{item.detail}</li>) : <li>{selected.incompatibility}</li>}</ul>
+              {!technicalBlocked && <p>Você pode confirmar a reserva com estes avisos.</p>}
+            </div>}
             {replaceable && <Checkbox label={admin ? `Substituir alocações de ${teacher(booking.teacherId)} nesta mesma turma` : "Substituir minhas alocações nesta mesma turma"} checked={replace} onChange={setReplace} />}
             {replace && <Notice type="info" message="Somente alocações elegíveis deste instrutor e desta turma serão substituídas. As reservas dos demais instrutores serão preservadas." />}
             {availability && possiblyAvailable === 0 && <p role="status" className="text-sm text-muted-ink">Nenhuma data pode ser confirmada nesta sala. Escolha outra opção ou revise as datas da solicitação.</p>}
+            {!!selected.technicalFindings?.some(item => item.status === "Met" && item.requirement !== "seats" && item.requirement !== "active") && <section className="space-y-2" aria-label="Recursos para esta aula">
+              <h3 className="text-sm font-semibold text-ink">Recursos para esta aula</h3>
+              <ul className="divide-y divide-line rounded-panel border border-line bg-canvas px-3">{selected.technicalFindings.filter(item => item.status === "Met" && item.requirement !== "seats" && item.requirement !== "active").map((item, index) => <li key={index} className="flex items-start gap-2 py-3 text-sm text-ink"><Check size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{item.detail}</span></li>)}</ul>
+            </section>}
             <details className="group rounded-panel border border-line p-4">
-              <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 font-semibold text-ink">Ver recursos da sala<ChevronDown size={18} aria-hidden="true" className="shrink-0 group-open:rotate-180" /></summary>
+              <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 font-semibold text-ink">Ver detalhes técnicos<ChevronDown size={18} aria-hidden="true" className="shrink-0 group-open:rotate-180" /></summary>
               <div className="space-y-4 text-sm break-words">
                 <p className="text-muted-ink">{[selected.location, `${selected.seats} lugares`, selected.purpose].filter(Boolean).join(" · ")}</p>
                 <section>
@@ -616,7 +662,7 @@ export function Bookings({
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
               <button type="button" className="btn-secondary min-h-11" disabled={confirming} onClick={closeRoom}>Escolher outra sala</button>
               <button type="button" className="btn-primary min-h-11" disabled={busy || confirming || technicalBlocked || !availability || possiblyAvailable === 0} onClick={() => void confirm()}>
-                <Check size={17} aria-hidden="true" />{confirming ? "Confirmando…" : `Confirmar ${possiblyAvailable} ${possiblyAvailable === 1 ? "data" : "datas"}`}
+                <Check size={17} aria-hidden="true" />{confirming ? "Reservando…" : `Reservar ${possiblyAvailable} ${possiblyAvailable === 1 ? "data" : "datas"}`}
               </button>
             </div>
           </section>
