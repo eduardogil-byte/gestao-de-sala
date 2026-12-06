@@ -333,6 +333,7 @@ export function Bookings({
     (!from || (b.repeatUntil ?? b.startsAt.slice(0, 10)) >= from) && (!until || b.startsAt.slice(0, 10) <= until) &&
     normalize([b.reason, turma(b.classGroupId), data.classes.find(c => c.id === b.classGroupId)?.code,
       b.curricularUnitName, b.curricularCapabilityDescription, data.rooms.find(r => r.id === b.approvedRoomId)?.name,
+      ...(b.occurrences ?? []).filter(item => !item.cancelledAtUtc).map(item => item.roomName),
       admin ? teacher(b.teacherId) : ""].filter(Boolean).join(" ")).includes(normalize(query.trim())));
   const list = matching.filter((b) => filter === "Todos" || b.status === filter)
     .sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || a.startsAt.localeCompare(b.startsAt));
@@ -372,9 +373,15 @@ export function Bookings({
   </>;
   const allocationFields = (b: Booking) => <>
     {admin && <Info label="Instrutor">{teacher(b.teacherId)}</Info>}
-    {b.approvedRoomId && <Info label="Sala">{roomOptions.get(b.approvedRoomId)?.name ?? "Sala registrada"}</Info>}
+    {b.approvedRoomId && <Info label="Sala">{currentRooms([b])}</Info>}
     {b.classGroupId && b.reason !== "Aula" && <Info label="Atividade">{b.reason}</Info>}
   </>;
+  function currentRooms(bookings: Booking[]) {
+    const names = bookings.flatMap(item => item.occurrences !== undefined
+      ? item.occurrences.filter(occurrence => !occurrence.cancelledAtUtc).map(occurrence => occurrence.roomName)
+      : item.approvedRoomId ? [roomOptions.get(item.approvedRoomId)?.name ?? "Sala registrada"] : []);
+    return [...new Set(names)].join(", ") || (bookings.some(item => item.status === "Aprovada") ? "Nenhuma data ativa" : "Nenhuma sala confirmada");
+  }
   function renderBooking(b: Booking) {
     return <article key={b.id} onClick={(event) => {
         if ((event.target as HTMLElement).closest("button, a")) return;
@@ -470,7 +477,9 @@ export function Bookings({
               {subjectFields(first)}
               <Info label="Quantidade">{dates.length} {dates.length === 1 ? "data solicitada" : "datas solicitadas"} em {items.length} reservas</Info>
               <Info label="Horário"><span className="tabular-nums">{first.startsAt.slice(11, 16)}–{first.endsAt.slice(11, 16)}</span></Info>
-              {allocationFields(first)}
+              {admin && <Info label="Instrutor">{teacher(first.teacherId)}</Info>}
+              {first.approvedRoomId && <Info label="Salas">{currentRooms(items)}</Info>}
+              {first.classGroupId && first.reason !== "Aula" && <Info label="Atividade">{first.reason}</Info>}
             </dl>
             <details className="group mt-3" open={openGroups.includes(key)} onToggle={(event) => {
               const open = event.currentTarget.open;
@@ -499,7 +508,8 @@ export function Bookings({
           </div>
           <dl className="grid gap-4 rounded-panel border border-line bg-canvas p-4 text-sm sm:grid-cols-2">
             <div className="min-w-0"><dt className="text-muted-ink">Instrutor responsável</dt><dd className="break-words font-medium text-ink">{teacher(detail.teacherId)}</dd></div>
-            <div className="min-w-0"><dt className="text-muted-ink">Sala</dt><dd className="break-words font-medium text-ink">{detail.approvedRoomId ? roomOptions.get(detail.approvedRoomId)?.name ?? "Sala registrada" : detail.status === "Pendente" ? "Aguardando escolha" : "Nenhuma sala confirmada"}</dd></div>
+            <div className="min-w-0"><dt className="text-muted-ink">Sala atual</dt><dd className="break-words font-medium text-ink">{detail.status === "Pendente" ? "Aguardando escolha" : currentRooms([detail])}</dd></div>
+            {detail.approvedRoomId && detail.occurrences?.some(item => item.roomId !== detail.approvedRoomId) && <div className="min-w-0"><dt className="text-muted-ink">Sala aprovada inicialmente</dt><dd className="break-words font-medium text-ink">{roomOptions.get(detail.approvedRoomId)?.name ?? "Sala registrada"}</dd></div>}
             <div className="min-w-0"><dt className="text-muted-ink">Período solicitado</dt><dd className="break-words font-medium text-ink">{dateBR(detail.startsAt)}{detail.repeatUntil && ` a ${dateBR(detail.repeatUntil)}`}</dd></div>
             <div><dt className="text-muted-ink">Horário</dt><dd className="font-medium text-ink">{detail.startsAt.slice(11, 16)}–{detail.endsAt.slice(11, 16)}</dd></div>
             <div><dt className="text-muted-ink">Alunos</dt><dd className="font-medium text-ink">{detail.students}</dd></div>
@@ -508,6 +518,19 @@ export function Bookings({
             {detail.recurringEadWeekday != null && <div><dt className="text-muted-ink">Dia com EAD</dt><dd className="font-medium text-ink">{["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"][detail.recurringEadWeekday]}</dd></div>}
             <div className="min-w-0"><dt className="text-muted-ink">Atividade</dt><dd className="break-words font-medium text-ink">{detail.reason}</dd></div>
           </dl>
+          {!!detail.occurrences?.length && <section aria-label="Salas por data" className="space-y-2">
+            <h3 className="font-semibold text-ink">Salas por data</h3>
+            <div className="overflow-hidden rounded-panel border border-line">
+              <table className="w-full table-fixed text-left text-sm text-ink">
+                <caption className="sr-only">Sala atual de cada data da reserva</caption>
+                <thead className="bg-canvas"><tr className="border-b border-line"><th scope="col" className="w-28 p-3 sm:w-40">Data e horário</th><th scope="col" className="p-3">Sala atual</th></tr></thead>
+                <tbody className="divide-y divide-line bg-surface">{detail.occurrences.map(item => <tr key={item.id}>
+                  <th scope="row" className="p-3 align-top font-medium tabular-nums">{dateBR(item.startsAt)}<span className="mt-1 block text-xs font-normal text-muted-ink">{item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span></th>
+                  <td className="break-words p-3">{item.roomName}<span className="mt-1 block text-xs text-muted-ink">{item.cancelledAtUtc ? "Cancelada / liberada" : item.dayStatus === "Ead" ? "EAD · Sala mantida" : item.dayStatus === "NaoLetivo" ? "Não letivo · Sala mantida" : "Confirmada"}</span></td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </section>}
           <section aria-label="Recursos solicitados" className="space-y-2 text-sm">
             <h3 className="font-semibold text-ink">Recursos solicitados</h3>
             <p className="break-words text-muted-ink">{detailResources.join(", ") || "Nenhum recurso adicional solicitado."}</p>

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SalaGest.Api.Data;
 
@@ -55,7 +56,10 @@ public static partial class ApiEndpoints
                 a.Reason, null)).Concat(changes.Select(c => new AuditView(c.Id, "Occupation",
                 c.RoomOccupationId.ToString(), c.Action,
                 names.GetValueOrDefault(c.ChangedById, "Usuário"),
-                DateTime.SpecifyKind(c.ChangedAtUtc, DateTimeKind.Utc), null, null, null, c.Details)))
+                DateTime.SpecifyKind(c.ChangedAtUtc, DateTimeKind.Utc),
+                c.FromRoomId is null ? null : JsonSerializer.Serialize(new { RoomId = c.FromRoomId, StartsAt = c.FromStartsAt, EndsAt = c.FromEndsAt }),
+                c.ToRoomId is null ? null : JsonSerializer.Serialize(new { RoomId = c.ToRoomId, StartsAt = c.ToStartsAt, EndsAt = c.ToEndsAt }),
+                null, c.Details)))
                 .OrderBy(a => a.CreatedAtUtc).ThenBy(a => a.Id).ToList();
             return Results.Ok(history);
         }).RequireAuthorization().WithTags("Auditoria");

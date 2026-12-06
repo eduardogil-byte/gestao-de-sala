@@ -271,6 +271,8 @@ export type Booking = {
   reason: string;
   lessonPlanLink: string | null;
   approvedRoomId: number | null;
+  occurrences?: { id: number; roomId: number; roomName: string; startsAt: string; endsAt: string;
+    dayStatus: string; cancelledAtUtc: string | null }[];
   softwareIds: number[];
   resources?: { resourceCatalogItemId: number; name: string; category: string; quantity: number }[];
 };

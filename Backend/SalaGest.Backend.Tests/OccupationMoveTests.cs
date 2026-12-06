@@ -39,6 +39,16 @@ public sealed class OccupationMoveTests
             await db.SaveChangesAsync();
         }
         var id = source == "schedule" ? host.ScheduledId : host.RecurringFirstId;
+        using (var setup = host.App.Services.CreateScope())
+        {
+            var db = setup.ServiceProvider.GetRequiredService<AppDbContext>();
+            var bookingId = (await db.Occupations.SingleAsync(row => row.Id == id)).BookingRequestId;
+            if (bookingId.HasValue)
+            {
+                (await db.Bookings.SingleAsync(row => row.Id == bookingId.Value)).ApprovedRoomId = host.RoomAId;
+                await db.SaveChangesAsync();
+            }
+        }
         host.AsTeacher();
         var options = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
             $"/api/occupations/{id}/{(ids is null ? "room-options" : "consecutive-room-options")}");
@@ -64,6 +74,39 @@ public sealed class OccupationMoveTests
         var affected = ids ?? new[] { id };
         Assert.All(await saved.Occupations.AsNoTracking().Where(row => affected.Contains(row.Id)).ToListAsync(), row => Assert.Equal(host.SmallRoomId, row.RoomId));
         Assert.All(await saved.OccupationChanges.Where(row => affected.Contains(row.RoomOccupationId)).ToListAsync(), row => Assert.Contains("Avisos aceitos:", row.Details));
+        var changes = await saved.OccupationChanges.Where(row => affected.Contains(row.RoomOccupationId)).ToListAsync();
+        Assert.All(changes, row => { Assert.Equal(host.RoomAId, row.FromRoomId); Assert.Equal(host.SmallRoomId, row.ToRoomId); Assert.Equal(row.FromStartsAt, row.ToStartsAt); Assert.NotNull(row.FromStartsAt); });
+        var originalBookingId = (await saved.Occupations.AsNoTracking().SingleAsync(row => row.Id == id)).BookingRequestId;
+        if (originalBookingId is int linkedBookingId)
+        {
+            var bookings = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/bookings");
+            var booking = bookings.EnumerateArray().Single(row => row.GetProperty("id").GetInt32() == linkedBookingId);
+            Assert.Equal(host.RoomAId, booking.GetProperty("approvedRoomId").GetInt32());
+            var occurrences = booking.GetProperty("occurrences").EnumerateArray().ToArray();
+            Assert.All(occurrences.Where(row => affected.Contains(row.GetProperty("id").GetInt32())), row => {
+                Assert.Equal(host.SmallRoomId, row.GetProperty("roomId").GetInt32());
+                Assert.Equal("Sala pequena", row.GetProperty("roomName").GetString());
+            });
+            Assert.Contains(occurrences, row => row.GetProperty("id").GetInt32() == host.RecurringSecondId && row.GetProperty("roomId").GetInt32() == host.RoomAId);
+            var history = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/audit/Booking/{linkedBookingId}");
+            var transfers = history.EnumerateArray().Where(row => row.GetProperty("action").GetString() == "Transferida").ToArray();
+            Assert.Equal(affected.Length, transfers.Length);
+            Assert.All(transfers, row => {
+                Assert.Equal("Professor 1", row.GetProperty("actorName").GetString());
+                Assert.Contains("Avisos aceitos:", row.GetProperty("details").GetString());
+                using var before = System.Text.Json.JsonDocument.Parse(row.GetProperty("beforeJson").GetString()!);
+                using var after = System.Text.Json.JsonDocument.Parse(row.GetProperty("afterJson").GetString()!);
+                Assert.Equal(host.RoomAId, before.RootElement.GetProperty("RoomId").GetInt32());
+                Assert.Equal(host.SmallRoomId, after.RootElement.GetProperty("RoomId").GetInt32());
+                Assert.Equal(before.RootElement.GetProperty("StartsAt").GetDateTime(), after.RootElement.GetProperty("StartsAt").GetDateTime());
+            });
+            host.AsOtherTeacher();
+            Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync($"/api/audit/Booking/{linkedBookingId}")).StatusCode);
+            var foreign = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/bookings");
+            Assert.DoesNotContain(foreign.EnumerateArray(), row => row.GetProperty("id").GetInt32() == linkedBookingId);
+            host.AsAdmin();
+            Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"/api/audit/Booking/{linkedBookingId}")).StatusCode);
+        }
     }
 
     [Fact]

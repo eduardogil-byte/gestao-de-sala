@@ -33,6 +33,42 @@ function setup(role = "Admin", overrides: Record<string, unknown> = {}) {
 const row = "document.getElementById('booking-7').closest('.card')";
 const options = { skip: !chromePath, timeout: 60000 };
 
+test("reservas mostram salas atuais por data e detalhes de transferências novas e antigas", options, async () => {
+  const {evaluate,waitFor,command,close} = await openAdminFixture('adminIntegrations');
+  try {
+    for (const role of ['Admin','Professor']) {
+      await evaluate(setup(role, {
+        '/api/rooms': [{id:10,name:'Sala original',active:true},{id:11,name:'Sala transferida',active:true},{id:12,name:'Sala liberada',active:true}],
+        '/api/bookings': [{id:9,reason:'Aula',status:'Aprovada',teacherId:'t0',classGroupId:20,startsAt:'2027-03-01T08:00:00',endsAt:'2027-03-01T12:00:00',students:30,recurrence:'Semanal',weekdaysMask:2,repeatUntil:'2027-03-15',version:'v1',approvedRoomId:10,softwareIds:[],occurrences:[
+          {id:91,roomId:11,roomName:'Sala transferida',startsAt:'2027-03-01T08:00:00',endsAt:'2027-03-01T12:00:00',dayStatus:'Letivo',cancelledAtUtc:null},
+          {id:92,roomId:10,roomName:'Sala original',startsAt:'2027-03-08T08:00:00',endsAt:'2027-03-08T12:00:00',dayStatus:'Letivo',cancelledAtUtc:null},
+          {id:93,roomId:12,roomName:'Sala liberada',startsAt:'2027-03-15T08:00:00',endsAt:'2027-03-15T12:00:00',dayStatus:'Letivo',cancelledAtUtc:'2027-02-20T10:00:00Z'}]}],
+        '/api/audit/Booking/9': [
+          {id:1,entityType:'Booking',action:'Confirmada',actorName:'Docente 0',createdAtUtc:'2027-02-01T12:00:00Z',beforeJson:null,afterJson:JSON.stringify({RoomId:10}),reason:null},
+          {id:1,entityType:'Occupation',action:'Transferida',actorName:'Docente 0',createdAtUtc:'2027-02-02T12:00:00Z',beforeJson:JSON.stringify({RoomId:10,StartsAt:'2027-03-01T08:00:00',EndsAt:'2027-03-01T12:00:00'}),afterJson:JSON.stringify({RoomId:11,StartsAt:'2027-03-01T08:00:00',EndsAt:'2027-03-01T12:00:00'}),reason:null,details:'Sala 10 -> sala 11; Avisos aceitos: Capacidade de alunos insuficiente'},
+          {id:2,entityType:'Occupation',action:'Transferida',actorName:'Admin',createdAtUtc:'2027-02-03T12:00:00Z',beforeJson:null,afterJson:null,reason:null,details:'Sala 10 -> sala 11; Registro antigo preservado'}]
+      }));
+      await waitFor("!!document.getElementById('booking-9')");
+      assert.equal(await evaluate("document.getElementById('booking-9').closest('.card').innerText.includes('Sala transferida')"),true);
+      assert.equal(await evaluate("document.getElementById('booking-9').closest('.card').innerText.includes('Sala liberada')"),false);
+      await evaluate("document.getElementById('booking-9').closest('article').click()");
+      await waitFor("!!document.querySelector('[aria-label=\"Salas por data\"] table')");
+      assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Salas por data\"] tbody tr').length"),3);
+      assert.equal(await evaluate("document.querySelector('[aria-label=\"Salas por data\"]').innerText.includes('Cancelada / liberada')"),true);
+      await evaluate("document.querySelector('[aria-label=\"Histórico da reserva\"]').open = true");
+      await waitFor("document.querySelector('[aria-label=\"Histórico da reserva\"]').innerText.includes('Registro antigo preservado')");
+      assert.equal(await evaluate("document.querySelector('[aria-label=\"Histórico da reserva\"]').innerText.includes('Sala original → Sala transferida; Avisos aceitos: Capacidade de alunos insuficiente')"),true);
+      assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Histórico da reserva\"] ol > li').length"),3);
+      assert.equal(await evaluate("document.querySelector('[aria-label=\"Histórico da reserva\"]').innerText.includes('01/03/2027')"),true);
+      for (const theme of ['light','dark']) for (const width of [375,1366]) {
+        await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width===375});
+        await evaluate(`document.documentElement.dataset.theme='${theme}'`);
+        assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1 && document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth + 1"),true);
+      }
+    }
+  } finally {await close();}
+});
+
 test("calendário bloqueia dias ocupados e explica o motivo sem abrir modal", options, async () => {
   const browser = await openAdminFixture('adminIntegrations');
   const { evaluate, waitFor, command, close } = browser;

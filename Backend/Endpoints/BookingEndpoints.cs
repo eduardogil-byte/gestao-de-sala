@@ -134,6 +134,13 @@ public static partial class ApiEndpoints
                 .Include(b => b.CurricularUnit).Include(b => b.CurricularCapability)
                 .Where(b => isAdmin || b.TeacherId == teacherId)
                 .OrderByDescending(b => b.Id).ToListAsync();
+            var bookingIds = bookings.Select(b => b.Id).ToArray();
+            var occurrences = (await db.Occupations.AsNoTracking()
+                .Where(o => o.BookingRequestId != null && bookingIds.Contains(o.BookingRequestId.Value))
+                .OrderBy(o => o.StartsAt).ThenBy(o => o.Id)
+                .Select(o => new { o.Id, o.BookingRequestId, o.RoomId, RoomName = o.Room.Name,
+                    o.StartsAt, o.EndsAt, o.DayStatus, o.CancelledAtUtc }).ToListAsync())
+                .ToLookup(o => o.BookingRequestId!.Value);
             return Results.Ok(bookings.Select(b => new
             {
                 b.Id,
@@ -164,6 +171,7 @@ public static partial class ApiEndpoints
                 b.Reason,
                 b.LessonPlanLink,
                 b.ApprovedRoomId,
+                Occurrences = occurrences[b.Id],
                 Resources = b.Resources.Select(r => new { r.ResourceCatalogItemId, r.ResourceCatalogItem.Name, r.ResourceCatalogItem.Category, r.Quantity }),
                 SoftwareIds = b.Software.Select(s => s.SoftwareId)
             }));

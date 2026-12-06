@@ -5,6 +5,7 @@ import { dateTimeBR, resultMessage } from "../lib/utils";
 import { Busy, Notice } from "./UI";
 
 type AuditRow = {
+  entityType?: string;
   id: number; action: string; actorName: string; createdAtUtc: string;
   beforeJson: string | null; afterJson: string | null; reason: string | null; details?: string | null;
 };
@@ -61,23 +62,26 @@ export function AuditHistory({ type, id, onReverse, scrollable = true }: { type:
     return String(item);
   }
   function snapshot(text: string | null, empty: string) {
-    if (!text) return <span className="text-slate-500">{empty}</span>;
+    if (!text) return <span className="text-muted-ink">{empty}</span>;
     try {
       const fields = JSON.parse(text) as Record<string, unknown>;
       return <dl className="space-y-1">{Object.entries(fields).map(([key, item]) =>
         <div key={key}><dt className="inline font-medium">{labels[key] ?? key}: </dt><dd className="inline">{value(key, item)}</dd></div>)}</dl>;
-    } catch { return <span className="text-slate-500">Detalhes indisponíveis</span>; }
+    } catch { return <span className="text-muted-ink">Detalhes indisponíveis</span>; }
   }
+  const transferDetails = (text: string) => text.replace(/Sala (\d+) -> sala (\d+)/, (_match, from, to) =>
+    `${data.rooms.find(room => room.id === Number(from))?.name ?? `Sala #${from}`} → ${data.rooms.find(room => room.id === Number(to))?.name ?? `Sala #${to}`}`);
 
   if (loading) return <Busy />;
   if (error) return <Notice message={error} />;
-  if (!rows.length) return <p className="text-sm text-slate-600">Nenhuma alteração registrada para este item.</p>;
-  return <ol className={`space-y-3 ${scrollable ? "max-h-80 overflow-y-auto" : ""}`}>{rows.map((row) => <li key={row.id} className="rounded-lg border border-slate-200 p-3 text-sm">
-    <strong>{row.action}</strong><span className="block text-xs text-slate-600">{row.actorName} · {new Date("changedAtUtc" in row ? row.changedAtUtc : row.createdAtUtc).toLocaleString("pt-BR")}</span>
+  if (!rows.length) return <p className="text-sm text-muted-ink">Nenhuma alteração registrada para este item.</p>;
+  return <ol className={`space-y-3 ${scrollable ? "max-h-80 overflow-y-auto" : ""}`}>{rows.map((row) => <li key={`${"beforeJson" in row ? row.entityType ?? type : "Occupation"}-${row.id}`} className="rounded-lg border border-line bg-surface p-3 text-sm text-ink">
+    <strong>{row.action}</strong><span className="block text-xs text-muted-ink">{row.actorName} · {new Date("changedAtUtc" in row ? row.changedAtUtc : row.createdAtUtc).toLocaleString("pt-BR")}</span>
     {"beforeJson" in row ? <>
-      <div className="grid sm:grid-cols-2 gap-3 mt-2"><div><h4 className="font-semibold mb-1">Antes</h4>{snapshot(row.beforeJson, "Sem valores anteriores")}</div><div><h4 className="font-semibold mb-1">Depois</h4>{snapshot(row.afterJson, "Sem valores posteriores")}</div></div>
+      {(row.beforeJson || row.afterJson || !row.details) && <div className="grid sm:grid-cols-2 gap-3 mt-2"><div><h4 className="font-semibold mb-1">Antes</h4>{snapshot(row.beforeJson, "Sem valores anteriores")}</div><div><h4 className="font-semibold mb-1">Depois</h4>{snapshot(row.afterJson, "Sem valores posteriores")}</div></div>}
+      {row.details && <p className="mt-2">{transferDetails(row.details)}</p>}
       {row.reason && <p className="mt-2">Motivo: {row.reason}</p>}
-    </> : <><p className="mt-2">{row.details}</p>
+    </> : <><p className="mt-2">{transferDetails(row.details)}</p>
       {onReverse && row.canUndo && <button type="button" className="btn-secondary mt-2" onClick={() => onReverse(row.id, "undo")}>Desfazer movimentação</button>}
       {onReverse && row.canRedo && <button type="button" className="btn-secondary mt-2" onClick={() => onReverse(row.id, "redo")}>Refazer movimentação</button>}
     </>}

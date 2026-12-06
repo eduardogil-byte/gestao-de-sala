@@ -404,7 +404,10 @@ public static partial class ApiEndpoints
                 db.OccupationChanges.Add(new OccupationChange
                 {
                     RoomOccupationId = id, ChangedById = UserId(current), Action = "Transferida",
-                    Details = $"Sala {previousRoomId} -> sala {room.Id}" + (reasons.Length > 0 ? $"; Avisos aceitos: {string.Join("; ", reasons)}" : "")
+                    Details = $"Sala {previousRoomId} -> sala {room.Id}" + (reasons.Length > 0 ? $"; Avisos aceitos: {string.Join("; ", reasons)}" : ""),
+                    FromRoomId = previousRoomId, ToRoomId = room.Id,
+                    FromStartsAt = occ.StartsAt, ToStartsAt = occ.StartsAt,
+                    FromEndsAt = occ.EndsAt, ToEndsAt = occ.EndsAt
                 });
                 if (occ.TeacherId is string scheduleTeacherId)
                     AuditTrail.Notify(db, scheduleTeacherId, UserId(current), "Ambiente alterado",
@@ -436,7 +439,10 @@ public static partial class ApiEndpoints
                 RoomOccupationId = id,
                 ChangedById = UserId(current),
                 Action = "Transferida",
-                Details = $"Sala {oldRoomId} -> sala {room.Id}" + (technicalReasons.Length > 0 ? $"; Avisos aceitos: {string.Join("; ", technicalReasons)}" : "")
+                Details = $"Sala {oldRoomId} -> sala {room.Id}" + (technicalReasons.Length > 0 ? $"; Avisos aceitos: {string.Join("; ", technicalReasons)}" : ""),
+                FromRoomId = oldRoomId, ToRoomId = room.Id,
+                FromStartsAt = occ.StartsAt, ToStartsAt = occ.StartsAt,
+                FromEndsAt = occ.EndsAt, ToEndsAt = occ.EndsAt
             });
             if (occ.TeacherId is string teacherId)
                 AuditTrail.Notify(db, teacherId, UserId(current), "Ambiente alterado",
