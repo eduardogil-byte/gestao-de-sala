@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, RefreshCcw } from "lucide-react";
+import { RefreshCcw } from "lucide-react";
 import { api } from "../lib/api";
 import { useData } from "../lib/data";
 import { agendaErrorMessage, loadSemesterAgenda } from "../lib/instructorAgenda";
@@ -7,7 +7,7 @@ import { movePeriod, weekStart, type TimelineView } from "../lib/roomTimeline";
 import { dateBR, formatMonthWeek, localDate, nextDate, statusText } from "../lib/utils";
 import { Busy, Card, Field, FilterBar, Modal, Notice, Title } from "../components/UI";
 import { InstructorSearch } from "../components/InstructorSearch";
-import { InstructorSchedule } from "../components/InstructorSchedule";
+import { InstructorActivityLabel, InstructorSchedule } from "../components/InstructorSchedule";
 import { TimelinePeriodPicker } from "../components/TimelinePeriodPicker";
 import type { AgendaOccupation, User } from "../types";
 import { OnlineLessons } from "../components/OnlineLessons";
@@ -34,18 +34,22 @@ function special(item: AgendaOccupation) {
     item.dayStatus && item.dayStatus !== "Letivo" ? calendarNames[item.dayStatus] ?? "Dia especial" : null];
   return [...new Set(marks.filter((value): value is string => Boolean(value)))].join(" · ");
 }
-function Activity({ item, onSelect }: { item: AgendaOccupation; onSelect: (item: AgendaOccupation) => void }) {
+function Activity({ item, onSelect, continuous = false }: { item: AgendaOccupation; onSelect: (item: AgendaOccupation) => void; continuous?: boolean }) {
   const { data } = useData();
   const classGroup = data.classes.find((entry) => entry.id === item.actualClassGroupId);
   const room = data.rooms.find((entry) => entry.id === item.roomId);
   const status = item.conflicts.length ? "Conflito" : item.bookingStatus && item.bookingStatus !== "Aprovada" ? statusText(item.bookingStatus) : item.isBorrowed ? "Empréstimo" : occupationStatusNames[item.status] ?? statusText(item.status);
   const confirmed = status === "Confirmada";
+  if (continuous) return <button type="button" onClick={() => onSelect(item)}
+    aria-label={`Detalhes: ${item.actualClassGroupName}, ${item.roomName}, ${dateBR(item.date)}`}
+    className="h-full min-h-11 w-full rounded-control hover:bg-skybrand-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-skybrand-500"><span className="sr-only">Ver detalhes</span></button>;
   return <button type="button" onClick={() => onSelect(item)}
     aria-label={`Detalhes: ${confirmed ? "Ocupação confirmada" : status}, ${classGroup?.code ? `${classGroup.code} | ` : ""}${item.actualClassGroupName ?? "Turma não informada"}, ${item.roomName}${room?.location ? `, ${room.location}` : ""}, ${dateBR(item.date)}`}
-    className="instructor-activity block min-h-11 w-full rounded-lg border border-l-4 border-line bg-canvas p-3 text-left text-sm leading-5 text-ink [overflow-wrap:anywhere] transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
-    <strong className="instructor-activity-subject block">{classGroup?.code ? `${classGroup.code} | ` : ""}{item.actualClassGroupName ?? classGroup?.name ?? "Turma não informada"} · {item.curricularUnitName || "UC não informada"}</strong>
-    <span className="block break-words text-muted-ink">{[item.roomName, room?.location].filter(Boolean).join(" · ")}</span>
-    <span className="flex items-center gap-1">{confirmed && <Check size={15} aria-hidden="true" className="shrink-0" />}{item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)} · {status}</span>
+    title={[item.actualClassGroupName ?? classGroup?.name, item.roomName].filter(Boolean).join(" – ")}
+    className={`instructor-activity instructor-activity-container block min-h-11 w-full rounded-control border border-l-2 border-line bg-canvas p-2.5 text-left text-sm leading-5 text-ink [overflow-wrap:anywhere] transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${item.conflicts.length ? "border-l-rose-500" : special(item) ? "border-l-amber-500" : "border-l-skybrand-500"}`}>
+    <InstructorActivityLabel item={item} classLabel={classGroup?.code || item.actualClassGroupName || classGroup?.name} />
+    {!confirmed && <span className="mt-1 inline-block rounded border border-line bg-surface px-1.5 text-xs font-medium">{status}</span>}
+    {item.isBorrowed && status !== "Empréstimo" && <span className="block text-xs font-medium">Empréstimo</span>}
     {special(item) && <span className="block font-medium">{special(item)}</span>}
   </button>;
 }
@@ -56,6 +60,7 @@ export function InstructorAgenda({ user, onOpenRelated, onManage }: { user: User
   const [semesterId, setSemesterId] = useState("");
   const [teacherId, setTeacherId] = useState(admin ? "" : user.id);
   const [view, setView] = useState<TimelineView>("week");
+  const [shiftId, setShiftId] = useState("");
   const [anchor, setAnchor] = useState(localDate(new Date()));
   const [items, setItems] = useState<AgendaOccupation[] | null>(null);
   const [loadedKey, setLoadedKey] = useState("");
@@ -151,14 +156,23 @@ export function InstructorAgenda({ user, onOpenRelated, onManage }: { user: User
           <option value="">Selecione</option>{data.semesters.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         </select></Field>
         {admin && <InstructorSearch teachers={data.teachers} value={teacherId} onChange={setTeacherId} />}
+        <Field label="Turno"><select className="field" value={shiftId} onChange={event => setShiftId(event.target.value)}>
+          <option value="">Todos</option>{data.shifts.map(shift => <option key={shift.id} value={shift.id}>{shift.name} · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}</option>)}
+        </select></Field>
       </FilterBar>
     </Card>
     {catalogError && <Notice message={"Não foi possível carregar os cadastros: " + catalogError} />}
     {!catalogLoading && !catalogError && !semester && <Notice message="Selecione um semestre cadastrado para consultar a agenda." />}
     {error && <Notice message={error} />}
     {(catalogLoading || loading) && <Busy />}
-    {ready && semester && <InstructorSchedule teachers={teachers} occupations={items ?? []} shifts={data.shifts} semester={semester} anchor={anchor} view={view}
-      renderActivity={item => <Activity item={item} onSelect={setSelected} />} onMonth={month => { setAnchor(month); setView("month"); }} />}
+    {ready && semester && <>
+      <div className="mb-3 flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs text-muted-ink" aria-label="Legenda da agenda">
+        <span className="border-l-2 border-skybrand-500 pl-2">Aula</span><span className="border-l-2 border-rose-500 pl-2">Conflito</span><span className="border-l-2 border-amber-500 pl-2">Dia especial</span><span>— Sem aula registrada; disponibilidade não confirmada.</span>
+      </div>
+      <InstructorSchedule teachers={teachers} occupations={(items ?? []).filter(item => !shiftId || String(item.shiftId) === shiftId)} shifts={data.shifts.filter(shift => !shiftId || String(shift.id) === shiftId)} semester={semester} anchor={anchor} view={view}
+        renderActivity={(item, continuous) => <Activity item={item} continuous={continuous} onSelect={setSelected} />} onMonth={month => { setAnchor(month); setView("month"); }} />
+    </>}
+    {semester && shiftId && <p className="mb-3 text-sm text-muted-ink">O filtro de turno se aplica à grade presencial; as aulas EAD são exibidas separadamente.</p>}
     {semester && <OnlineLessons semester={semester} teacherId={teacherId} from={view === "week" ? week : view === "month" ? monthStart : undefined} to={view === "week" ? nextDate(week, 6) : view === "month" ? nextDate(monthEnd, -1) : undefined} refreshKey={revision} />}
     {selected && <Modal title="Detalhes da atividade" onClose={() => setSelected(null)}><dl className="grid sm:grid-cols-2 gap-3 text-sm">
       {[["Instrutor efetivo", selected.actualTeacherName], ["Turma", selected.actualClassGroupName], ["Ambiente", selected.roomName], ["Data", dateBR(selected.date)],

@@ -226,3 +226,14 @@ button:disabled {
 :root:not([data-theme="light"]) .app-workspace :is(.bg-violet-50, .bg-violet-50\/60) { background-color: #282748; }
 :root:not([data-theme="light"]) .app-workspace :is(.bg-sky-50\/70, .bg-sky-50\/50) { background-color: #153857; }
 :root:not([data-theme="light"]) .app-workspace .bg-slate-50\/60 { background-color: var(--color-surface); }
+.instructor-schedule-group[open] > summary .instructor-group-expand,
+.instructor-schedule-group:not([open]) > summary .instructor-group-collapse {
+  display: none;
+}
+.instructor-activity-label { display: flex; align-items: baseline; gap: .375rem; min-width: 0; }
+.instructor-activity-label > :is(strong, .instructor-activity-room) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
