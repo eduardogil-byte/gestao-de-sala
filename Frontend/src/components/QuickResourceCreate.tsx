@@ -16,7 +16,7 @@ export function QuickResourceCreate({ catalog, onCreated }: {
   const [error, setError] = useState("");
   async function create() {
     setError("");
-    if (!name.trim() || !category.trim()) { setError("Informe nome e categoria."); return; }
+    if (!name.trim()) { setError("Informe o nome do recurso."); return; }
     const existing = catalog.find((item) => item.name.trim().toLocaleUpperCase("pt-BR") === name.trim().toLocaleUpperCase("pt-BR"));
     if (existing) { setError("Este recurso já existe no catálogo. Selecione-o na lista ou reative-o no catálogo."); return; }
     setBusy(true);
@@ -33,7 +33,7 @@ export function QuickResourceCreate({ catalog, onCreated }: {
       {error && <Notice message={error} />}
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Nome do recurso"><input className="field" maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></Field>
-        <Field label="Categoria do recurso"><input className="field" maxLength={80} list="resource-categories" value={category} onChange={(event) => setCategory(event.target.value)} />
+        <Field label="Categoria do recurso (opcional)"><input className="field" maxLength={80} list="resource-categories" value={category} onChange={(event) => setCategory(event.target.value)} />
           <datalist id="resource-categories">{[...new Set(catalog.map((item) => item.category))].sort().map((value) => <option key={value} value={value} />)}</datalist></Field>
       </div>
       <details><summary className="cursor-pointer text-sm text-ink">Descrição opcional</summary>

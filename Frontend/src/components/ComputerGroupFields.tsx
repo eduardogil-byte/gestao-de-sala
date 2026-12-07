@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { RemoveIconButton } from "./RemoveIconButton";
 import type { ComputerGroup, Software } from "../types";
 import { post } from "../lib/api";
 import { useData } from "../lib/data";
 import { resultMessage } from "../lib/utils";
-import { Field, Notice } from "./UI";
+import { Field, Modal, Notice } from "./UI";
 
 function Preset({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (value: string) => void }) {
   const [other, setOther] = useState(false);
@@ -27,12 +27,14 @@ export function ComputerGroupFields({ group, software, onChange, onRemoveSoftwar
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [installModes, setInstallModes] = useState<Record<number, string>>({});
+  const [installModes, setInstallModes] = useState<Record<number, string>>(() => Object.fromEntries(group.software.map(item => [item.softwareId, item.installedQuantity === group.quantity ? "all" : "quantity"])));
+  const [licenseId, setLicenseId] = useState<number | null>(null);
   const catalog = [...software, ...newSoftware.filter((item) => !software.some((row) => row.id === item.id))];
   const mode = operationalMode ?? (group.operationalQuantity == null ? "unknown" : "quantity");
   const addSoftware = (item: Software) => {
+    setInstallModes(modes => ({ ...modes, [item.id]: "all" }));
     if (!group.software.some((row) => row.softwareId === item.id)) onChange({ software: [...group.software, {
-      softwareId: item.id, name: item.name, installedQuantity: 1, licenseQuantity: null, licenseExpiresOn: null, version: null,
+      softwareId: item.id, name: item.name, installedQuantity: group.quantity, licenseQuantity: null, licenseExpiresOn: null, version: null,
     }] });
   };
   async function createSoftware() {
@@ -80,18 +82,34 @@ export function ComputerGroupFields({ group, software, onChange, onRemoveSoftwar
     </div></details>
     <div className="space-y-3 border-t border-line pt-3"><p className="font-semibold text-ink">Softwares instalados</p>
       <Field label="Adicionar software instalado"><select className="field" value="" onChange={(event) => { const item = catalog.find((row) => row.id === Number(event.target.value)); if (item) addSoftware(item); }}><option value="">Selecione</option>{catalog.filter((item) => !group.software.some((row) => row.softwareId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => setCreating(!creating)}>Novo software</button>
-      {creating && <div className="space-y-2">{error && <Notice message={error} />}<Field label="Nome do novo software"><input className="field" maxLength={100} value={softwareName} onChange={(event) => setSoftwareName(event.target.value)} /></Field><button type="button" className="btn-secondary" disabled={busy} onClick={() => void createSoftware()}>{busy ? "Salvando…" : "Salvar software no catálogo"}</button></div>}
-      {group.software.map((item) => {
-        const change = (patch: Partial<typeof item>) => onChange({ software: group.software.map((row) => row.softwareId === item.softwareId ? { ...row, ...patch } : row) });
-        return <fieldset key={item.softwareId} className="relative rounded-lg border border-line p-3 pt-5 space-y-3"><legend className="max-w-full break-words pr-12">{item.name}</legend>
-          <RemoveIconButton label={`Remover software ${item.name}`} onClick={() => onRemoveSoftware(item.softwareId)} />
-          <Field label={`Instalação de ${item.name}`}><select className="field" value={installModes[item.softwareId] ?? "quantity"} onChange={(event) => { setInstallModes((modes) => ({ ...modes, [item.softwareId]: event.target.value })); if (event.target.value === "all") change({ installedQuantity: group.quantity }); }}><option value="quantity">Quantidade personalizada</option><option value="all">Instalado em todos os computadores</option></select></Field>
-          {installModes[item.softwareId] !== "all" && <Field label="Instalações"><input className="field" required type="number" min={1} max={group.quantity} value={item.installedQuantity} onChange={(event) => change({ installedQuantity: Number(event.target.value) })} /></Field>}
-          <Field label="Versão"><input className="field" maxLength={80} value={item.version ?? ""} onChange={(event) => change({ version: event.target.value || null })} /></Field>
-          <details><summary className="cursor-pointer text-ink">Licenças</summary><div className="grid sm:grid-cols-2 gap-3 mt-3"><Field label="Licenças (opcional)"><input className="field" type="number" min={1} value={item.licenseQuantity ?? ""} onChange={(event) => change({ licenseQuantity: event.target.value === "" ? null : Number(event.target.value) })} /></Field><Field label="Validade da licença (opcional)"><input className="field" type="date" value={item.licenseExpiresOn ?? ""} onChange={(event) => change({ licenseExpiresOn: event.target.value || null })} /></Field></div></details>
-        </fieldset>;
-      })}
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setError(""); setCreating(true); }}>Novo software</button>
+      {creating && <Modal title="Novo software" width="max-w-md" onClose={() => { if (!busy) setCreating(false); }}>
+        <div className="space-y-4">{error && <Notice message={error} />}
+          <Field label="Nome do software"><input className="field" disabled={busy} maxLength={100} value={softwareName} onChange={(event) => setSoftwareName(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); if (!busy) void createSoftware(); } }} /></Field>
+          <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" disabled={busy} onClick={() => setCreating(false)}>Cancelar</button><button type="button" className="btn-primary" disabled={busy} onClick={() => void createSoftware()}>{busy ? "Salvando…" : "Adicionar software"}</button></div>
+        </div>
+      </Modal>}
+      {group.software.length > 0 && <div className="overflow-x-auto rounded-lg border border-line"><table className="w-full min-w-[600px] text-left text-sm text-ink">
+        <caption className="sr-only">Softwares instalados no grupo</caption>
+        <thead className="bg-canvas"><tr><th scope="col" className="p-3">Software</th><th scope="col" className="p-3">Instalação</th><th scope="col" className="p-3">Quantidade</th><th scope="col" className="p-3">Versão</th><th scope="col" className="p-3"><span className="sr-only">Ações</span></th></tr></thead>
+        <tbody>{group.software.map((item) => {
+          const change = (patch: Partial<typeof item>) => onChange({ software: group.software.map((row) => row.softwareId === item.softwareId ? { ...row, ...patch } : row) });
+          const all = installModes[item.softwareId] === "all";
+          const expanded = licenseId === item.softwareId;
+          return <Fragment key={item.softwareId}><tr className="border-t border-line bg-surface">
+            <th scope="row" className="p-3 font-medium"><button type="button" className="flex min-h-11 items-center gap-2 text-left rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Licença de ${item.name}`} aria-expanded={expanded} onClick={() => setLicenseId(expanded ? null : item.softwareId)}><span className="break-words">{item.name}</span><span aria-hidden="true">{expanded ? "▴" : "▾"}</span></button></th>
+            <td className="p-2"><select aria-label={`Instalação de ${item.name}`} className="field min-h-11" value={all ? "all" : "quantity"} onChange={(event) => { setInstallModes(modes => ({ ...modes, [item.softwareId]: event.target.value })); if (event.target.value === "all") change({ installedQuantity: group.quantity }); }}><option value="all">Todos os computadores</option><option value="quantity">Quantidade específica</option></select></td>
+            <td className="p-2">{all ? <span className="text-muted-ink">Todos</span> : <input aria-label={`Quantidade de ${item.name}`} className="field min-h-11 w-24" required type="number" min={1} max={group.quantity} step={1} value={item.installedQuantity} onChange={(event) => change({ installedQuantity: Number(event.target.value) })} />}</td>
+            <td className="p-2"><input aria-label={`Versão de ${item.name}`} className="field min-h-11 min-w-24" maxLength={80} value={item.version ?? ""} onChange={(event) => change({ version: event.target.value || null })} /></td>
+            <td className="relative w-12 p-2"><RemoveIconButton label={`Remover software ${item.name}`} onClick={() => onRemoveSoftware(item.softwareId)} /></td>
+          </tr>
+          {expanded && <tr className="border-t border-line bg-canvas"><td colSpan={5} className="p-3"><div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Licenças (opcional)"><input className="field" type="number" min={1} step={1} value={item.licenseQuantity ?? ""} onChange={(event) => change({ licenseQuantity: event.target.value === "" ? null : Number(event.target.value) })} /></Field>
+            <Field label="Validade da licença (opcional)"><input className="field" type="date" value={item.licenseExpiresOn ?? ""} onChange={(event) => change({ licenseExpiresOn: event.target.value || null })} /></Field>
+          </div></td></tr>}
+          </Fragment>;
+        })}</tbody>
+      </table></div>}
     </div>
   </div>;
 }

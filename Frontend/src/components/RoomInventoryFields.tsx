@@ -42,10 +42,6 @@ export function RoomInventoryFields({ groups, resources, software, catalog, onGr
       <legend className="font-semibold px-1 pr-12 max-w-full break-words">Grupo {index + 1}{group.id ? ` · ID ${group.id}` : " · Novo"}</legend>
       <RemoveIconButton label={`Remover grupo de computadores ${group.description || index + 1}`} onClick={() => onRemoveGroup(index)} />
       <ComputerGroupFields group={group} software={software} onChange={(patch) => changeGroup(index, patch)} onRemoveSoftware={(id) => onRemoveSoftware(index, id)} />
-      <button type="button" className="btn-secondary" onClick={() => onGroups([...groups, {
-        ...group, id: undefined, description: nextGroupName(), operationalQuantity: null,
-        software: group.software.map((item) => ({ ...item, installedQuantity: 1, licenseQuantity: null, licenseExpiresOn: null })),
-      }])}>Duplicar configuração</button>
     </fieldset>)}
     </details>
     <div className="flex flex-wrap justify-between gap-3 items-center border-t border-line pt-5">

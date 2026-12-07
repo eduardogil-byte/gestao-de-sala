@@ -23,6 +23,27 @@ namespace SalaGest.Backend.Tests;
 
 public sealed class EnvironmentInventoryTests
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CatalogAcceptsOptionalCategoryAndPreservesResourceLink(string category)
+    {
+        await using var host = await InventoryHost.CreateAsync();
+        host.AsAdmin();
+        var input = new ResourceCatalogInput("Bancada", category, null);
+        var created = await host.Client.PostAsJsonAsync("/api/resource-catalog", input);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var document = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var id = document.RootElement.GetProperty("id").GetInt32();
+        Assert.Equal("", document.RootElement.GetProperty("category").GetString());
+        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync($"/api/rooms/{host.RoomId}/resources",
+            new RoomResourceInput(input.Name, "", 1, 1, ResourceCatalogItemId: id))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/resource-catalog",
+            input with { Name = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/resource-catalog",
+            input with { Category = new string('x', 81) })).StatusCode);
+    }
+
     [Fact]
     public async Task EditingWithoutDesksPreservesHistoricalValueAndRejectsNegativeValue()
     {

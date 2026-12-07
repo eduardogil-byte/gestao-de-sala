@@ -160,7 +160,7 @@ public static partial class ApiEndpoints
     private static string? varError(RoomResourceInput input)
     {
         if (input is null || string.IsNullOrWhiteSpace(input.Name) || input.Name.Trim().Length > 120 ||
-            string.IsNullOrWhiteSpace(input.Type) || input.Type.Trim().Length > 80 ||
+            input.Type is null || (input.ResourceCatalogItemId is null && string.IsNullOrWhiteSpace(input.Type)) || input.Type.Trim().Length > 80 ||
             input.Quantity is < 0 or > 100000 || input.OperationalQuantity is < 0 ||
             (input.OperationalQuantity.HasValue && input.OperationalQuantity > input.Quantity) ||
             input.Voltage is < 1 or > 1000 || (input.Description?.Length ?? 0) > 500 ||
