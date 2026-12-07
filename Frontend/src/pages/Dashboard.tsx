@@ -82,5 +82,5 @@ export function Dashboard({
       </div>
     </>;
   }
-  return <ManagerDashboard admin={admin} onTimeline={openTimeline} onOpportunity={openOpportunity} onExport={onExport} />;
+  return <ManagerDashboard admin={admin} onAgenda={() => navigate("room-timeline")} onTimeline={openTimeline} onOpportunity={openOpportunity} onExport={onExport} />;
 }

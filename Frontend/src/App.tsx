@@ -50,7 +50,7 @@ import { NotificationPopover } from "./components/NotificationPopover";
 import { DataProvider, useData } from "./lib/data";
 import { post, read, tokenStore } from "./lib/api";
 import { localDate, nextDate, resultMessage } from "./lib/utils";
-import { getNavigationSections, getPageItem, loansEnabled, type NavigationItem, type Page } from "./lib/navigation";
+import { getNavigationSections, getPageItem, loansEnabled, opportunitiesEnabled, type NavigationItem, type Page } from "./lib/navigation";
 import { Busy, Notice } from "./components/UI";
 import { weekStart } from "./components/BookingCalendars";
 import type { User, AgendaOccupation } from "./types";
@@ -255,6 +255,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   }, [reloadAgenda]);
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   const open = (p: string) => {
+    if (p === "opportunities" && !opportunitiesEnabled) return;
     if (p === "notifications") {
       setNotificationsOpen(true); setAccountOpen(false); setMenu(false);
       return;
@@ -290,6 +291,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     scrollToTop();
   };
   const openOpportunity = (semesterId: number, roomId: number) => {
+    if (!opportunitiesEnabled) return;
     setOpportunityFilter({ semesterId, roomId });
     setPage("opportunities");
     scrollToTop();
@@ -519,7 +521,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             />
           ) : page === "room-timeline" ? (
             <RoomTimeline user={user} openBookings={() => open("bookings")} initialFilter={timelineFilter} contextRef={timelineContext} />
-          ) : page === "opportunities" && admin ? (
+          ) : page === "opportunities" && admin && opportunitiesEnabled ? (
             <RoomOpportunities initial={opportunityFilter} onTimeline={openTimeline} />
           ) : page === "imports" && admin ? (
             <InstitutionalImport key={importKind} initialKind={importKind} />

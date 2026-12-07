@@ -1,5 +1,7 @@
 // Suspensão temporária: mantém os registros e permite reativar a interface depois.
 export const loansEnabled = false;
+// Análise avançada adiada para depois do MVP; preserva o código para reativação.
+export const opportunitiesEnabled = false;
 // Ocultas apenas do menu lateral; remover daqui para voltar a exibir.
 const hiddenFromSidebar: Page[] = ["schedules", "opportunities"];
 

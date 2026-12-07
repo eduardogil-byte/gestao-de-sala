@@ -67,9 +67,13 @@ test("resumo identifica semestre, dias-ambiente, distribuição temporal e legen
     const markup = renderToStaticMarkup(createElement(OccupancyView, { report: semesterReport, semesterName: "2027/1",
       roomCodes: { 1: "LAB-01", 2: "OF-02" }, onTimeline: () => {} }));
     for (const text of ["Ocupação do semestre · 2027/1", "36,67%", "Dias-ambiente ocupados", "75 dias-ambiente possíveis", "43 dias-ambiente",
-      "Datas passadas", "Hoje", "Datas futuras", "15/03/2027", "30 p.p.", "Livre: 10%", "Taxa individual: 75%", "Gargalo acima de 80%", "Dias livres: 20"])
+      "Datas passadas", "Hoje", "Datas futuras", "15/03/2027", "30 p.p.", "Livre: 10%", "Alta ocupação: acima de 80%", "Dias livres: 20"])
       assert.ok(markup.includes(text), `Faltou ${text}`);
-    assert.match(markup, /role="img" aria-label="Laboratório de Informática/);
+    assert.match(markup, /role="group" aria-label="Laboratório de Informática/);
+    assert.match(markup, /Horas sem reserva/);
+    assert.match(markup, /Ambientes com pendências/);
+    assert.doesNotMatch(markup, /<details[^>]* open/);
+    assert.doesNotMatch(markup, /Oportunidades de utilização|>Gargalos</);
     assert.ok(markup.indexOf("LAB-01") < markup.indexOf("OF-02"));
     assert.match(markup, /reservas em datas passadas não comprovam aulas realizadas/i);
   } finally { await server.close(); }
@@ -135,14 +139,14 @@ test("painel mostra resumo, classificação, distribuição, limiares e limitaç
     assert.doesNotMatch(markup, /percentual geral está indeterminado/);
     assert.doesNotMatch(markup, /45%/);
     assert.match(markup, /Laboratório A/);
-    assert.match(markup, /90% · Gargalo/);
-    assert.match(markup, /0% · Oportunidade/);
+    assert.match(markup, /90% · Alta ocupação/);
+    assert.match(markup, /0% · Baixa ocupação/);
     assert.match(markup, /Oficina sem configuração/);
-    assert.match(markup, /Percentual indeterminado/);
+    assert.match(markup, /Faltam dados para calcular/);
     assert.match(markup, /Ocupação por turno/);
     assert.match(markup, /Tarde/);
     assert.match(markup, /fevereiro de 2027/);
-    assert.match(markup, /Ver cronograma/);
+    assert.match(markup, /Ver agenda/);
     const comparison = renderToStaticMarkup(createElement(ComparisonView, {
       first: report, second: { ...report, semesterId: 2, occupancyPercent: 70, capacityHours: 200 },
       firstName: "2027.1", secondName: "2027.2",
@@ -163,28 +167,23 @@ test("sem ocupações e sem gráficos apresenta estados vazios sem inventar perc
     assert.match(markup, /Nenhum ambiente cadastrado/);
     assert.match(markup, /Sem distribuição por turno/);
     assert.match(markup, /Sem distribuição mensal/);
-    assert.doesNotMatch(markup, /0% · Oportunidade/);
+    assert.doesNotMatch(markup, /0% · Baixa ocupação/);
   } finally { await server.close(); }
 });
 
-test("dashboard usa dias e turnos reais, identifica código e limita filtro de tipo à lista", async () => {
+test("painel usa o relatório filtrado inteiro e destaca pendências antes dos ambientes", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { OccupancyView } = await server.ssrLoadModule("/src/components/ManagerDashboard.tsx");
-    const enriched = { ...report, daysWithOccupations: 5, rooms: report.rooms.map((room) => room.roomId === 2
-      ? { ...room, kind: "Sala", daysWithOccupations: 4, unoccupiedSlots: 3,
-        shifts: [{ ...room.shifts[0], occupancyPercent: 90 }] } : room) };
-    const markup = renderToStaticMarkup(createElement(OccupancyView, { report: enriched,
-      roomType: "Sala", roomCodes: { 2: "SALA-02" }, onTimeline: () => {} }));
+    const filtered = { ...report, rooms: [report.rooms[1]], capacityHours: 100, availableHours: 10, occupancyPercent: 90 };
+    const markup = renderToStaticMarkup(createElement(OccupancyView, { report: filtered,
+      roomCodes: { 2: "SALA-02" }, onTimeline: () => {} }));
     assert.match(markup, /SALA-02 · Laboratório A/);
-    assert.match(markup, /Dias com ocupações: 4/);
-    assert.match(markup, /Turnos livres: 3/);
-    assert.match(markup, /Manhã/);
-    assert.match(markup, /90% · Gargalo/);
-    assert.match(markup, /tipo refina esta lista/);
-    assert.match(markup, /Dias-ambiente somam datas distintas por ambiente/);
-    assert.doesNotMatch(markup, /Oficina sem configuração/);
-    assert.doesNotMatch(markup, /Laboratório B/);
+    assert.match(markup, /90% · Alta ocupação/);
+    assert.match(markup, /10 h/);
+    assert.match(markup, /De 1 ambientes analisados/);
+    assert.ok(markup.indexOf("Precisa de atenção") < markup.indexOf('>Ambientes</h2>'));
+    assert.doesNotMatch(markup, /Oficina sem configuração|Laboratório B|tipo refina esta lista/);
   } finally { await server.close(); }
 });
 
@@ -195,7 +194,7 @@ test("capacidade indefinida impede exibir percentual mesmo se uma resposta incon
     const inconsistent = { ...report, occupancyPercent: 77, rooms: [{ ...report.rooms[0], occupancyPercent: 77,
       shifts: [{ ...report.rooms[0].shifts[0], occupancyPercent: 77 }] }] };
     const markup = renderToStaticMarkup(createElement(OccupancyView, { report: inconsistent, onTimeline: () => {} }));
-    assert.match(markup, /Indeterminado/);
+    assert.match(markup, /Faltam dados/);
     assert.doesNotMatch(markup, /77%/);
   } finally { await server.close(); }
 });
@@ -212,6 +211,8 @@ test("indicadores gerenciais aparecem só para Admin; visão do professor perman
       ...props, user: { id: "p", displayName: "Professor", email: "", roles: ["Professor"] },
     }));
     assert.match(admin, /<h1[^>]*>Visão Geral<\/h1>/);
+    assert.match(admin, /Ver agenda/);
+    assert.doesNotMatch(admin, /Tipo de ambiente/);
     assert.doesNotMatch(admin, /Mais organização|Comece por aqui|Ambientes por tipo/);
     assert.doesNotMatch(teacher, /<h1[^>]*>Visão Geral<\/h1>/);
     assert.doesNotMatch(teacher, /Utilização dos ambientes|Ambientes cadastrados|Instrutores<\/span>/);
