@@ -109,5 +109,6 @@ export async function signIn(email: string, password: string): Promise<User> {
     throw error;
   }
 }
-export const register = (name: string, email: string, password: string) =>
-  post("/auth/register", { name, email, password });
+export const register = (name: string, email: string, password: string,
+  registrationNumber?: string, role?: "Professor" | "Admin") =>
+  post("/auth/register", { name, email, password, registrationNumber, role });

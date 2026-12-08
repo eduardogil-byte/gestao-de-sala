@@ -93,7 +93,13 @@ public static partial class ApiEndpoints
             if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 120 ||
                 string.IsNullOrWhiteSpace(input.Email)) return Error("Nome e e-mail são obrigatórios");
             var email = input.Email.Trim();
-            var user = new AppUser { UserName = email, Email = email, DisplayName = input.Name.Trim() };
+            var registration = string.IsNullOrWhiteSpace(input.RegistrationNumber) ? null : input.RegistrationNumber.Trim();
+            if (input.Role is not ("Professor" or "Admin")) return Error("Selecione Instrutor ou Administrador.");
+            if (registration?.Length > 30) return Error("A matrícula deve ter até 30 caracteres.");
+            if (registration is not null && await db.Users.AnyAsync(u => u.RegistrationNumber == registration))
+                return Results.Conflict(new ApiError("Já existe uma conta com essa matrícula."));
+            var user = new AppUser { UserName = email, Email = email, DisplayName = input.Name.Trim(),
+                RegistrationNumber = registration };
             try
             {
                 await using var transaction = await db.Database.BeginTransactionAsync();
@@ -104,15 +110,15 @@ public static partial class ApiEndpoints
                         return Results.Conflict(new ApiError("Já existe uma conta com esse e-mail."));
                     return Error(string.Join("; ", result.Errors.Select(e => e.Description)));
                 }
-                var roleResult = await manager.AddToRoleAsync(user, "Professor");
+                var roleResult = await manager.AddToRoleAsync(user, input.Role);
                 if (!roleResult.Succeeded)
-                    return Results.Problem("Não foi possível concluir o cadastro do instrutor.");
+                    return Results.Problem("Não foi possível concluir o cadastro da conta.");
                 await transaction.CommitAsync();
-                return Results.Created("/api/me", new { user.Id, user.DisplayName, user.Email, Role = "Professor" });
+                return Results.Created("/api/me", new { user.Id, user.DisplayName, user.Email, user.RegistrationNumber, input.Role });
             }
             catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
             {
-                return Results.Conflict(new ApiError("Já existe uma conta com esse e-mail."));
+                return Results.Conflict(new ApiError("E-mail ou matrícula já cadastrados em outra conta."));
             }
             catch (Exception exception) when (exception is DbUpdateException or DbException)
             {
@@ -141,6 +147,15 @@ public static partial class ApiEndpoints
                 Roles = await manager.GetRolesAsync(user)
             });
         }).RequireAuthorization().WithTags("Autenticação");
+        app.MapGet("/api/accounts", async (AppDbContext db) =>
+            Results.Ok(await db.Users.AsNoTracking()
+                .Where(u => db.UserRoles.Any(ur => ur.UserId == u.Id &&
+                    db.Roles.Any(r => r.Id == ur.RoleId && (r.Name == "Admin" || r.Name == "Professor"))))
+                .OrderBy(u => u.DisplayName)
+                .Select(u => new { u.Id, u.DisplayName, u.Email, u.RegistrationNumber,
+                    Role = db.UserRoles.Any(ur => ur.UserId == u.Id &&
+                        db.Roles.Any(r => r.Id == ur.RoleId && r.Name == "Admin")) ? "Admin" : "Professor" })
+                .ToListAsync())).RequireAuthorization("Admin").WithTags("Instrutores");
         app.MapGet("/api/teachers", async (ClaimsPrincipal current, UserManager<AppUser> manager) =>
         {
             var teachers = await manager.GetUsersInRoleAsync("Professor");

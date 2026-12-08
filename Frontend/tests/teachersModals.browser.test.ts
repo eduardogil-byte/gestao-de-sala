@@ -110,10 +110,28 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await waitFor("!document.querySelector('[role=dialog]')");
     await evaluate("adminTest.click('Cadastrar instrutor')");
     await waitFor("!!document.querySelector('[role=dialog] input[type=password]')");
+    await evaluate("adminTest.input('Matrícula (opcional)', 'MAT-99')");
+    await checkLayouts('cadastro');
     await evaluate("adminTest.input('Nome', 'Instrutor de teste'); adminTest.input('E-mail', 'instrutor@example.test'); adminTest.input('Senha inicial', 'Example123!'); adminTest.click('Criar instrutor')");
     await waitFor("adminTest.pending.some(item => item.path === '/api/auth/register')");
+    assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/auth/register').body"),
+      { name: 'Instrutor de teste', email: 'instrutor@example.test', password: 'Example123!', registrationNumber: 'MAT-99', role: 'Professor' });
     await evaluate("adminTest.reply('/api/auth/register', {role: 'Professor'}, 201)");
     await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('Instrutor cadastrado')");
+    await evaluate("adminTest.input('Buscar docente', 'ADM-1')");
+    await waitFor("document.querySelector('table tbody').children.length === 1 && document.querySelector('table tbody').textContent.includes('Administrador')");
+    assert.equal(await evaluate("document.querySelector('table tbody').textContent.includes('ADM-1')"), true);
+    await evaluate("adminTest.click('Cadastrar instrutor')");
+    await waitFor("!!document.querySelector('[role=dialog] select')");
+    await evaluate("adminTest.select('Tipo de conta', 'Admin')");
+    await waitFor("document.body.innerText.includes('Criar administrador')");
+    await checkLayouts('cadastro-admin');
+    await evaluate("adminTest.input('Nome', 'Administrador novo'); adminTest.input('E-mail', 'gestor@example.test'); adminTest.input('Matrícula (opcional)', 'ADM-2'); adminTest.input('Senha inicial', 'Example123!'); adminTest.click('Criar administrador')");
+    await waitFor("adminTest.pending.some(item => item.path === '/api/auth/register')");
+    assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/auth/register').body"),
+      { name: 'Administrador novo', email: 'gestor@example.test', password: 'Example123!', registrationNumber: 'ADM-2', role: 'Admin' });
+    await evaluate("adminTest.reply('/api/auth/register', {role: 'Admin'}, 201)");
+    await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('Administrador cadastrado')");
     await evaluate("adminTest.reset('teachers', 'Professor')");
     await waitFor("document.body.innerText.includes('Meu perfil') && document.body.innerText.includes('Habilitações')");
     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Informações profissionais\"]') || document.body.innerText.includes('Formação registrada')"), false);

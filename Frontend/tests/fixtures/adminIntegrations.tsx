@@ -67,6 +67,8 @@ const api = {
       "/api/resource-catalog": [{ id: 9, name: "Bancada", category: "Equipamento", description: null, active: true }],
       "/api/shifts": [{ id: 1, name: "Manhã", startsAt: "08:00:00", endsAt: "12:00:00" }],
       "/api/teachers": Array.from({ length: 14 }, (_, i) => ({ id: `t${i}`, displayName: `Docente ${i}`, email: mode === "teachers" && role === "Admin" ? `docente${i}@example.test` : null })),
+      "/api/accounts": [...Array.from({ length: 14 }, (_, i) => ({ id: `t${i}`, displayName: `Docente ${i}`, email: `docente${i}@example.test`, registrationNumber: `MAT-${i}`, role: "Professor" })),
+        { id: "admin", displayName: "Administrador de teste", email: "admin@example.test", registrationNumber: "ADM-1", role: "Admin" }],
       "/api/teachers/t0/availability": [{ weekday: 1, shiftId: 1 }],
       "/api/teachers/t0/pedagogical-profile": { teacherId: "t0", displayName: "Docente 0", education: "Formação registrada",
         technicalSkills: "Habilidade registrada", professionalKnowledge: "Conhecimento registrado",

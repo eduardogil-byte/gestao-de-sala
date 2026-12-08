@@ -1,5 +1,11 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Cadastro de instrutores e administradores (2026-12-08)
+
+- Pedido explícito do responsável: o cadastro deve permitir matrícula e tipo Instrutor ou Administrador; a listagem deve exibir ambos os campos.
+- Complementa DD-SG03: somente Admin cadastra contas, escolhendo exatamente Professor ou Admin. Clientes antigos sem tipo continuam criando Professor. Matrícula permanece opcional, única quando informada e limitada a 30 caracteres.
+- O diretório administrativo `/api/accounts` inclui os dois tipos e é exclusivo de Admin. `/api/teachers` continua retornando somente instrutores para preservar atribuições e reservas. Esta alteração não permite trocar o tipo nem editar administradores existentes. Sem mudança no esquema do banco.
+
 ## Turnos padrão (2026-12-08)
 
 - Confirmado pelo responsável: Manhã 08:00–12:00, Tarde 13:30–17:30 e Noite 18:30–22:30 devem vir cadastrados.

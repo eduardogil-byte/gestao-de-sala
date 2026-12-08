@@ -150,10 +150,10 @@ public sealed class AuthenticationPermissionTests
     }
 
     [Fact]
-    public async Task RegistrationRequiresAdminAndNeverAcceptsClientRoles()
+    public async Task RegistrationRequiresAdminAndIgnoresAdditionalClientRoles()
     {
         await using var host = await Host.Create();
-        var input = new { name = "Novo professor", email = "new@example.test", password = "SalaGest123!", role = "Admin", roles = new[] { "Admin" } };
+        var input = new { name = "Novo professor", email = "new@example.test", password = "SalaGest123!", role = "Professor", roles = new[] { "Admin" } };
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.PostAsJsonAsync("/api/auth/register", input)).StatusCode);
         await host.Login("teacher");
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync("/api/auth/register", input)).StatusCode);
@@ -167,6 +167,48 @@ public sealed class AuthenticationPermissionTests
         Assert.Equal(new[] { "Professor" }, await users.GetRolesAsync(created));
         await host.Login("new");
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync("/api/auth/register", input)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AdminCreatesAdministratorWithRegistrationAndDirectoryPreservesTeacherSelection()
+    {
+        await using var host = await Host.Create();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/accounts")).StatusCode);
+        await host.Login("teacher");
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync("/api/accounts")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync("/api/auth/register",
+            new { name = "Admin", email = "blocked@example.test", password = "SalaGest123!", role = "Admin" })).StatusCode);
+        await host.Login("admin");
+        var response = await host.Client.PostAsJsonAsync("/api/auth/register", new {
+            name = "Novo administrador", email = "newadmin@example.test", password = "SalaGest123!",
+            registrationNumber = " ADM-01 ", role = "Admin" });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ADM-01", created.GetProperty("registrationNumber").GetString());
+        Assert.Equal("Admin", created.GetProperty("role").GetString());
+        var accounts = await host.Client.GetFromJsonAsync<JsonElement>("/api/accounts");
+        Assert.Equal(3, accounts.GetArrayLength());
+        Assert.Contains(accounts.EnumerateArray(), x => x.GetProperty("email").GetString() == "newadmin@example.test");
+        var teachers = await host.Client.GetFromJsonAsync<JsonElement>("/api/teachers");
+        Assert.Single(teachers.EnumerateArray());
+        Assert.DoesNotContain(teachers.EnumerateArray(), x => x.GetProperty("email").GetString() == "newadmin@example.test");
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var user = (await users.FindByEmailAsync("newadmin@example.test"))!;
+            Assert.Equal(new[] { "Admin" }, await users.GetRolesAsync(user));
+            Assert.True(await users.CheckPasswordAsync(user, "SalaGest123!"));
+        }
+        await host.Login("newadmin");
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/accounts")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync("/api/auth/register", new {
+            name = "Duplicado", email = "duplicate@example.test", password = "SalaGest123!", registrationNumber = "ADM-01" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/auth/register", new {
+            name = "Inválido", email = "invalid@example.test", password = "SalaGest123!", role = "Gestor" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/auth/register", new {
+            name = "Inválido", email = "invalid@example.test", password = "SalaGest123!", registrationNumber = new string('1', 31) })).StatusCode);
+        using var finalScope = host.App.Services.CreateScope();
+        Assert.Equal(4, await finalScope.ServiceProvider.GetRequiredService<AppDbContext>().Users.CountAsync());
     }
 
     [Fact]
