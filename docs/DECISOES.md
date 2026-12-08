@@ -1,5 +1,11 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Turnos padrão (2026-12-08)
+
+- Confirmado pelo responsável: Manhã 08:00–12:00, Tarde 13:30–17:30 e Noite 18:30–22:30 devem vir cadastrados.
+- A migration `DefaultSchoolShifts` inclui somente os períodos ausentes, sem depender do seed de desenvolvimento. Horários personalizados, IDs e vínculos existentes são preservados.
+- O rollback não remove turnos, pois podem estar vinculados a turmas e reservas. A aplicação da migration segue o procedimento explícito existente.
+
 Este documento separa **regras confirmadas**, **propostas do coordenador** e **decisões ainda em aberto**. O Codex não deve transformar uma proposta em regra definitiva sem confirmação.
 
 ## Confirmadas nas conversas de desenvolvimento
