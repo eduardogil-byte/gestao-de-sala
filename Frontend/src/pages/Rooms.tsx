@@ -9,7 +9,8 @@ import {
   ChevronDown,
   SlidersHorizontal,
 } from "lucide-react";
-import type { ResourceCatalogItem, Room, RoomInventory, RoomResource, User } from "../types";
+import type { ResourceCatalogItem, Room, RoomInventory, RoomResource, Software, User } from "../types";
+import { SoftwareEditor } from "../components/SoftwareEditor";
 import { useData } from "../lib/data";
 import { post, put, read } from "../lib/api";
 import { RoomInventoryFields } from "../components/RoomInventoryFields";
@@ -93,6 +94,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [softwareName, setSoftwareName] = useState("");
+  const [editingSoftware, setEditingSoftware] = useState<Software | null>(null);
   const [softwareBusy, setSoftwareBusy] = useState(false);
   const [softwareSuccess, setSoftwareSuccess] = useState("");
   const [softwareSearch, setSoftwareSearch] = useState("");
@@ -393,11 +395,11 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           {softwareSuccess && <div className="mt-3"><Notice type="success" message={softwareSuccess} onClose={() => setSoftwareSuccess("")} /></div>}
           <p className="muted mt-3 mb-3" role="status">{data.software.length} software(s) cadastrado(s)</p>
           {data.software.length > 8 && <Field label="Buscar software"><input className="field" type="search" value={softwareSearch} onChange={(event) => setSoftwareSearch(event.target.value)} placeholder="Nome do software…" /></Field>}
-          {data.software.length ? <ul className="grid gap-2 sm:grid-cols-2 mt-3">
+          {data.software.length ? <ul aria-label="Softwares do catálogo" tabIndex={0} className="grid max-h-80 overflow-y-auto gap-2 sm:grid-cols-2 mt-3 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
             {data.software.filter((item) => item.name.toLocaleLowerCase("pt-BR").includes(softwareSearch.toLocaleLowerCase("pt-BR"))).map((item) =>
               <li key={item.id} className="flex min-w-0 items-center gap-3 rounded-panel border border-line bg-surface px-3 py-3">
                 <AppWindow size={18} className="shrink-0 text-skybrand-500" aria-hidden="true" />
-                <span className="min-w-0 flex-1 break-words font-semibold text-ink">{item.name}</span>
+                <button type="button" aria-label={`Editar software ${item.name}`} className="min-h-11 min-w-0 flex-1 break-words rounded text-left font-semibold text-ink hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" onClick={() => setEditingSoftware(item)}>{item.name}</button>
                 <span className="pill border border-line text-muted-ink">Cadastrado</span>
               </li>)}
           </ul> : <Empty title="Nenhum software cadastrado" text="Adicione um software para associá-lo aos computadores dos ambientes." />}
@@ -418,6 +420,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           </form>
         </Card>
       )}
+      {editingSoftware && <SoftwareEditor software={editingSoftware} onClose={() => setEditingSoftware(null)} onChanged={async () => { await reload(); setSoftwareSuccess("Catálogo de softwares atualizado."); }} />}
       {error && !form && (
         <div className="mt-4">
           <Notice message={error} onClose={() => setError("")} />
@@ -594,7 +597,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <div className="flex flex-wrap gap-4">
               <Checkbox label="Ambiente ativo" checked={form.active} onChange={(v) => set("active", v)} />
             </div>
-            <RoomInventoryFields groups={groups} resources={form.resources} software={data.software} catalog={resourceCatalog} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
+            <RoomInventoryFields groups={groups} studentCapacity={form.seats} resources={form.resources} software={data.software} catalog={resourceCatalog} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
               onGroups={(next) => set("computerGroups", next)} onResources={(next) => set("resources", next)}
               onRemoveGroup={(index) => void removeGroup(index)} onRemoveSoftware={(index, id) => void removeSoftware(index, id)} />
             <div className="flex justify-end gap-2 pt-1">

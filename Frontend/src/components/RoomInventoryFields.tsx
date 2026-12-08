@@ -8,12 +8,14 @@ import { Field, SectionHeading } from "./UI";
 
 const optionalNumber = (value: string) => value === "" ? null : Number(value);
 
-export function RoomInventoryFields({ groups, resources, software, catalog, onGroups, onResources, onRemoveGroup, onRemoveSoftware, onCatalogCreated }: {
+export function RoomInventoryFields({ groups, resources, software, catalog, studentCapacity, onGroups, onResources, onRemoveGroup, onRemoveSoftware, onCatalogCreated }: {
   onCatalogCreated: (item: ResourceCatalogItem) => void;
   groups: ComputerGroup[]; resources: RoomResource[]; software: Software[]; catalog: ResourceCatalogItem[];
+  studentCapacity: number;
   onGroups: (groups: ComputerGroup[]) => void; onResources: (resources: RoomResource[]) => void;
   onRemoveGroup: (index: number) => void; onRemoveSoftware: (index: number, softwareId: number) => void;
 }) {
+  const defaultQuantity = Number.isInteger(studentCapacity) && studentCapacity > 0 ? Math.min(studentCapacity, 1000) : 1;
   const nextGroupName = () => {
     let number = 1;
     while (groups.some((group) => group.description.trim().toLocaleLowerCase("pt-BR") === `grupo ${number}`)) number++;
@@ -34,7 +36,7 @@ export function RoomInventoryFields({ groups, resources, software, catalog, onGr
             <br />Deixe em branco o que não foi verificado. Quantidade cadastrada não comprova quantidade operacional. Validade em branco significa prazo não informado.</InfoTooltip>
       </div>
       <button type="button" className="btn-secondary" onClick={() => onGroups([...groups, {
-        description: nextGroupName(), operatingSystem: "Windows 11", quantity: 1, operationalQuantity: 1, ramGb: 8, storage: "256 GB", graphicsCard: "Integrada", tier: "Basico", dedicatedGpu: false, software: [],
+        description: nextGroupName(), operatingSystem: "Windows 11", quantity: defaultQuantity, operationalQuantity: defaultQuantity, ramGb: 8, storage: "256 GB", graphicsCard: "Integrada", tier: "Basico", dedicatedGpu: false, software: [],
       }])}>Adicionar grupo</button>
     </div>
     {groups.length === 0 && <p className="rounded-control border border-dashed border-line p-4 muted">Nenhum grupo de computadores cadastrado.</p>}

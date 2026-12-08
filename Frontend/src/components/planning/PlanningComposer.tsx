@@ -318,8 +318,8 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
           <button type="button" className="planning-review-capability-summary" aria-label={`Detalhes da capacidade: ${line.capabilityName}`} onClick={() => setReviewDetailId(line.capabilityId)}>
             <span className="planning-review-capability-name"><strong>{line.capabilityName}</strong><span>{formatNumber(line.hours)} h</span></span>
             <span className="planning-review-capability-meta">{line.flexibleEad ? "Sem horário fixo" : `${line.meetings} ${line.meetings === 1 ? "encontro" : "encontros"} · ${preparedDays(line)}`}</span>
-            {!line.flexibleEad && line.dates.length > 0 && <span className="planning-review-capability-dates flex flex-wrap gap-2 text-sm" aria-label="Datas dos encontros">
-              {line.dates.map(day => <time className="planning-date-chip" dateTime={day.date} key={day.date}>{dateLabel(day.date)}</time>)}
+            {!line.flexibleEad && line.dates.length > 0 && <span className="planning-review-capability-dates text-sm" aria-label="Período dos encontros">
+              {dateLabel(line.dates[0].date)}{line.dates.length > 1 ? ` a ${dateLabel(line.dates[line.dates.length - 1].date)}` : ""}
             </span>}
             <span className="planning-review-capability-room">{line.isEad ? "EAD · sem sala" : `Sala sugerida: ${selectedRoom(line)?.name ?? "Nenhuma sala disponível"}`}</span>
           </button>
@@ -369,7 +369,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
             <div className="planning-adjustments">
 
               {!option.flexibleEad && datesFor(line).length > 0 && <details className="planning-all-dates"><summary>Ver todas as datas ({datesFor(line).length})</summary><div className="flex flex-wrap gap-2">{datesFor(line).map(date => <span className="planning-date-chip" key={date}>{dateLabel(date)}</span>)}</div></details>}
-            {!option.isEad && <details className="planning-capability-resources" aria-label="Recursos da capacidade">
+            {!option.isEad && <details open className="planning-capability-resources" aria-label="Recursos da capacidade">
               <summary>Recursos ({line.resources.length})</summary>
               <div className="planning-resource-heading"><button type="button" className="course-secondary" onClick={() => openResource(line, null)}>Novo recurso</button></div>
               {line.resources.length > 0 && <div className="w-full min-w-0 overflow-hidden rounded-panel border border-line">

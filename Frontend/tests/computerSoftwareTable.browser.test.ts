@@ -31,5 +31,9 @@ test("softwares usam tabela, instalação automática, licença expansível e mo
     await waitFor('document.querySelectorAll("[role=dialog]").length === 2');
     await evaluate("adminTest.click('Cancelar')");
     await waitFor('document.querySelectorAll("[role=dialog]").length === 1');
+    await evaluate("adminTest.click('Adicionar grupo')");
+    await waitFor("[...document.querySelectorAll('label')].filter(el => el.textContent.includes('Computadores cadastrados')).length === 2");
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].filter(el => el.textContent.includes('Computadores cadastrados')).at(-1).querySelector('input').value"),
+      await evaluate("[...document.querySelectorAll('label')].find(el => el.textContent.includes('Capacidade de alunos')).querySelector('input').value"));
   } finally { await close(); }
 });

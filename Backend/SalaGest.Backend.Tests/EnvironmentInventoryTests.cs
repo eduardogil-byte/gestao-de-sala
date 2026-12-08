@@ -23,6 +23,35 @@ namespace SalaGest.Backend.Tests;
 
 public sealed class EnvironmentInventoryTests
 {
+    [Fact]
+    public async Task SoftwareEditingIsAdminOnlyAndDeletionPreservesLinks()
+    {
+        await using var host = await InventoryHost.CreateAsync();
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync($"/api/software/{host.SolidWorksId}", new { name = "CAD atualizado" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.DeleteAsync($"/api/software/{host.SolidWorksId}")).StatusCode);
+        host.AsAdmin();
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync($"/api/software/{host.SolidWorksId}", new { name = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync($"/api/software/{host.SolidWorksId}", new { name = "CAD atualizado" })).StatusCode);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var group = new ComputerGroup { RoomId = host.RoomId, Description = "Grupo", Quantity = 10 };
+            db.ComputerGroups.Add(group);
+            await db.SaveChangesAsync();
+            db.GroupSoftware.Add(new GroupSoftware { ComputerGroupId = group.Id, SoftwareId = host.SolidWorksId, InstalledQuantity = 10 });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.DeleteAsync($"/api/software/{host.SolidWorksId}")).StatusCode);
+        var created = await host.Client.PostAsJsonAsync("/api/software", new { name = "Software sem vínculos" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var document = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var id = document.RootElement.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync($"/api/software/{id}", new { name = "CAD atualizado" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"/api/software/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync($"/api/software/{id}")).StatusCode);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

@@ -258,6 +258,37 @@ public static partial class ApiEndpoints
         }).RequireAuthorization("Admin");
         api.MapGet("/software", async (AppDbContext db) =>
             Results.Ok(await db.SoftwareCatalog.OrderBy(s => s.Name).ToListAsync()));
+        api.MapPut("/software/{id:int}", async (int id, SoftwareCreate input, AppDbContext db, ClaimsPrincipal current) =>
+        {
+            var name = input.Name?.Trim();
+            if (name is null || name.Length is < 2 or > 100) return Error("Nome do software inválido");
+            var item = await db.SoftwareCatalog.FindAsync(id);
+            if (item is null) return Results.NotFound();
+            if (await db.SoftwareCatalog.AnyAsync(s => s.Id != id && s.Name.ToUpper() == name.ToUpper()))
+                return Results.Conflict(new ApiError("Software já cadastrado."));
+            var before = new { item.Name };
+            item.Name = name;
+            AuditTrail.Add(db, "Software", id.ToString(), "Alterado", UserId(current), before, new { item.Name });
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException) { return Results.Conflict(new ApiError("Não foi possível atualizar este software.")); }
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+        api.MapDelete("/software/{id:int}", async (int id, AppDbContext db, ClaimsPrincipal current) =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var item = await db.SoftwareCatalog.FindAsync(id);
+            if (item is null) return Results.NotFound();
+            if (await db.GroupSoftware.AnyAsync(s => s.SoftwareId == id) ||
+                await db.AssignmentSoftware.AnyAsync(s => s.SoftwareId == id) ||
+                await db.BookingSoftware.AnyAsync(s => s.SoftwareId == id) ||
+                await db.Set<CapabilitySoftwareRequirement>().AnyAsync(s => s.SoftwareId == id))
+                return Results.Conflict(new ApiError("Este software está em uso e não pode ser excluído do catálogo."));
+            db.SoftwareCatalog.Remove(item);
+            AuditTrail.Add(db, "Software", id.ToString(), "Excluído", UserId(current), new { item.Name }, null);
+            try { await db.SaveChangesAsync(); await transaction.CommitAsync(); }
+            catch (DbUpdateException) { return Results.Conflict(new ApiError("Este software possui vínculos e não pode ser excluído.")); }
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
         api.MapPost("/software", async (SoftwareCreate input, AppDbContext db) =>
         {
             var name = input.Name.Trim();

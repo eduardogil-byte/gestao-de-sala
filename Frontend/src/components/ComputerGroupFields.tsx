@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { RemoveIconButton } from "./RemoveIconButton";
+import { SoftwareEditor } from "./SoftwareEditor";
 import type { ComputerGroup, Software } from "../types";
 import { post } from "../lib/api";
 import { useData } from "../lib/data";
@@ -25,6 +26,7 @@ export function ComputerGroupFields({ group, software, onChange, onRemoveSoftwar
   const [newSoftware, setNewSoftware] = useState<Software[]>([]);
   const [softwareName, setSoftwareName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [editingSoftware, setEditingSoftware] = useState<Software | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [installModes, setInstallModes] = useState<Record<number, string>>(() => Object.fromEntries(group.software.map(item => [item.softwareId, item.installedQuantity === group.quantity ? "all" : "quantity"])));
@@ -97,7 +99,7 @@ export function ComputerGroupFields({ group, software, onChange, onRemoveSoftwar
           const all = installModes[item.softwareId] === "all";
           const expanded = licenseId === item.softwareId;
           return <Fragment key={item.softwareId}><tr className="border-t border-line bg-surface">
-            <th scope="row" className="p-3 font-medium"><button type="button" className="flex min-h-11 items-center gap-2 text-left rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Licença de ${item.name}`} aria-expanded={expanded} onClick={() => setLicenseId(expanded ? null : item.softwareId)}><span className="break-words">{item.name}</span><span aria-hidden="true">{expanded ? "▴" : "▾"}</span></button></th>
+            <th scope="row" className="p-3 font-medium"><button type="button" className="min-h-11 rounded text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Editar software ${item.name}`} onClick={() => setEditingSoftware({ id: item.softwareId, name: item.name })}>{item.name}</button><button type="button" className="flex min-h-11 items-center gap-2 rounded text-sm font-normal text-muted-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Licença de ${item.name}`} aria-expanded={expanded} onClick={() => setLicenseId(expanded ? null : item.softwareId)}>Licença <span aria-hidden="true">{expanded ? "▴" : "▾"}</span></button></th>
             <td className="p-2"><select aria-label={`Instalação de ${item.name}`} className="field min-h-11" value={all ? "all" : "quantity"} onChange={(event) => { setInstallModes(modes => ({ ...modes, [item.softwareId]: event.target.value })); if (event.target.value === "all") change({ installedQuantity: group.quantity }); }}><option value="all">Todos os computadores</option><option value="quantity">Quantidade específica</option></select></td>
             <td className="p-2">{all ? <span className="text-muted-ink">Todos</span> : <input aria-label={`Quantidade de ${item.name}`} className="field min-h-11 w-24" required type="number" min={1} max={group.quantity} step={1} value={item.installedQuantity} onChange={(event) => change({ installedQuantity: Number(event.target.value) })} />}</td>
             <td className="p-2"><input aria-label={`Versão de ${item.name}`} className="field min-h-11 min-w-24" maxLength={80} value={item.version ?? ""} onChange={(event) => change({ version: event.target.value || null })} /></td>
@@ -110,6 +112,11 @@ export function ComputerGroupFields({ group, software, onChange, onRemoveSoftwar
           </Fragment>;
         })}</tbody>
       </table></div>}
+      {editingSoftware && <SoftwareEditor software={editingSoftware} onClose={() => setEditingSoftware(null)} onChanged={async (deleted, name) => {
+        onChange({ software: deleted ? group.software.filter(item => item.softwareId !== editingSoftware.id) : group.software.map(item => item.softwareId === editingSoftware.id ? { ...item, name } : item) });
+        setNewSoftware(items => deleted ? items.filter(item => item.id !== editingSoftware.id) : items.map(item => item.id === editingSoftware.id ? { ...item, name } : item));
+        await reload();
+      }} />}
     </div>
   </div>;
 }
