@@ -470,6 +470,16 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
         {error && <p className="course-error" role="alert">{error}</p>}
         <p>{preview.approved} proposta(s) aprovada(s) · {preview.toCreate} novas ocupações · {preview.onlineMeetings ?? 0} encontros EAD sem sala.</p>
         {preview.existing > 0 && <p>{preview.existing} ocupação(ões) existente(s) serão preservadas.</p>}
+        <section aria-label="Capacidades que serão publicadas" className="rounded-panel border border-line bg-surface p-4 space-y-3 text-ink">
+          <h3 className="font-semibold">Capacidades que serão publicadas</h3>
+          <ul className="divide-y divide-line">
+            {proposals.filter(item => item.status === "Aprovada").map(item => <li key={item.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+              <div className="flex flex-wrap items-start justify-between gap-2"><strong className="min-w-0 break-words">{item.localCapabilityDescription || item.capabilityName || `Capacidade da proposta ${item.id}`}</strong><span className="text-sm tabular-nums">{item.workloadHours == null ? "Horas não informadas" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(item.workloadHours)} h`}</span></div>
+              <p className="text-sm text-muted-ink">{data.assignments.find(assignment => assignment.id === item.assignmentId)?.disciplineName || "UC não informada"} · {className(item.classGroupId)} · {teacherName(item.teacherId)}</p>
+              <p className="text-sm text-muted-ink">{dateBR(item.startDate)} a {dateBR(item.endDate)} · {item.isEad ? "EAD sem sala" : item.roomName || "Sala não informada"}</p>
+            </li>)}
+          </ul>
+        </section>
         <p><span className={`planning-reference-status ${preview.allowed ? "is-confirmed" : "is-warning"}`}>{preview.allowed ? "Pronto para publicar" : "Publicação bloqueada"}</span></p>
         {preview.blocks.map((item, index) => <p className="course-error" role="alert" key={`block-${index}`}>{item}</p>)}
         {preview.warnings.map((item, index) => <p className="planning-reference-tip" role="status" key={`warning-${index}`}>Aviso: {item}</p>)}

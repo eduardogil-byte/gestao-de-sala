@@ -404,7 +404,13 @@ public static partial class ApiEndpoints
             var summary = PedagogicalCatalogRules.SummarizeWorkload(unit.Id, unit.PlannedHours,
                 capabilities.Where(c => c.CurricularUnitId == unit.Id).Select(c => c.RequiredHours), hoursPerShift);
             if (summary.Status is WorkloadStatus.MissingHours or WorkloadStatus.ExcessHours)
-                warnings.Add($"UC {unit.Name}: carga horária das capacidades {summary.Status}; política de bloqueio pendente");
+            {
+                var culture = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+                var catalogSummary = capabilities.Any(c => c.CurricularUnitId == unit.Id)
+                    ? $"as capacidades do catálogo somam {summary.CapabilityHours.ToString("0.##", culture)} h, mas a UC prevê {unit.PlannedHours?.ToString("0.##", culture)} h."
+                    : "ainda não há capacidades cadastradas no catálogo da UC.";
+                warnings.Add($"UC {unit.Name}: {catalogSummary} Capacidades criadas diretamente no planejamento não entram nessa comparação. Este aviso não bloqueia a publicação.");
+            }
         }
         foreach (var group in plan.Proposals.Where(p => p.WorkloadHours != null &&
             p.Status is not (PlanProposalStatus.Retirada or PlanProposalStatus.Rejeitada))
@@ -413,7 +419,7 @@ public static partial class ApiEndpoints
             var unit = units.FirstOrDefault(u => u.Id == group.Key.CurricularUnitId);
             var total = group.Sum(p => p.WorkloadHours!.Value);
             if (unit?.PlannedHours is decimal expected && total != expected)
-                warnings.Add($"Turma {group.Key.ClassGroupId}, UC {unit.Name}: {total:0.##} de {expected:0.##} h distribuídas. Política de bloqueio por CH pendente.");
+                warnings.Add($"Turma {group.Key.ClassGroupId}, UC {unit.Name}: o planejamento distribui {total:0.##} h, mas a UC prevê {expected:0.##} h. Confira as horas planejadas. Este aviso não bloqueia a publicação.");
         }
         foreach (var proposal in plan.Proposals.Where(p => p.Status == PlanProposalStatus.Aprovada))
         {

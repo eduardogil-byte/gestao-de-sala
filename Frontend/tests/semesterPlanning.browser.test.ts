@@ -26,7 +26,8 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
     await reply(`/api/semester-plans/${id}`, { id, semesterId: id, published: false, revision: 1, proposals: [
       { id: id * 10, assignmentId: 30, teacherId: "t0", classGroupId: 20, curricularUnitId: 40,
         curricularCapabilityId: null, roomName: marker, status, startDate: "2027-01-01", endDate: "2027-01-02",
-        roomId: 10, shiftId: 1, shiftName: "Manhã", rejectionReason: null },
+        roomId: 10, shiftId: 1, shiftName: "Manhã", rejectionReason: null,
+        localCapabilityDescription: `Capacidade ${marker}`, workloadHours: 120 },
     ] });
     await waitFor(`adminTest.pending.some(r => r.path === '/api/semester-plans/${id}/history')`);
     await reply(`/api/semester-plans/${id}/history`, []);
@@ -98,6 +99,23 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
       await reply('/api/semester-plans/1', { id: 1, semesterId: 1, proposals: [] });
       await waitFor("document.body.innerText.includes('não corresponde')");
       assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b => ['Aprovar', 'Criar planejamento', 'Conferir publicação'].includes(b.textContent.trim()))"), false);
+    });
+    await t.test("publicação identifica a capacidade aprovada e mantém o resumo legível nos dois temas", async () => {
+      await reset(); await select(1); await load(1, 'Banco de Dados', 'Aprovada');
+      await evaluate("adminTest.click('Conferir publicação')");
+      await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/publish-preview')");
+      await reply('/api/semester-plans/1/publish-preview', { allowed: true, revision: 1, proposalCount: 1,
+        approved: 1, toCreate: 1, existing: 0, blocks: [], warnings: [], checks: [], signature: "assinatura-A" });
+      await waitFor('!!document.querySelector("section[aria-label=\\"Capacidades que serão publicadas\\"]")');
+      const text = await evaluate<string>('document.querySelector("section[aria-label=\\"Capacidades que serão publicadas\\"]").innerText');
+      assert.match(text, /Capacidade Banco de Dados/);
+      assert.match(text, /120 h/);
+      for (const theme of ["light", "dark"]) for (const width of [375, 1366]) {
+        await evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
+        await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
+        assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), true);
+      }
+      await evaluate("adminTest.click('Cancelar')");
     });
     await t.test("prévia de publicação antiga não habilita publicação no novo semestre", async () => {
       await reset(); await select(1); await load(1, 'Proposta 1', 'Aprovada');

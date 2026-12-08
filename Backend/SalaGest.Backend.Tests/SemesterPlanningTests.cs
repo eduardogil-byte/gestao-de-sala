@@ -21,6 +21,30 @@ namespace SalaGest.Backend.Tests;
 public sealed class SemesterPlanningTests
 {
     [Fact]
+    public async Task PublicationWarningExplainsCatalogWorkloadWithoutBlocking()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        var plan = await host.CreatePlan();
+        host.AsTeacher();
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared",
+            PreparedInput(host, capabilities, "2027-03-01"))).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var assignment = await db.Assignments.Include(item => item.CurricularUnit).SingleAsync(item => item.Id == host.AssignmentId);
+            assignment.CurricularUnit!.PlannedHours = 120;
+            await db.SaveChangesAsync();
+        }
+        var preview = await host.Preview(plan);
+        var warnings = preview.GetProperty("warnings").EnumerateArray().Select(item => item.GetString()!).ToArray();
+        Assert.Contains(warnings, text => text.Contains("catálogo somam 12 h") && text.Contains("UC prevê 120 h") && text.Contains("criadas diretamente no planejamento"));
+        Assert.DoesNotContain(warnings, text => text.Contains("MissingHours") || text.Contains("política de bloqueio pendente"));
+        Assert.True(preview.GetProperty("allowed").GetBoolean());
+    }
+
+    [Fact]
     public async Task EmptyPlanHistoryIsAvailableOnlyToLinkedInstructor()
     {
         await using var host = await Host.CreateAsync();
