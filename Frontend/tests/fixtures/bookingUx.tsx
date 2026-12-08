@@ -10,6 +10,7 @@ const today = new Date().getDay();
 const catalog: Record<string, unknown> = {
   "/api/rooms": [], "/api/software": [{ id: 1, name: "CAD" }, { id: 2, name: "Simulador" }],
   "/api/teachers": [], "/api/semesters": [],
+  "/api/resource-catalog": [{ id: 7, name: "Máquina reta", category: "Costura", active: true }],
   "/api/shifts": [{ id: 1, name: "Manhã", startsAt: "08:00:00", endsAt: "12:00:00" }, { id: 2, name: "Tarde", startsAt: "13:00:00", endsAt: "17:00:00" }],
   "/api/classes": [{ id: 20, name: "Turma A", students: 20, semesterId: 1, shiftId: 1 }],
   "/api/assignments": [{ id: 1, classGroupId: 20, teacherId: "teacher", semesterId: 1, curricularUnitId: 40, weekday: today, preferredShiftId: 1, endedAtUtc: null }],

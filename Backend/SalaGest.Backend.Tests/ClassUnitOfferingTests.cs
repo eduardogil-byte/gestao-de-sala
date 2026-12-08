@@ -122,7 +122,9 @@ public sealed class ClassUnitOfferingTests
             Assert.Single(await db.Occupations.Where(x => x.ClassGroupId == id).ToListAsync());
             Assert.Single(await db.ScheduleUnitPlans.Where(x => x.ClassGroupId == id).ToListAsync());
             Assert.False(await db.Bookings.AnyAsync(x => x.ClassGroupId == nextId));
-            Assert.False(await db.Assignments.AnyAsync(x => x.ClassGroupId == nextId));
+            var responsibility = Assert.Single(await db.Assignments.Where(x => x.ClassGroupId == nextId).ToListAsync());
+            Assert.Null(responsibility.Weekday);
+            Assert.Equal(host.TeacherId, responsibility.TeacherId);
             Assert.False(await db.Occupations.AnyAsync(x => x.ClassGroupId == nextId));
             Assert.False(await db.ScheduleUnitPlans.AnyAsync(x => x.ClassGroupId == nextId));
             db.Classes.Add(new ClassGroup { Name = "Duplicada sem código", ContinuityId = continuityId, SemesterId = semesterId, Students = 25 });
@@ -150,7 +152,7 @@ public sealed class ClassUnitOfferingTests
         foreach (var invalid in new[] {
             request with { SemesterId = -1 }, request with { CourseModuleId = host.WrongModuleId },
             request with { ShiftId = -1 }, request with { Teachers = [new(host.ForeignUnitId, host.TeacherId)] },
-            request with { Teachers = [new(host.PresentialUnitId, host.UnqualifiedTeacherId)] },
+            request with { Teachers = [new(host.PresentialUnitId, "missing-teacher")] },
             request with { Teachers = [new(host.PresentialUnitId, host.TeacherId), new(host.PresentialUnitId, host.TeacherId)] }
         }) Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/classes/{id}/continue", invalid)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"/api/classes/{id}/continue", request with { SemesterId = host.SemesterId })).StatusCode);
@@ -725,7 +727,7 @@ public sealed class ClassUnitOfferingTests
     }
 
     [Fact]
-    public async Task QualifiedTeacherCanBeAssignedWithoutSchedulingOrPhysicalRoom()
+    public async Task InstructorCanBeAssignedWithoutQualificationSchedulingOrPhysicalRoom()
     {
         await using var host = await Host.CreateAsync();
         host.As("Admin");
@@ -741,9 +743,10 @@ public sealed class ClassUnitOfferingTests
         var teachers = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
             $"/api/classes/{id}/units/{host.EadUnitId}/eligible-teachers");
         Assert.Contains(teachers.EnumerateArray(), x => x.GetProperty("teacherId").GetString() == host.TeacherId);
-        Assert.DoesNotContain(teachers.EnumerateArray(), x => x.GetProperty("teacherId").GetString() == host.UnqualifiedTeacherId);
+        Assert.Contains(teachers.EnumerateArray(), x => x.GetProperty("teacherId").GetString() == host.UnqualifiedTeacherId &&
+            x.GetProperty("qualificationWarning").GetBoolean());
         var path = $"/api/classes/{id}/units/{host.EadUnitId}/teacher";
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(path,
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path,
             new ClassUnitTeacherInput(host.UnqualifiedTeacherId))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PutAsJsonAsync(
             $"/api/classes/{id}/units/99999/teacher", new ClassUnitTeacherInput(host.TeacherId))).StatusCode);
@@ -751,7 +754,7 @@ public sealed class ClassUnitOfferingTests
             new ClassUnitTeacherInput(host.TeacherId))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await host.Client.DeleteAsync(
             $"/api/teachers/{host.TeacherId}/pedagogical-profile/courses/{host.CourseId}/curricular-units/{host.EadUnitId}")).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync(path,
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path,
             new ClassUnitTeacherInput(host.TeacherId))).StatusCode);
         var details = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/classes/{id}/units");
         Assert.Contains(details.GetProperty("units").EnumerateArray(), x =>
@@ -760,10 +763,12 @@ public sealed class ClassUnitOfferingTests
             x.GetProperty("eadScheduleMode").GetString() == "SemHorarioFixo");
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Empty(await db.Assignments.ToListAsync());
+        var active = Assert.Single(await db.Assignments.Where(a => a.EndedAtUtc == null).ToListAsync());
+        Assert.Equal(host.TeacherId, active.TeacherId);
+        Assert.Null(active.Weekday);
         Assert.Empty(await db.Bookings.ToListAsync());
         Assert.Empty(await db.WeeklyClasses.ToListAsync());
-        Assert.Single(await db.AuditEntries.Where(x => x.EntityType == "ClassUnitOffering").ToListAsync());
+        Assert.Equal(2, await db.AuditEntries.CountAsync(x => x.EntityType == "ClassUnitOffering"));
         host.As("Professor");
         var teacherView = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/classes/{id}/units");
         Assert.All(teacherView.GetProperty("units").EnumerateArray(), x =>

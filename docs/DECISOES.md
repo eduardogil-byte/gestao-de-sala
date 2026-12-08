@@ -28,7 +28,6 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 | --- | --- | --- |
 | D-01 | Capacidade semestral do ambiente | 400h por turno ou 400h por ambiente? |
 | D-02 | Conflito docente e CH inconsistente | Bloquear ou avisar? Bloquear publicação com UC incompleta? |
-| D-03 | Horas para indicadores | CH exata da capacidade ou turnos/dias arredondados? |
 | D-04 | Carga docente | 800h é limite geral ou varia por vínculo? |
 | D-05 | Calendário | Datas oficiais e calendários particulares por turma? |
 | D-06 | CPF e LGPD | É indispensável? Quem consulta/exporta? Exige avaliação do DPO. |
@@ -80,6 +79,106 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - A gravação conjunta é transacional, exige confirmação de currículo e de turno, revalida a prévia dos vínculos e registra auditoria. Reservas, atribuições, ocupações, planejamentos e ofertas anteriores mantêm seus dados e horários.
 - Complementa DC-11 e DC-12: o fluxo que altera somente o turno continua dedicado e não salva nome ou código. Nenhuma migration é necessária.
 
+## DC-15 — Simplificação do catálogo pedagógico (2026-11-27)
+
+- **Situação:** confirmada por pedido explícito do responsável pelo projeto.
+- Cadastros e edições do catálogo abrem em modal. Conteúdos relacionados das capacidades são opcionais no frontend e no backend; descrição e CH positiva continuam obrigatórias.
+- A interface não solicita ordem: novas entradas recebem a maior ordem do curso/UC mais 1, começando em 1. Edições preservam a ordem atual. Para compatibilidade, clientes anteriores que enviam ordem explícita continuam sujeitos às validações e índices únicos existentes.
+- O catálogo mostra a comparação de CH sem selecionar turno nem simular encontros. O turno permanece na turma. O endpoint de resumo aceita ausência de duração, retornando `hoursPerShift` e `requiredMeetings` nulos; consultas antigas com duração mantêm a estimativa parametrizada.
+- O PDF do coordenador, página 4, seção 3.3, define 4 h como padrão configurável, não constante universal; RN-04, página 6, usa teto(CH ÷ horas por turno). Essa parametrização é preservada.
+- Exemplos de entrada usam números inteiros (12 e 40), sem restringir nem arredondar CH fracionárias válidas já suportadas. Não há migration nem alteração de reservas, turnos cadastrados, vínculos ou permissões.
+
+## DC-16 — Turmas, instrutores e calendário do MVP (2026-11-28)
+
+- Pedido explícito do responsável pelo projeto. A falta de habilitação gera aviso ao atribuir ou continuar uma turma. A conta deve ter o papel Professor.
+- O responsável da UC usa a atribuição docente existente, com dia opcional. Datas são definidas na reserva ou proposta. Ao definir um horário pela atribuição antiga, o vínculo sem dia é encerrado e o histórico é preservado.
+- A troca de responsável encerra as atribuições ativas do instrutor anterior. Ocupações confirmadas mantêm os dados originais. A continuidade cria vínculos para os instrutores escolhidos no semestre de destino.
+- A mudança da UC para EAD impede novas ocupações físicas. Ocupações anteriores permanecem até decisão explícita.
+- O calendário é acessível em cada semestre. Admin registra feriados, recessos, planejamento e outros dias não letivos. Instrutor consulta os semestres das próprias turmas. Descrição vazia recebe o nome do tipo.
+- Propostas de atribuições sem dia repetem o dia da semana da primeira aula. Reservas, publicação e indicadores descontam o calendário institucional.
+- Referências do escopo do coordenador, página 8, RF-P01, RF-P03 e RF-P06, e página 6, RN-15 e RN-17.
+
+## DC-17 — Planejamento Semestral do MVP (2026-11-29)
+
+- Complemento solicitado: no Planejamento, turno sem horas pedagógicas configuradas usa 4 h por encontro. Valores personalizados prevalecem; o padrão não altera registros existentes no banco.
+
+- Pedido explícito do responsável: instrutor distribui CH por capacidade, informa recursos adicionais, início e dias; Admin revisa, aprova, rejeita, retira rejeitadas e publica complementações.
+- A CH informada pertence à proposta; não altera o catálogo. O cálculo usa as horas pedagógicas configuradas do turno e o calendário da turma. O último encontro pode ter CH pedagógica parcial, mas a ocupação física continua sendo do turno inteiro.
+- Publicadas permanecem imutáveis. Novas propostas complementam o mesmo semestre; somente novas aprovadas são publicadas. Retirada e substituição preservam dados, decisões e auditoria. Uma aprovada ainda não publicada pode ser rejeitada com motivo para correção.
+- EAD usa encontros próprios, sem criar RoomOccupation. Horário EAD definido participa dos conflitos de instrutor/turma; EAD sem horário não bloqueia turno. Reservas anteriores não são liberadas automaticamente.
+- A interface publica exclusivamente pelo Planejamento Semestral; a grade semanal é visualização e a geração é uma simulação avançada. O endpoint antigo é preservado para clientes legados somente enquanto não existir planejamento no semestre; criado o planejamento, ele recusa a publicação paralela.
+- A diferença entre CH distribuída e prevista continua como aviso (D-02); conflitos permanecem bloqueantes. Não se decidiu um limite universal docente nem se alterou a metodologia dos indicadores (D-03/D-04).
+- Referências: PDF do coordenador, p. 6 RN-04/05/09/17/18; p. 8 RF-P02/03/04/05, RF-I01/04; p. 25 D-02/D-03/D-08.
+
+## DC-18 — Avisos técnicos nas reservas (2026-11-29)
+
+- Pedido explícito do responsável: falta de recursos exigidos pela UC/capacidade, lugares, computadores ou licenças não impede a confirmação de uma reserva cotidiana após aceite explícito dos avisos.
+- A classificação de compatibilidade e os detalhes das insuficiências permanecem visíveis. O aceite usa a confirmação técnica existente e é registrado na auditoria; informações de quantidade não comprovadas nesses itens também exigem aceite.
+- Sala inativa, tipo de ambiente incompatível, conflitos de sala/instrutor/turma, calendário, datas e autorizações continuam sujeitos às validações existentes. A regra não altera a publicação do planejamento semestral nem o banco.
+
+## DC-19 — Avisos técnicos também no planejamento (2026-11-29)
+
+- Pedido explícito do responsável: reservas e planejamento permitem continuar após aceite dos avisos de recursos da UC/capacidade, lugares, computadores, configuração, softwares/licenças, tipo de ambiente e disponibilidade desconhecida de projetor/computador do instrutor.
+- Complementa DC-18. O planejamento exige aceite dos avisos atuais ao salvar/enviar e novamente ao publicar, com registro na auditoria. A classificação técnica continua orientando a escolha; conflito de horário, sala inativa, calendário e autorização permanecem bloqueantes. Sem alteração no banco.
+
+## DC-20 — Simplificação do Planejamento Semestral (2026-11-29)
+
+- **Situação:** confirmada por solicitação explícita do responsável pelo projeto; complemento da Etapa 3.
+- O semestre fica no topo e vale para toda a tela. Planejamentos são agrupados por turma, UC e instrutor; cada capacidade informa seus dias e recursos.
+- Os recursos catalogados da UC/capacidade preenchem o planejamento com a maior quantidade exigida por item. O instrutor pode ajustar ou remover esses itens somente na proposta. As exigências técnicas restantes, permissões, calendário e conflitos continuam validados.
+- Novas propostas guardam a escolha completa dos recursos; propostas existentes continuam herdando os requisitos anteriores até serem corrigidas. Reservas e catálogo não mudam. A migration `PlanningCapabilityResourceOverrides` acrescenta o indicador dessa escolha, com padrão falso para preservar os registros existentes.
+
+## DC-21 — Capacidades adicionadas pelo instrutor (2026-11-29)
+
+- **Situação:** confirmada por solicitação explícita do responsável pelo projeto; complemento da Etapa 3.
+- O instrutor pode acrescentar uma capacidade com descrição e CH somente ao planejamento, inclusive quando a UC não tem capacidades cadastradas. Dias, recursos, calendário, conflitos e aprovação/publicação seguem o fluxo existente.
+- Após salvar, pode solicitar o cadastro da capacidade e sua CH na UC. Somente Admin aprova ou recusa; essa decisão é independente da aprovação das aulas e pode ocorrer após a publicação. Sem solicitação/aprovação, o catálogo permanece intacto.
+- Na aprovação, uma capacidade com a mesma descrição normalizada e CH é reutilizada. Se a CH cadastrada for diferente, a operação é recusada sem sobrescrever o catálogo. O vínculo de cadastro não muda requisitos ou encontros de propostas existentes.
+- Solicitações de propostas retiradas/substituídas não podem ser aprovadas. Auditoria e histórico são preservados. A migration aditiva `PlanningLocalCapabilities` foi gerada pelo EF; sua aplicação e a validação em SQL Server ficam pendentes do ambiente autorizado.
+
+## DC-22 — Datas escolhidas no planejamento (2026-11-30)
+
+- **Situação:** confirmada pelo responsável pelo projeto ao autorizar a simplificação do Novo planejamento.
+- Cada capacidade pode usar datas avulsas escolhidas no calendário, com quantidade de encontros calculada pela CH e pelas horas pedagógicas do turno. A recorrência por dias da semana permanece disponível.
+- Complemento solicitado: cada capacidade possui seu próprio início. Os dias da semana ficam sempre visíveis; a prévia leve do backend mostra as datas sugeridas durante o preenchimento e abre o calendário com elas marcadas, permitindo substituí-las.
+- As datas devem ser letivas, pertencer ao semestre e respeitar o dia fixo da atribuição e a sequência entre capacidades. O último encontro pode ter CH parcial. EAD sem horário fixo continua sem datas e sem sala.
+- Datas explícitas ficam em `PlanProposalMeeting` desde o rascunho, sem criar ocupações. Envio, aprovação e publicação revalidam o calendário e a distribuição de horas; a publicação ocupa exatamente essas datas, sem duplicar encontros. Propostas antigas sem encontros salvos mantêm o cálculo recorrente existente.
+- A escolha de sala usa cartões com disponibilidade e compatibilidade, preservando conflitos bloqueantes e aceite explícito dos avisos técnicos. Reservas cotidianas e o catálogo não mudam. Sem migration ou alteração de esquema.
+
+## DC-23 — Disponibilidade do instrutor nas sugestões do planejamento (2026-12-01)
+
+- **Situação:** confirmada por pedido explícito do responsável pelo projeto.
+- As sugestões de datas do Planejamento Semestral desconsideram horários já ocupados pelo instrutor. A checagem usa o intervalo do turno, responsabilidades efetivas dos empréstimos aprovados e encontros EAD publicados com horário definido; reservas canceladas e encontros EAD sem horário não bloqueiam o instrutor. Conflitos de turma continuam bloqueantes.
+- O calendário de escolha mantém as datas ocupadas visíveis e indisponíveis para seleção, com o motivo acessível. A consulta é vinculada à atribuição ativa e autorizada, sem expor dados de outras turmas ou instrutores.
+- Datas manuais conflitantes são recusadas. A conferência não avança para a escolha de sala quando há impedimentos. As datas efetivamente conferidas são guardadas nos novos rascunhos estruturados e revalidadas no envio, aprovação e publicação; nenhuma ocupação é criada antes da publicação.
+- Não altera reservas existentes, recorrências antigas nem a estrutura do banco. Usa `PlanProposalMeeting` existente, sem migration. Referência: complemento da Etapa 3 e solicitação de 01/12/2026.
+
+## D-03 — Horas físicas nos indicadores de ocupação (2026-12-03)
+
+- **Situação:** confirmada pelo responsável pelo projeto nesta data; pendência D-03 encerrada.
+- **Decisão:** manter as horas físicas de ocupação dos ambientes como referência para os indicadores de semana, mês e semestre, considerando a duração dos turnos inteiros efetivamente ocupados no período. A carga horária pedagógica da capacidade permanece separada.
+- **Exemplo:** uma capacidade de 70 h distribuída em 18 encontros de um turno de 4 h mantém 70 h pedagógicas e representa 72 h de ocupação física, mesmo que o último encontro tenha apenas 2 h pedagógicas.
+- **Motivo:** o ambiente fica reservado durante o turno inteiro. O percentual de ocupação continua usando as horas físicas ocupadas dentro da oferta, divididas pela capacidade física do mesmo período; as exclusões de calendário e os turnos ofertados são preservados.
+- **Impacto:** formaliza o cálculo existente dos indicadores de ocupação (SG-23), sem alteração de código, banco, reservas ou CH do catálogo. Resolve a alternativa apresentada no PDF do coordenador, páginas 19 e 25, em favor das horas físicas.
+
 ## Como registrar novas decisões
 
 Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), responsável pela decisão, regra, motivo e Issues afetadas. **Não mudar o status para Confirmada por dedução.**
+
+## Matrícula do docente
+
+- Data: 2026-11-30. Situação: **Proposta** (aguarda confirmação do responsável pelo produto).
+- A edição de nome, e-mail e matrícula do docente é restrita ao Admin. A matrícula é opcional (pedido do produto em 2026-11-30), texto de até 30 caracteres e única quando informada. Trocar o e-mail muda o login e encerra as sessões do docente.
+- Em aberto: formato oficial e inclusão na importação/exportação. A migration `TeacherRegistrationNumber` precisa ser aplicada no ambiente autorizado.
+
+## Planejamento — formulário e modais (2026-12-02)
+
+- **Confirmada pelo responsável:** Criar planejamento abre Escolher a UC e recolhe Meus planejamentos. Trocar UC e avançar/voltar continuam na página.
+- Nova capacidade, filtros, detalhes, novo recurso e detalhes do recurso usam modais. Remover recurso usa lixeira sem confirmação e altera apenas o preenchimento atual.
+- A descrição das capacidades cadastradas pode ser ajustada na proposta, preservando o vínculo e os requisitos da capacidade original. O catálogo da UC não é modificado. Inclusão no catálogo continua restrita às capacidades adicionais e depende da decisão do Admin.
+- Aprovação, publicação, calendário, conflitos e permissões mantêm as validações existentes. Sem mudança no esquema do banco.
+
+## Troca de sala — aceite de avisos técnicos (2026-12-06)
+
+- **Confirmada pelo responsável:** a troca de sala, inclusive de dias consecutivos, segue o aceite de avisos técnicos das reservas e do planejamento. Compatibilidade orienta a escolha; limitações técnicas não impedem a transferência após aceite explícito dos avisos atuais, registrado no histórico.
+- Sala inativa, conflitos, autorização e demais impedimentos existentes continuam bloqueantes. Nos dias consecutivos, a transferência permanece integral e transacional. Sem mudança no banco.

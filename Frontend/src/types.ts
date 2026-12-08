@@ -4,7 +4,7 @@ export type User = {
   email: string;
   roles: string[];
 };
-export type Teacher = { id: string; displayName: string; email: string | null };
+export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null };
 export type Shift = {
   id: number;
   name: string;
@@ -36,7 +36,7 @@ export type WorkloadSummary = {
   status: "Undefined" | "Balanced" | "MissingHours" | "ExcessHours";
   missingHours: number;
   excessHours: number;
-  hoursPerShift: number;
+  hoursPerShift: number | null;
   requiredMeetings: number | null;
 };
 export type Software = { id: number; name: string };
@@ -246,6 +246,7 @@ export type Booking = {
   id: number;
   version: string;
   turnExceptionConfirmed: boolean;
+  noSpecialRequirements?: boolean;
   teacherId: string;
   classGroupId: number | null;
   curricularUnitId?: number | null;
@@ -270,7 +271,10 @@ export type Booking = {
   reason: string;
   lessonPlanLink: string | null;
   approvedRoomId: number | null;
+  occurrences?: { id: number; roomId: number; roomName: string; startsAt: string; endsAt: string;
+    dayStatus: string; cancelledAtUtc: string | null }[];
   softwareIds: number[];
+  resources?: { resourceCatalogItemId: number; name: string; category: string; quantity: number }[];
 };
 export type ConflictInfo = {
   id: number;
@@ -291,6 +295,12 @@ export type Suggestion = {
   compatible: boolean;
   incompatibility: string | null;
   technicalClassification?: "Compatible" | "Partial" | "Incompatible";
+  technicalExceptionAvailable?: boolean;
+  active?: boolean;
+  kind?: Room["kind"];
+  hasProjector?: boolean;
+  hasTeacherComputer?: boolean;
+  resources?: { name: string; quantity: number; operationalQuantity: number | null }[];
   technicalFindings?: { requirement: string; status: string; detail: string }[];
   calendarBlockedCount?: number;
   availabilityReason?: string | null;
@@ -300,6 +310,7 @@ export type Suggestion = {
   conflicts: ConflictInfo[];
   computerGroups: {
     quantity: number;
+    operationalQuantity?: number | null;
     ramGb: number;
     tier: string;
     software: { name: string; installedQuantity: number }[];
@@ -365,6 +376,9 @@ export type Usage = {
   rooms: { roomId: number; occurrences: number; hours: number }[];
 };
 export type RoomOption = {
+  technicalExceptionAvailable?: boolean;
+  technicalReasons?: string[];
+  unavailableDates?: string[];
   id: number;
   name: string;
   location: string;

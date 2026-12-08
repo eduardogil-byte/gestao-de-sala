@@ -427,7 +427,7 @@ public sealed class TeachingAssignmentTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.Assignments.Add(new TeachingAssignment { ClassGroupId = host.OtherClassId,
                 TeacherId = host.TeacherId, CurricularUnitId = host.UnitId,
-                DisciplineName = "Desenho", PreferredShiftId = host.ShiftId });
+                  DisciplineName = "Desenho", Weekday = 3 });
             await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
         }
     }

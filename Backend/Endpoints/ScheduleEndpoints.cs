@@ -105,6 +105,9 @@ public static partial class ApiEndpoints
         api.MapPost("/schedules/{id:int}/publish", async (int id, AppDbContext db) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            // Compatibilidade para grades antigas. Semestres com planejamento usam exclusivamente suas propostas.
+            if (await db.Schedules.AnyAsync(s => s.Id == id && db.SemesterPlans.Any(p => p.SemesterId == s.SemesterId)))
+                return Results.Conflict(new ApiError("Publique as propostas pelo Planejamento Semestral. A geração avançada é uma simulação."));
             var schedule = await db.Schedules.Include(s => s.Semester)
                 .Include(s => s.WeeklyClasses).ThenInclude(w => w.Shift)
                 .Include(s => s.WeeklyClasses).ThenInclude(w => w.Assignment)
@@ -133,6 +136,9 @@ public static partial class ApiEndpoints
             foreach (var weekly in schedule.WeeklyClasses)
             {
                 var classId = weekly.Assignment.ClassGroupId;
+                if (await db.ClassUnitOfferings.AnyAsync(o => o.ClassGroupId == classId &&
+                    o.CurricularUnitId == weekly.Assignment.CurricularUnitId && o.DeliveryMode == UnitDeliveryMode.Ead))
+                    return Results.Conflict(new ApiError("UC em EAD. Revise a grade antes de publicar ocupações físicas."));
                 var key = (classId, weekly.Weekday);
                 if (!calendars.TryGetValue(key, out var eligible))
                 {
@@ -175,11 +181,9 @@ public static partial class ApiEndpoints
             {
                 if (plan.TeacherId != plan.Offering.TeacherId || string.IsNullOrWhiteSpace(plan.TeacherId))
                     return Results.Conflict(new ApiError("Instrutor da oferta mudou após a geração"));
-                if (!await db.TeacherCourseQualifications.AnyAsync(x => x.TeacherId == plan.TeacherId &&
-                    x.CourseId == plan.Offering.ClassGroup.CourseId) ||
-                    !await db.TeacherUnitQualifications.AnyAsync(x => x.TeacherId == plan.TeacherId &&
-                    x.CurricularUnitId == plan.CurricularUnitId))
-                    return Results.Conflict(new ApiError("Habilitação docente mudou após a geração"));
+                if (!await db.UserRoles.AnyAsync(x => x.UserId == plan.TeacherId &&
+                    db.Roles.Any(r => r.Id == x.RoleId && r.Name == "Professor")))
+                    return Results.Conflict(new ApiError("Instrutor não encontrado"));
                 var offer = plan.Offering;
                 if (offer.ClassGroup.SemesterId != schedule.SemesterId ||
                     offer.ClassGroup.CourseModuleId != offer.CurricularUnit.CourseModuleId ||

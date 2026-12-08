@@ -16,8 +16,8 @@ test("agenda renderiza três visões e restringe seleção de instrutor ao admin
     assert.match(teacher, /Semana/);
     assert.match(teacher, /Mês/);
     assert.match(teacher, /Semestre/);
-    assert.doesNotMatch(teacher, /Instrutor<\/span>/);
+    assert.doesNotMatch(teacher, /role="combobox"/);
     assert.match(admin, /Agenda dos Instrutores/);
-    assert.match(admin, /Instrutor<\/span>/);
+    assert.match(admin, /role="combobox"/);
   } finally { await server.close(); }
 });

@@ -368,8 +368,8 @@ public static partial class ApiEndpoints
                 warnings.Add($"A data inicial não é elegível para aula presencial ({startCalendar.Reason}); o bloco começa no próximo encontro elegível");
         }
         var operatingShift = destinationRoom is null || shift is null ? null :
-            await db.RoomOperatingShifts.AsNoTracking().FirstOrDefaultAsync(x =>
-                x.SemesterId == semester.Id && x.RoomId == destinationRoom.Id && x.ShiftId == shift.Id);
+            (await OperatingShiftRules.ForRoom(db, semester.Id, destinationRoom.Id))
+                .FirstOrDefault(x => x.ShiftId == shift.Id);
         if (operatingShift is null)
             blocks.Add("Turno não configurado como oferecido pelo ambiente no semestre");
         else if (offerAssignments.Any(a => a.Weekday is int offeredWeekday &&

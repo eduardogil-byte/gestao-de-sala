@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { CalendarCheck2, Sparkles, Send, AlertTriangle } from "lucide-react";
+import { CalendarCheck2, Sparkles, AlertTriangle } from "lucide-react";
 import { useData } from "../lib/data";
 import { post, put, read } from "../lib/api";
 import { dayNames, hour, resultMessage } from "../lib/utils";
-import { Badge, Card, Empty, Field, FilterBar, Notice, SectionHeading, Title, useConfirmation } from "../components/UI";
+import { Badge, Card, Empty, Field, FilterBar, Notice, SectionHeading, Title } from "../components/UI";
 import type { ScheduleDetails, User } from "../types";
 
 export function Schedules({
@@ -11,15 +11,16 @@ export function Schedules({
   reloadAgenda,
   initialSemesterId = "",
   embedded = false,
+  onOpenPlanning,
 }: {
   user: User;
   reloadAgenda: () => Promise<void>;
   initialSemesterId?: string;
   embedded?: boolean;
+  onOpenPlanning?: () => void;
 }) {
   const admin = user.roles.includes("Admin");
   const { data, reload } = useData();
-  const ask = useConfirmation();
   const [semesterId, setSemesterId] = useState(initialSemesterId);
   const selectedSemester = useRef(initialSemesterId);
   const suggestionRequest = useRef(0);
@@ -89,30 +90,6 @@ export function Schedules({
       setBusy(false);
     }
   }
-  async function publish() {
-    if (
-      !selected ||
-      !details ||
-      String(details.semesterId) !== semesterId ||
-      !await ask({ title: "Publicar grade", message: "Os encontros presenciais serão adicionados à agenda; a programação EAD permanece sem sala física. A grade publicada não será substituída.", confirmLabel: "Publicar grade" }) ||
-      selectedSemester.current !== String(details.semesterId)
-    )
-      return;
-    setBusy(true);
-    setError("");
-    setSuccess("");
-    try {
-      await post(`/schedules/${selected}/publish`);
-      await reload();
-      setDetails(await read(`/schedules/${selected}`));
-      await reloadAgenda();
-      setSuccess("Grade publicada! As aulas foram adicionadas à agenda.");
-    } catch (e) {
-      setError(resultMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
   async function suggest(planId: number, meetingId: number | null, from = "") {
     if (!selected || !details || String(details.semesterId) !== semesterId) return;
     const requestId = ++suggestionRequest.current;
@@ -171,8 +148,8 @@ export function Schedules({
   return (
     <>
       {!embedded && <Title
-        title="Geração de grade"
-        subtitle="Organize instrutores, turmas e salas sem conflitos de turno."
+        title="Geração avançada"
+        subtitle="Simule uma distribuição automática. A agenda confirmada e a publicação ficam no Planejamento Semestral."
       />}
       {embedded && <SectionHeading title="Grade semestral gerada"
         subtitle="Revise a distribuição automática, ajuste encontros pontuais e publique somente uma proposta completa." />}
@@ -285,18 +262,10 @@ export function Schedules({
                 {admin && details.status === "Rascunho" && (
                   <button
                     className="btn-primary"
-                    disabled={
-                      busy ||
-                      String(details.semesterId) !== semesterId ||
-                      details.unallocatedMeetings > 0 ||
-                      details.unitPlans?.some((plan) => plan.pendingReason ||
-                        plan.unallocatedHours == null || plan.unallocatedHours > 0) ||
-                      details.lessons.length === 0 && !(details.unitPlans?.length)
-                    }
-                    onClick={() => void publish()}
+                    disabled={busy || !onOpenPlanning}
+                    onClick={onOpenPlanning}
                   >
-                    <Send size={15} />
-                    Publicar grade
+                    Abrir Planejamento Semestral
                   </button>
                 )}
               </div>
@@ -324,7 +293,7 @@ export function Schedules({
                 </FilterBar>
                 <p className="text-sm text-muted-ink">Situação: <strong className="text-ink">{details.status === "Publicada" ? "Publicada" :
                   details.unallocatedMeetings ? "Com pendências" : "Pronta para aprovação"}</strong>.
-                  A revisão da grade gerada é feita antes do comando Publicar; as propostas institucionais acima mantêm seu fluxo de aprovação próprio.</p>
+                  Esta simulação não ocupa ambientes. Prepare as propostas por capacidade no Planejamento Semestral para revisão e publicação.</p>
                 {visiblePlans.map((plan) => <article key={plan.id}
                   className="rounded-xl border border-line p-3 space-y-2 text-sm">
                   <p className="font-semibold text-ink">{plan.className} · {plan.unitName}</p>

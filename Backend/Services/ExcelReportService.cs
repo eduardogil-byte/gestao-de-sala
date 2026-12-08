@@ -211,7 +211,7 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
                 Teacher = x.Assignment.Teacher.DisplayName, Class = x.Assignment.ClassGroup.Name,
                 Course = x.Assignment.ClassGroup.Course!.Name, UC = x.Assignment.CurricularUnit!.Name,
                 Capability = x.CurricularCapability == null ? null : x.CurricularCapability.Description,
-                Room = x.Room.Name, Shift = x.Shift.Name, x.StartDate, x.EndDate, x.Status,
+                Room = x.Room == null ? "Sem sala (EAD)" : x.Room.Name, Shift = x.Shift.Name, x.StartDate, x.EndDate, x.Status,
                 x.DecidedAtUtc, x.RejectionReason, x.SemesterPlan.Published })
             .ToListAsync(ct);
         Limit(rows.Count);

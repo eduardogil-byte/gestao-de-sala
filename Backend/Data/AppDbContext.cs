@@ -53,6 +53,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<AppUser>().Property(x => x.DisplayName).HasMaxLength(120);
         b.Entity<AppUser>().Property(x => x.Cpf).HasMaxLength(11);
         b.Entity<AppUser>().HasIndex(x => x.Cpf).IsUnique().HasFilter("[Cpf] IS NOT NULL");
+        b.Entity<AppUser>().Property(x => x.RegistrationNumber).HasMaxLength(30);
+        b.Entity<AppUser>().HasIndex(x => x.RegistrationNumber).IsUnique()
+            .HasFilter("[RegistrationNumber] IS NOT NULL");
         b.Entity<AppUser>().Property(x => x.Education).IsRequired().HasMaxLength(2000);
         b.Entity<AppUser>().Property(x => x.TechnicalSkills).IsRequired().HasMaxLength(2000);
         b.Entity<AppUser>().Property(x => x.ProfessionalKnowledge).IsRequired().HasMaxLength(2000);
@@ -169,7 +172,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             { x.ClassGroupId, x.TeacherId, x.CurricularUnitId, x.Weekday, x.PreferredShiftId })
             .IsUnique().HasFilter("[CurricularUnitId] IS NOT NULL AND [EndedAtUtc] IS NULL");
         b.Entity<TeachingAssignment>().ToTable(t => t.HasCheckConstraint("CK_Assignments_PedagogicalSlot",
-            "[CurricularUnitId] IS NULL OR ([Weekday] IS NOT NULL AND [Weekday] BETWEEN 1 AND 5 AND [PreferredShiftId] IS NOT NULL)"));
+            "[CurricularUnitId] IS NULL OR [Weekday] IS NULL OR ([Weekday] BETWEEN 1 AND 5 AND [PreferredShiftId] IS NOT NULL)"));
         b.Entity<Semester>().Property(x => x.Name).HasMaxLength(100);
 
         b.Entity<GroupSoftware>().HasKey(x => new { x.ComputerGroupId, x.SoftwareId });
@@ -180,6 +183,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             .HasForeignKey(x => x.CurricularCapabilityId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<AssignmentSoftware>().HasKey(x => new { x.TeachingAssignmentId, x.SoftwareId });
         b.Entity<BookingSoftware>().HasKey(x => new { x.BookingRequestId, x.SoftwareId });
+        b.Entity<BookingResourceRequirement>().HasKey(x => new { x.BookingRequestId, x.ResourceCatalogItemId });
+        b.Entity<BookingResourceRequirement>().HasOne(x => x.Booking).WithMany(x => x.Resources)
+            .HasForeignKey(x => x.BookingRequestId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<BookingResourceRequirement>().HasOne(x => x.ResourceCatalogItem).WithMany()
+            .HasForeignKey(x => x.ResourceCatalogItemId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<BookingResourceRequirement>().ToTable(t => t.HasCheckConstraint(
+            "CK_BookingResourceRequirement_Quantity", "[Quantity] > 0 AND [Quantity] <= 100000"));
         b.Entity<TeacherAvailability>().HasIndex(x => new { x.TeacherId, x.Weekday, x.ShiftId }).IsUnique();
         b.Entity<RoomOccupation>().HasIndex(x => new { x.RoomId, x.StartsAt, x.EndsAt });
         b.Entity<RoomOccupation>().HasOne(x => x.ScheduleUnitMeeting).WithMany()
@@ -207,6 +217,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<PlanProposal>().Property(x => x.DecidedById).HasMaxLength(450);
         b.Entity<PlanProposal>().Property(x => x.RejectionReason).HasMaxLength(500);
         b.Entity<PlanProposal>().HasIndex(x => new { x.SemesterPlanId, x.Status });
+        b.Entity<PlanProposal>().Property(x => x.WorkloadHours).HasPrecision(9, 2);
+        b.Entity<PlanProposal>().Property(x => x.LocalCapabilityDescription).HasMaxLength(300);
+        b.Entity<PlanProposal>().HasOne<CurricularCapability>().WithMany()
+            .HasForeignKey(x => x.RegisteredCapabilityId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanProposalResource>().HasKey(x => new { x.PlanProposalId, x.ResourceCatalogItemId });
+        b.Entity<PlanProposalResource>().HasOne<PlanProposal>().WithMany(x => x.Resources)
+            .HasForeignKey(x => x.PlanProposalId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanProposalResource>().HasOne(x => x.ResourceCatalogItem).WithMany()
+            .HasForeignKey(x => x.ResourceCatalogItemId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanProposalMeeting>().HasOne(x => x.Proposal).WithMany(x => x.Meetings)
+            .HasForeignKey(x => x.PlanProposalId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanProposalMeeting>().Property(x => x.Hours).HasPrecision(9, 2);
+        b.Entity<PlanProposalMeeting>().HasIndex(x => new { x.PlanProposalId, x.Date }).IsUnique();
         b.Entity<RoomOccupation>().HasIndex(x => new { x.TeacherId, x.StartsAt, x.EndsAt });
         b.Entity<RoomLoan>().HasIndex(x => x.RoomOccupationId);
         b.Entity<UserNotification>().HasIndex(x => new { x.UserId, x.CreatedAtUtc });

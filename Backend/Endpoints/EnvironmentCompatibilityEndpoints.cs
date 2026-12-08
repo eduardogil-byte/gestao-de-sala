@@ -126,7 +126,7 @@ public static partial class ApiEndpoints
         foreach (var resource in input.Resources)
         {
             if (string.IsNullOrWhiteSpace(resource.Name) || resource.Name.Trim().Length > 120 ||
-                string.IsNullOrWhiteSpace(resource.Type) || resource.Type.Trim().Length > 80 ||
+                resource.Type is null || (resource.ResourceCatalogItemId is null && string.IsNullOrWhiteSpace(resource.Type)) || resource.Type.Trim().Length > 80 ||
                 resource.Quantity is < 1 or > 100000 ||
                 !keys.Add((NormalizeInventoryKey(resource.Name), NormalizeInventoryKey(resource.Type))))
                 return "Recurso exigido inválido ou repetido";

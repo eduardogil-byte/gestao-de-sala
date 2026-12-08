@@ -254,6 +254,10 @@ namespace SalaGest.Api.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("RegistrationNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("nvarchar(max)");
 
@@ -282,6 +286,10 @@ namespace SalaGest.Api.Migrations
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex")
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
+
+                    b.HasIndex("RegistrationNumber")
+                        .IsUnique()
+                        .HasFilter("[RegistrationNumber] IS NOT NULL");
 
                     b.ToTable("AspNetUsers", (string)null);
                 });
@@ -393,6 +401,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<bool>("NeedsTeacherComputer")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("NoSpecialRequirements")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -443,6 +454,27 @@ namespace SalaGest.Api.Migrations
                     b.HasIndex("TeacherId");
 
                     b.ToTable("Bookings");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.BookingResourceRequirement", b =>
+                {
+                    b.Property<int>("BookingRequestId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ResourceCatalogItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.HasKey("BookingRequestId", "ResourceCatalogItemId");
+
+                    b.HasIndex("ResourceCatalogItemId");
+
+                    b.ToTable("BookingResourceRequirement", t =>
+                        {
+                            t.HasCheckConstraint("CK_BookingResourceRequirement_Quantity", "[Quantity] > 0 AND [Quantity] <= 100000");
+                        });
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.BookingSoftware", b =>
@@ -1065,6 +1097,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<int>("AssignmentId")
                         .HasColumnType("int");
 
+                    b.Property<int>("CatalogRequestStatus")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -1086,11 +1121,27 @@ namespace SalaGest.Api.Migrations
                     b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
 
+                    b.Property<bool>("FlexibleEad")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsEad")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("LocalCapabilityDescription")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<bool>("NeedsStudentComputers")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("RegisteredCapabilityId")
+                        .HasColumnType("int");
+
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<int>("RoomId")
+                    b.Property<int?>("RoomId")
                         .HasColumnType("int");
 
                     b.Property<int>("SemesterPlanId")
@@ -1105,11 +1156,23 @@ namespace SalaGest.Api.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<bool>("UseResourceOverrides")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("WeekdaysMask")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("WorkloadHours")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AssignmentId");
 
                     b.HasIndex("CurricularCapabilityId");
+
+                    b.HasIndex("RegisteredCapabilityId");
 
                     b.HasIndex("RoomId");
 
@@ -1118,6 +1181,51 @@ namespace SalaGest.Api.Migrations
                     b.HasIndex("SemesterPlanId", "Status");
 
                     b.ToTable("PlanProposals");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposalMeeting", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly?>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Hours")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
+                    b.Property<int>("PlanProposalId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlanProposalId", "Date")
+                        .IsUnique()
+                        .HasFilter("[Date] IS NOT NULL");
+
+                    b.ToTable("PlanProposalMeeting");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposalResource", b =>
+                {
+                    b.Property<int>("PlanProposalId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ResourceCatalogItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.HasKey("PlanProposalId", "ResourceCatalogItemId");
+
+                    b.HasIndex("ResourceCatalogItemId");
+
+                    b.ToTable("PlanProposalResource");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.ResourceCatalogItem", b =>
@@ -1799,7 +1907,7 @@ namespace SalaGest.Api.Migrations
 
                     b.ToTable("Assignments", t =>
                         {
-                            t.HasCheckConstraint("CK_Assignments_PedagogicalSlot", "[CurricularUnitId] IS NULL OR ([Weekday] IS NOT NULL AND [Weekday] BETWEEN 1 AND 5 AND [PreferredShiftId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Assignments_PedagogicalSlot", "[CurricularUnitId] IS NULL OR [Weekday] IS NULL OR ([Weekday] BETWEEN 1 AND 5 AND [PreferredShiftId] IS NOT NULL)");
                         });
                 });
 
@@ -1994,6 +2102,25 @@ namespace SalaGest.Api.Migrations
                     b.Navigation("CurricularUnit");
 
                     b.Navigation("Teacher");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.BookingResourceRequirement", b =>
+                {
+                    b.HasOne("SalaGest.Api.Models.BookingRequest", "Booking")
+                        .WithMany("Resources")
+                        .HasForeignKey("BookingRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SalaGest.Api.Models.ResourceCatalogItem", "ResourceCatalogItem")
+                        .WithMany()
+                        .HasForeignKey("ResourceCatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+
+                    b.Navigation("ResourceCatalogItem");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.BookingSoftware", b =>
@@ -2232,11 +2359,15 @@ namespace SalaGest.Api.Migrations
                         .HasForeignKey("CurricularCapabilityId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("SalaGest.Api.Models.CurricularCapability", null)
+                        .WithMany()
+                        .HasForeignKey("RegisteredCapabilityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("SalaGest.Api.Models.Room", "Room")
                         .WithMany()
                         .HasForeignKey("RoomId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("SalaGest.Api.Models.SemesterPlan", "SemesterPlan")
                         .WithMany("Proposals")
@@ -2259,6 +2390,34 @@ namespace SalaGest.Api.Migrations
                     b.Navigation("SemesterPlan");
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposalMeeting", b =>
+                {
+                    b.HasOne("SalaGest.Api.Models.PlanProposal", "Proposal")
+                        .WithMany("Meetings")
+                        .HasForeignKey("PlanProposalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Proposal");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposalResource", b =>
+                {
+                    b.HasOne("SalaGest.Api.Models.PlanProposal", null)
+                        .WithMany("Resources")
+                        .HasForeignKey("PlanProposalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SalaGest.Api.Models.ResourceCatalogItem", "ResourceCatalogItem")
+                        .WithMany()
+                        .HasForeignKey("ResourceCatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ResourceCatalogItem");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.RoomLoan", b =>
@@ -2568,6 +2727,8 @@ namespace SalaGest.Api.Migrations
 
             modelBuilder.Entity("SalaGest.Api.Models.BookingRequest", b =>
                 {
+                    b.Navigation("Resources");
+
                     b.Navigation("Software");
                 });
 
@@ -2608,6 +2769,13 @@ namespace SalaGest.Api.Migrations
                     b.Navigation("Capabilities");
 
                     b.Navigation("ResourceRequirements");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanProposal", b =>
+                {
+                    b.Navigation("Meetings");
+
+                    b.Navigation("Resources");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.Room", b =>

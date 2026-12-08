@@ -4,7 +4,7 @@
 **Estado:** regras confirmadas nas conversas e requisitos do escopo SENAI 1.0. Se houver conflito, consulte `DECISOES.md` e não resolva uma decisão institucional por conta própria.
 
 ## Conceitos
-- **Curso → Módulo → Unidade Curricular (UC) → Capacidade:** hierarquia pedagógica. Capacidade tem descrição, conteúdos e carga horária; requisitos de ambiente serão vinculados em tarefas posteriores.
+- **Curso → Módulo → Unidade Curricular (UC) → Capacidade:** hierarquia pedagógica. Capacidade tem descrição, conteúdos opcionais e carga horária; requisitos de ambiente serão vinculados em tarefas posteriores.
 - **Habilitação docente:** o professor pode ministrar um curso/UC/capacidade (SG-10). **Atribuição:** o professor foi designado para uma UC de determinada turma e período (SG-11). Não são sinônimos.
 - **Reserva/alocação:** ocupação de um ambiente em datas e turnos, sempre conferindo conflitos antes de confirmar.
 - **Turno:** unidade de ocupação cotidiana acordada para o MVP, com duração configurável; não codificar quatro horas como constante universal.
@@ -12,6 +12,7 @@
 ## Regras de reservas e turmas — decisões confirmadas pelo projeto
 1. Turmas já possuem dias/turnos de aula definidos pela instituição. O SalaGest distribui os **ambientes**, não gera toda a grade escolar do zero.
 2. Uma turma pode ter vários professores e utilizar salas distintas ao longo do semestre. Não vincular uma turma permanentemente a uma sala nem a um único professor.
+   A quantidade de alunos da reserva inicia com o total da turma e pode ser ajustada entre 1 e 500. O ajuste vale somente para a reserva e não altera o cadastro da turma.
 3. O professor escolhe datas, dias da semana, período e sala; o sistema mostra as opções **ordenadas por adequação**, incluindo opções ocupadas ou inadequadas com explicação explícita. Mostrar alternativas não é autorização para confirmar um conflito.
 4. Antes de confirmar, verificar disponibilidade efetiva, número de alunos, recursos e compatibilidade técnica. **Jamais aceitar duas ocupações confirmadas para mesmo ambiente/data/turno.** Proteger também contra operações simultâneas no backend/banco.
 5. Na recorrência, indicar datas indisponíveis, responsável e turma; solicitar confirmação explícita para reservar somente as datas livres. Mostrar as ocorrências propostas e a última data efetiva.
@@ -26,10 +27,12 @@
 4. Não apagar a ocupação original, não gerar dupla ocupação e registrar os envolvidos e alterações.
 
 ## Regras pedagógicas — escopo SENAI
+No catálogo, a ordem de novos módulos e capacidades é gerada pelo servidor, começando em 1 dentro de cada curso/UC e seguindo a maior ordem existente. A edição sem ordem explícita preserva a posição atual. O catálogo compara CH sem exigir turno; turnos pertencem às turmas. A estimativa de encontros usa duração parametrizada quando solicitada no contexto apropriado.
+
 1. Uma UC possui CH prevista; capacidades possuem CH necessárias positivas. Mostrar `Balanced`, `MissingHours`, `ExcessHours` ou `Undefined` conforme o contrato existente. A regra de bloquear **publicação** com horas inconsistentes ainda depende da política institucional.
-2. Dias/encontros estimados = teto(CH da capacidade ÷ horas por turno), utilizando a duração configurada. Distinguir CH pedagógica de horas físicas ocupadas por turnos arredondados; metodologia de indicadores ainda está em aberto.
+2. Dias/encontros estimados = teto(CH da capacidade ÷ horas por turno), utilizando a duração configurada. A CH pedagógica permanece separada das horas físicas de ocupação. Conforme a decisão D-03, os indicadores de semana, mês e semestre usam a duração dos turnos inteiros efetivamente ocupados no período: uma capacidade de 70 h em 18 turnos de 4 h representa 72 h de ocupação física. O percentual considera somente as horas físicas ocupadas dentro da oferta e a capacidade física do mesmo período, preservando as regras de calendário e turnos ofertados.
 3. Checar se o professor está habilitado para a UC da atribuição e **alertar** quando não estiver cadastrada no perfil. Ausência de habilitação não é prova de incapacidade; não atribuir habilitação automaticamente.
-4. O ambiente deve ser classificado como compatível, parcial ou incompatível a partir dos requisitos efetivos da atividade × recursos disponíveis, incluindo quantidade, softwares e especificações críticas. A política de aceitar incompatibilidade para reserva ainda requer definição.
+4. O ambiente deve ser classificado como compatível, parcial ou incompatível a partir dos requisitos efetivos da atividade × recursos disponíveis, incluindo quantidade, softwares e especificações críticas. Nas reservas e no planejamento semestral, inadequações de recursos da UC/capacidade, lugares, computadores/configuração, softwares/licenças, tipo de ambiente e disponibilidade desconhecida de projetor/computador do instrutor permitem continuar após aceite explícito dos avisos atuais (DC-18/DC-19). Conflitos, sala inativa e autorização continuam bloqueantes.
 5. Feriados, recessos e dias não letivos oficiais devem ser desconsiderados do calendário de encontros presenciais conforme o calendário válido da turma.
 6. Conflito de **ambiente** é bloqueante. Conflito de **professor** requer decisão institucional específica (bloqueio ou alerta).
 

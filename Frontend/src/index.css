@@ -9,12 +9,13 @@
   --color-muted-ink: #b5c5dc;
   --color-line: #344760;
   --color-focus: #69b5ff;
+  --color-action: #7dd3fc;
   --color-remove-ink: #fda4af;
   --color-remove-soft: #3d2536;
   --color-remove-line: #925264;
-  --color-shift-morning: #edaa65;
-  --color-shift-afternoon: #be987a;
-  --color-shift-night: #688cc7;
+  --color-shift-morning: #46b8d4;
+  --color-shift-afternoon: #f6b44c;
+  --color-shift-night: #b49bea;
   --color-shift-other: #b39cdd;
   --color-shift-free: #273c56;
   --radius-panel: .875rem;
@@ -43,9 +44,9 @@
   --color-ink: #17243a;
   --color-muted-ink: #52647d;
   --color-line: #cbd6e5;
-  --color-shift-morning: #c17c3d;
-  --color-shift-afternoon: #936347;
-  --color-shift-night: #24466b;
+  --color-shift-morning: #007c9e;
+  --color-shift-afternoon: #a66300;
+  --color-shift-night: #7052aa;
   --color-shift-other: #79619b;
   --color-shift-free: #e3e9f1;
   --shadow-soft: 0 8px 28px rgba(14, 23, 42, .08);
@@ -142,6 +143,11 @@ button:disabled {
   }
 }
 @layer components {
+  .catalog-link {
+    @apply inline-flex min-h-11 items-center rounded-control font-semibold hover:underline;
+    color: var(--color-action);
+    overflow-wrap: anywhere;
+  }
   .card {
     @apply bg-surface border border-line rounded-panel shadow-soft;
   }
@@ -220,3 +226,14 @@ button:disabled {
 :root:not([data-theme="light"]) .app-workspace :is(.bg-violet-50, .bg-violet-50\/60) { background-color: #282748; }
 :root:not([data-theme="light"]) .app-workspace :is(.bg-sky-50\/70, .bg-sky-50\/50) { background-color: #153857; }
 :root:not([data-theme="light"]) .app-workspace .bg-slate-50\/60 { background-color: var(--color-surface); }
+.instructor-schedule-group[open] > summary .instructor-group-expand,
+.instructor-schedule-group:not([open]) > summary .instructor-group-collapse {
+  display: none;
+}
+.instructor-activity-label { display: block; min-width: 0; }
+.instructor-activity-label > :is(strong, .instructor-activity-room) {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

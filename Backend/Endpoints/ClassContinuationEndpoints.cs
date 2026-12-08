@@ -35,17 +35,14 @@ public static partial class ApiEndpoints
                 return Error("Selecione um módulo do curso da turma.");
             var units = await db.CurricularUnits.AsNoTracking().Where(x => x.CourseModuleId == moduleId)
                 .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToListAsync();
-            var unitIds = units.Select(x => x.Id).ToArray();
-            var teachers = await db.TeacherUnitQualifications.AsNoTracking()
-                .Where(x => unitIds.Contains(x.CurricularUnitId) &&
-                    db.TeacherCourseQualifications.Any(q => q.TeacherId == x.TeacherId && q.CourseId == source.CourseId) &&
-                    db.UserRoles.Any(r => r.UserId == x.TeacherId &&
-                        db.Roles.Any(role => role.Id == r.RoleId && role.Name == "Professor")))
-                .OrderBy(x => x.Teacher.DisplayName)
-                .Select(x => new { x.CurricularUnitId, x.TeacherId, x.Teacher.DisplayName }).ToListAsync();
+            var teachers = await db.Users.AsNoTracking().Where(x => db.UserRoles.Any(r => r.UserId == x.Id &&
+                db.Roles.Any(role => role.Id == r.RoleId && role.Name == "Professor")))
+                .OrderBy(x => x.DisplayName).Select(x => new { TeacherId = x.Id, x.DisplayName }).ToListAsync();
+            var qualifications = await db.TeacherUnitQualifications.AsNoTracking()
+                .Select(q => new { q.TeacherId, q.CurricularUnitId }).ToListAsync();
             return Results.Ok(units.Select(x => new { CurricularUnitId = x.Id, x.Code, x.Name,
-                Teachers = teachers.Where(t => t.CurricularUnitId == x.Id)
-                    .Select(t => new { t.TeacherId, t.DisplayName }) }));
+                Teachers = teachers.Select(t => new { t.TeacherId, t.DisplayName,
+                    QualificationWarning = !qualifications.Any(q => q.TeacherId == t.TeacherId && q.CurricularUnitId == x.Id) }) }));
         }).RequireAuthorization("Admin");
 
         app.MapPost("/api/classes/{id:int}/continue", async (int id, ClassContinuationCreate input,
@@ -76,12 +73,9 @@ public static partial class ApiEndpoints
                 return Error("Selecione no máximo um instrutor por UC do módulo escolhido.");
             foreach (var teacher in teachers)
             {
-                if (!await db.TeacherUnitQualifications.AnyAsync(x => x.TeacherId == teacher.TeacherId &&
-                        x.CurricularUnitId == teacher.CurricularUnitId) ||
-                    !await db.TeacherCourseQualifications.AnyAsync(x => x.TeacherId == teacher.TeacherId && x.CourseId == source.CourseId) ||
-                    !await db.UserRoles.AnyAsync(x => x.UserId == teacher.TeacherId &&
+                if (!await db.UserRoles.AnyAsync(x => x.UserId == teacher.TeacherId &&
                         db.Roles.Any(r => r.Id == x.RoleId && r.Name == "Professor")))
-                    return Error("Instrutor não habilitado para o curso e a UC selecionada.");
+                    return Error("Instrutor não encontrado.");
             }
             var previousOffers = await db.ClassUnitOfferings.AsNoTracking().Where(x =>
                 x.ClassGroupId == id && unitIds.Contains(x.CurricularUnitId)).ToListAsync();
@@ -97,6 +91,8 @@ public static partial class ApiEndpoints
                         TeacherId = teachers.Find(x => x.CurricularUnitId == unitId)?.TeacherId };
                 }).ToList() };
             db.Classes.Add(item);
+            foreach (var offering in item.UnitOfferings.Where(x => x.TeacherId is not null))
+                await SetOfferingTeacher(db, offering, offering.TeacherId!);
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             { return CatalogConflict("A turma já foi cadastrada ou continuada neste semestre. Atualize a lista."); }

@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SalaGest.Api.Contracts;
 using SalaGest.Api.Data;
 using SalaGest.Api.Endpoints;
 using SalaGest.Api.Models;
@@ -70,38 +71,34 @@ public sealed class AuthenticationPermissionTests
     public async Task AdminBookingRequiresProfessorAndPreservesResponsibleTeacher()
     {
         await using var host = await Host.Create();
-        using (var scope = host.App.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.Shifts.Add(new SchoolShift { Name = "Manhã", StartsAt = new TimeOnly(8, 0), EndsAt = new TimeOnly(12, 0) });
-            await db.SaveChangesAsync();
-        }
-        var booking = new
-        {
-            startsAt = DateTime.Today.AddDays(7).AddHours(8).ToString("s"),
-            endsAt = DateTime.Today.AddDays(7).AddHours(12).ToString("s"),
-            students = 20, studentsPerComputer = 1, minTier = 1, softwareIds = Array.Empty<int>(),
-            reason = "Aula", needsProjector = false, needsTeacherComputer = false,
-            needsStudentComputers = false
-        };
-        await host.Login("admin");
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings", booking)).StatusCode);
+        var day = DateTime.Today.AddDays(7);
+        var startsAt = day.AddHours(8);
+        var endsAt = day.AddHours(12);
         string teacherId;
         string adminId;
+        BookingCreate booking;
         using (var scope = host.App.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
             teacherId = (await users.FindByEmailAsync("teacher@example.test"))!.Id;
             adminId = (await users.FindByEmailAsync("admin@example.test"))!.Id;
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var shift = new SchoolShift { Name = "Manhã", StartsAt = new(8, 0), EndsAt = new(12, 0) };
+            var semester = new Semester { Name = "Teste", StartDate = DateOnly.FromDateTime(day.AddDays(-7)), EndDate = DateOnly.FromDateTime(day.AddDays(7)) };
+            var course = new Course { Code = "T", NormalizedCode = "T", Name = "Teste", NormalizedName = "TESTE" };
+            var module = new CourseModule { Course = course, Name = "Módulo", NormalizedName = "MÓDULO", Order = 1 };
+            var unit = new CurricularUnit { CourseModule = module, Code = "U", NormalizedCode = "U", Name = "UC", NormalizedName = "UC" };
+            var group = new ClassGroup { Name = "Turma", Semester = semester, Course = course, CourseModule = module, Shift = shift, Students = 20 };
+            db.ClassUnitOfferings.Add(new ClassUnitOffering { ClassGroup = group, CurricularUnit = unit, TeacherId = teacherId, DeliveryMode = UnitDeliveryMode.Presencial });
+            await db.SaveChangesAsync();
+            booking = new(group.Id, startsAt, endsAt, 20, false, false, false, HardwareTier.Basico, [], "Aula", null, CurricularUnitId: unit.Id);
         }
+        await host.Login("admin");
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings", booking)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings",
-            new { booking.startsAt, booking.endsAt, booking.students, booking.studentsPerComputer,
-                booking.minTier, booking.softwareIds, booking.reason, booking.needsProjector,
-                booking.needsTeacherComputer, booking.needsStudentComputers, teacherId = adminId })).StatusCode);
+            booking with { TeacherId = adminId })).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync("/api/bookings",
-            new { booking.startsAt, booking.endsAt, booking.students, booking.studentsPerComputer,
-                booking.minTier, booking.softwareIds, booking.reason, booking.needsProjector,
-                booking.needsTeacherComputer, booking.needsStudentComputers, teacherId })).StatusCode);
+            booking with { TeacherId = teacherId })).StatusCode);
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -110,9 +107,7 @@ public sealed class AuthenticationPermissionTests
         }
         await host.Login("teacher");
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync("/api/bookings",
-            new { booking.startsAt, booking.endsAt, booking.students, booking.studentsPerComputer,
-                booking.minTier, booking.softwareIds, booking.reason, booking.needsProjector,
-                booking.needsTeacherComputer, booking.needsStudentComputers, teacherId = adminId })).StatusCode);
+            booking with { TeacherId = adminId })).StatusCode);
     }
     [Fact]
     public async Task DevelopmentBootstrapCreatesAdminButNeverPromotesExistingProfessor()
@@ -172,6 +167,62 @@ public sealed class AuthenticationPermissionTests
         Assert.Equal(new[] { "Professor" }, await users.GetRolesAsync(created));
         await host.Login("new");
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync("/api/auth/register", input)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AdminUpdatesTeacherRegistrationDataAndEmailBecomesLogin()
+    {
+        await using var host = await Host.Create();
+        string teacherId, adminId, rolelessId;
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            teacherId = (await users.FindByEmailAsync("teacher@example.test"))!.Id;
+            adminId = (await users.FindByEmailAsync("admin@example.test"))!.Id;
+            rolelessId = (await users.FindByEmailAsync("roleless@example.test"))!.Id;
+        }
+        var path = $"/api/teachers/{teacherId}";
+        var input = new { name = " Docente Editado ", email = "edited@example.test", registrationNumber = " 12345 " };
+        await host.Login("teacher");
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(path, input)).StatusCode);
+        var teacherToken = host.Client.DefaultRequestHeaders.Authorization;
+        await host.Login("admin");
+        foreach (var invalid in new object[]
+        {
+            new { name = " ", input.email, input.registrationNumber },
+            new { input.name, email = "invalido", input.registrationNumber },
+            new { input.name, input.email, registrationNumber = new string('1', 31) }
+        })
+            Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(path, invalid)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync(path,
+            new { input.name, email = "admin@example.test", input.registrationNumber })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PutAsJsonAsync($"/api/teachers/{rolelessId}", input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PutAsJsonAsync($"/api/teachers/{adminId}", input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path, input)).StatusCode);
+        var listed = (await host.Client.GetFromJsonAsync<JsonElement>("/api/teachers")).EnumerateArray().Single();
+        Assert.Equal("Docente Editado", listed.GetProperty("displayName").GetString());
+        Assert.Equal("edited@example.test", listed.GetProperty("email").GetString());
+        Assert.Equal("12345", listed.GetProperty("registrationNumber").GetString());
+        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync("/api/auth/register",
+            new { name = "Outro", email = "other@example.test", password = "SalaGest123!" })).StatusCode);
+        string otherId;
+        using (var scope = host.App.Services.CreateScope())
+        {
+            otherId = (await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().FindByEmailAsync("other@example.test"))!.Id;
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(adminId, (await db.AuditEntries.SingleAsync(x => x.EntityType == "Teacher")).ActorId);
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync($"/api/teachers/{otherId}",
+            new { name = "Outro", email = "other@example.test", registrationNumber = "12345" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync($"/api/teachers/{otherId}",
+            new { name = "Outro", email = "other@example.test", registrationNumber = "  " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync($"/api/teachers/{otherId}",
+            new { name = "Outro", email = "other@example.test" })).StatusCode);
+        host.Client.DefaultRequestHeaders.Authorization = teacherToken;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+        await host.Login("edited");
+        var teacherView = (await host.Client.GetFromJsonAsync<JsonElement>("/api/teachers")).EnumerateArray().First();
+        Assert.Equal(JsonValueKind.Null, teacherView.GetProperty("registrationNumber").ValueKind);
     }
 
     [Fact]

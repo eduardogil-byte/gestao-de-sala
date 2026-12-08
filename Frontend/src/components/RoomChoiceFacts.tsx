@@ -1,0 +1,22 @@
+import { Check, MapPin, Monitor, TriangleAlert, Users } from "lucide-react";
+import "./room-choice.css";
+
+export function RoomChoiceFacts({ location, seats, computers, availability, free, partial = false, warning, resources = [] }: {
+  location?: string; seats?: number; computers?: number | null; availability: string; free: boolean; partial?: boolean;
+  warning?: string; resources?: { label: string; met: boolean }[];
+}) {
+  return <>
+    {location && <span className="flex items-start gap-1.5 text-sm text-muted-ink"><MapPin size={15} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{location}</span></span>}
+    <span className={`room-choice-status ${free ? "is-free" : partial ? "is-partial" : "is-unavailable"}`}>
+      {free ? <Check size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}{availability}
+    </span>
+    {(seats != null || computers != null) && <span className="flex flex-wrap gap-3 rounded-control border border-line bg-canvas p-3 text-sm text-ink">
+      {seats != null && <span className="flex items-center gap-2"><Users size={18} aria-hidden="true" /><span><strong className="text-lg tabular-nums">{seats}</strong> lugares</span></span>}
+      {computers != null && <span className="flex items-center gap-2"><Monitor size={18} aria-hidden="true" /><span><strong className="text-lg tabular-nums">{computers}</strong> PCs disponíveis</span></span>}
+    </span>}
+    {resources.length > 0 && <span className="flex flex-wrap gap-2">{resources.slice(0, 3).map((resource, index) => <span key={`${resource.label}-${index}`} className={`room-choice-resource ${resource.met ? "is-free" : "is-partial"}`}>
+      {resource.met ? <Check size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{resource.label}
+    </span>)}{resources.length > 3 && <span className="self-center text-sm text-muted-ink">+{resources.length - 3} nos detalhes</span>}</span>}
+    {warning ? <span className="room-choice-warning"><TriangleAlert size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{warning}</span></span> : <span className="flex items-center gap-2 text-sm text-ink"><Check size={16} aria-hidden="true" />Atende aos recursos pedidos</span>}
+  </>;
+}

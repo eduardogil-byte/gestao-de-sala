@@ -1,4 +1,4 @@
-import { agendaPath, datesBetween, isAgendaOccupation } from "./roomTimeline.ts";
+import { agendaPath, consecutiveSlots, datesBetween, isAgendaOccupation } from "./roomTimeline.ts";
 import { nextDate, resultMessage } from "./utils.ts";
 import type { AgendaOccupation, Assignment, Semester, Shift } from "../types";
 
@@ -58,6 +58,29 @@ function minute(value: string) {
 export function teacherActivities(items: AgendaOccupation[], teacherId: string) {
   return [...new Map(items.filter((item) => item.actualTeacherId === teacherId && item.kind !== "Bloqueio")
     .map((item) => [item.id, item])).values()];
+}
+
+// Reuse the timeline safeguards, while preserving room and curricular changes.
+export function instructorSlots(dates: string[], items: AgendaOccupation[], shiftId: number) {
+  const slots = new Map<string, AgendaOccupation[]>();
+  for (const item of items.filter(item => item.shiftId === shiftId)) {
+    const key = `0|${item.date}|${shiftId}`;
+    slots.set(key, [...(slots.get(key) ?? []), item]);
+  }
+  return consecutiveSlots(dates, slots, 0, shiftId).flatMap(group => {
+    if (group.dates.length === 1) return [group];
+    const result: typeof group[] = [];
+    for (const item of group.items) {
+      const last = result.at(-1);
+      const previous = last?.items.at(-1);
+      if (last && previous && previous.roomId === item.roomId &&
+        previous.curricularUnitId === item.curricularUnitId && previous.curricularUnitName === item.curricularUnitName &&
+        previous.curricularCapabilityDescription === item.curricularCapabilityDescription) {
+        last.dates.push(item.date); last.items.push(item);
+      } else result.push({ dates: [item.date], items: [item] });
+    }
+    return result;
+  });
 }
 
 export function teacherWorkload(items: AgendaOccupation[], shifts: Shift[], teacherId: string) {

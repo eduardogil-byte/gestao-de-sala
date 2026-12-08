@@ -1,0 +1,10 @@
+import { SearchCombobox } from "./SearchCombobox";
+
+export function InstructorSearch({ teachers, value, onChange, label = "Buscar instrutor", disabled = false, showAllOnFocus = false }: {
+  teachers: { id: string; displayName: string }[]; value: string; onChange: (id: string) => void;
+  label?: string; disabled?: boolean; showAllOnFocus?: boolean;
+}) {
+  return <SearchCombobox options={teachers} value={value} onChange={onChange} label={label}
+    disabled={disabled} showAllOnFocus={showAllOnFocus} placeholder="Nome do instrutor"
+    clearLabel="Limpar instrutor" resultsLabel="Instrutores encontrados" emptyMessage="Nenhum instrutor encontrado." />;
+}

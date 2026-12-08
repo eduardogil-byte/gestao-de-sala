@@ -13,7 +13,7 @@ public record ClassCalendarExceptionInput(AcademicDayKind Kind, string? Descript
 public record ClassCalendarExceptionResponse(int ClassGroupId, DateOnly Date,
     AcademicDayKind Kind, string Description);
 public record CalendarDateResult(DateOnly Date, AcademicDayKind Kind, bool CountsAsPresential,
-    string Reason);
+    string Reason, bool Unavailable = false, string? AvailabilityReason = null);
 public record CalendarPreviewResponse(int SemesterId, int? ClassGroupId, DateOnly From,
     DateOnly To, int WeekdaysMask, IReadOnlyList<CalendarDateResult> Dates,
     int PresentialMeetings, int EadMeetings, int ExcludedDates,

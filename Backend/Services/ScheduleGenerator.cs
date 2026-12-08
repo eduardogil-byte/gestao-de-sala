@@ -14,7 +14,10 @@ public sealed class ScheduleGenerator(AppDbContext db)
 
         var assignments = await db.Assignments.Include(a => a.ClassGroup)
             .Include(a => a.Software).Where(a => a.ClassGroup.SemesterId == semesterId &&
-                a.EndedAtUtc == null && (a.CurricularUnitId == null || a.ClassGroup.CourseModuleId == null ||
+                a.EndedAtUtc == null && (a.CurricularUnitId == null || a.Weekday != null || !db.ClassUnitOfferings.Any(o =>
+                    o.ClassGroupId == a.ClassGroupId && o.CurricularUnitId == a.CurricularUnitId)) &&
+                (a.CurricularUnitId == null || !db.ClassUnitOfferings.Any(o =>
+                    o.ClassGroupId == a.ClassGroupId && o.CurricularUnitId == a.CurricularUnitId && o.DeliveryMode == UnitDeliveryMode.Ead)) && (a.CurricularUnitId == null || a.ClassGroup.CourseModuleId == null ||
                     a.CurricularUnit!.CourseModuleId == a.ClassGroup.CourseModuleId)).ToListAsync();
         var offerings = await db.ClassUnitOfferings.Include(x => x.ClassGroup)
             .Include(x => x.CurricularUnit).ThenInclude(x => x.ResourceRequirements)
@@ -105,18 +108,12 @@ public sealed class ScheduleGenerator(AppDbContext db)
         var classIds = offerings.Select(x => x.ClassGroupId).Distinct().ToArray();
         var exceptions = await db.ClassCalendarExceptions.AsNoTracking()
             .Where(x => classIds.Contains(x.ClassGroupId)).ToListAsync();
-        var qualifiedCourses = (await db.TeacherCourseQualifications.AsNoTracking()
-            .Select(x => new { x.TeacherId, x.CourseId }).ToListAsync())
-            .Select(x => (x.TeacherId, x.CourseId)).ToHashSet();
-        var qualifiedUnits = (await db.TeacherUnitQualifications.AsNoTracking()
-            .Select(x => new { x.TeacherId, x.CurricularUnitId }).ToListAsync())
-            .Select(x => (x.TeacherId, x.CurricularUnitId)).ToHashSet();
         var teacherRoleIds = await db.Roles.AsNoTracking().Where(x => x.Name == "Professor")
             .Select(x => x.Id).ToListAsync();
         var teacherIds = (await db.UserRoles.AsNoTracking().Where(x => teacherRoleIds.Contains(x.RoleId))
             .Select(x => x.UserId).ToListAsync()).ToHashSet();
         var oldAssignmentOffers = (await db.Assignments.AsNoTracking()
-            .Where(x => classIds.Contains(x.ClassGroupId) && x.CurricularUnitId != null && x.EndedAtUtc == null)
+            .Where(x => classIds.Contains(x.ClassGroupId) && x.CurricularUnitId != null && x.EndedAtUtc == null && x.Weekday != null)
             .Select(x => new { x.ClassGroupId, x.CurricularUnitId }).ToListAsync())
             .Select(x => (x.ClassGroupId, x.CurricularUnitId!.Value)).ToHashSet();
         var calendar = new Dictionary<int, Dictionary<DateOnly, CalendarDateResult>>();
@@ -151,10 +148,8 @@ public sealed class ScheduleGenerator(AppDbContext db)
                 offer.ClassGroup.CourseModuleId != offer.CurricularUnit.CourseModuleId ||
                 offer.CurricularUnit.CourseModule.CourseId != courseId)
             { plan.PendingReason = "UC não pertence ao curso e módulo da turma"; continue; }
-            if (!teacherIds.Contains(plan.TeacherId) ||
-                !qualifiedCourses.Contains((plan.TeacherId, courseId)) ||
-                !qualifiedUnits.Contains((plan.TeacherId, plan.CurricularUnitId)))
-            { plan.PendingReason = "Instrutor sem habilitação vigente para curso e UC"; continue; }
+            if (!teacherIds.Contains(plan.TeacherId))
+            { plan.PendingReason = "Instrutor não encontrado"; continue; }
             if (offer.DeliveryMode == UnitDeliveryMode.Ead && offer.EadScheduleMode == EadScheduleMode.SemHorarioFixo)
             {
                 plan.Meetings.Add(new ScheduleUnitMeeting { Plan = plan, PlannedHours = plan.PlannedHours.Value });

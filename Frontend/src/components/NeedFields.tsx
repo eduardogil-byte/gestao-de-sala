@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import type { Need, Software } from "../types";
-import { Checkbox, Field, SearchableSelect } from "./UI";
+import { Checkbox, Field, Modal } from "./UI";
+import { SearchCombobox } from "./SearchCombobox";
 
 export const defaultNeed: Need = {
   needsProjector: true,
@@ -13,21 +14,20 @@ export const defaultNeed: Need = {
   softwareIds: [],
 };
 
-export function NeedFields({ value, onChange, software, resourcePicker = false }: {
-  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean;
+export function NeedFields({ value, onChange, software, resourcePicker = false, showEquipmentRequirements = true, computerFields, actions, children }: {
+  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; showEquipmentRequirements?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
-  const [softwareId, setSoftwareId] = useState("");
   const set = <K extends keyof Need>(key: K, next: Need[K]) => onChange({ ...value, [key]: next });
   const available = software.filter((item) => !value.softwareIds.includes(item.id));
   return <div className="space-y-4">
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />
-      <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />
+      {showEquipmentRequirements && <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />}
+      {showEquipmentRequirements && <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />}
       <Checkbox label={resourcePicker ? "Computador para alunos" : "Computadores para alunos"} checked={value.needsStudentComputers} onChange={(next) => resourcePicker
         ? set("needsStudentComputers", next)
         : onChange(next ? { ...value, needsStudentComputers: true } : { ...value, needsStudentComputers: false, minTier: "Basico", minRamGb: 0, needsDedicatedGpu: false })} />
-      <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu} onChange={(next) => set("needsDedicatedGpu", next)} disabled={!value.needsStudentComputers && (!resourcePicker || value.softwareIds.length === 0)} />
+      {showEquipmentRequirements && <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu} onChange={(next) => set("needsDedicatedGpu", next)} disabled={!value.needsStudentComputers && (!resourcePicker || value.softwareIds.length === 0)} />}
     </div>
     {(value.needsStudentComputers || (resourcePicker && value.softwareIds.length > 0)) && <div className="grid grid-cols-2 gap-3">
       <Field label="Potência mínima"><select className="field" value={value.minTier} onChange={(event) => set("minTier", event.target.value)}>
@@ -35,6 +35,7 @@ export function NeedFields({ value, onChange, software, resourcePicker = false }
       </select></Field>
       <Field label="RAM mínima (GB)"><input className="field" type="number" min="0" max="512" step="1" placeholder="0" value={!resourcePicker && value.minRamGb === 0 ? "" : value.minRamGb} onChange={(event) => set("minRamGb", Number(event.target.value))} /></Field>
     </div>}
+    {computerFields}
     {resourcePicker ? <div className="space-y-2">
       <p className="field-label">Softwares necessários</p>
       {value.softwareIds.length ? <ul className="flex flex-wrap gap-2">{value.softwareIds.map((id) => {
@@ -43,21 +44,26 @@ export function NeedFields({ value, onChange, software, resourcePicker = false }
           <button type="button" aria-label={`Remover ${name}`} className="rounded p-1 hover:bg-white/10" onClick={() => set("softwareIds", value.softwareIds.filter((selected) => selected !== id))}><X size={14} aria-hidden="true" /></button>
         </li>;
       })}</ul> : <p className="muted">Nenhum software selecionado.</p>}
-      <button type="button" className="btn-secondary" aria-expanded={adding} onClick={() => setAdding((open) => !open)}><Plus size={16} aria-hidden="true" /> Adicionar software</button>
-      {adding && <div className="rounded-panel border border-line p-3 space-y-2">
-        {available.length ? <><SearchableSelect label="Software do catálogo" options={[{ value: "", label: "Selecione um software" }, ...available.map((item) => ({ value: String(item.id), label: item.name }))]} value={softwareId} onChange={setSoftwareId} searchThreshold={0} />
-          <button type="button" className="btn-primary" disabled={!softwareId} onClick={() => {
-            const id = Number(softwareId);
-            if (available.some((item) => item.id === id)) set("softwareIds", [...value.softwareIds, id]);
-            setSoftwareId("");
-          }}>Incluir software</button></> : <p className="muted">Nenhum software disponível no catálogo.</p>}
-      </div>}
-      <p className="text-xs text-muted-ink">Softwares exigem computadores compatíveis para os alunos, mesmo sem marcar a opção acima.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" /> Adicionar software</button>
+        {actions}
+      </div>
+      {adding && <Modal title="Adicionar software" width="max-w-lg" onClose={() => setAdding(false)}
+        footer={<button type="button" className="btn-secondary" onClick={() => setAdding(false)}>Cancelar</button>}>
+        <div className="min-h-[22rem]" onKeyDown={event => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault(); }}>
+        {available.length ? <SearchCombobox label="Buscar software do catálogo" showAllOnFocus placeholder="Nome do software"
+          clearLabel="Limpar busca de software" resultsLabel="Softwares encontrados" emptyMessage="Nenhum software encontrado."
+          options={available.map((item) => ({ id: String(item.id), displayName: item.name }))} value="" onChange={(id) => {
+          if (id && available.some(item => item.id === Number(id))) { onChange({ ...value, softwareIds: [...value.softwareIds, Number(id)], needsStudentComputers: true }); setAdding(false); }
+        }} /> : <p className="muted">Nenhum software disponível no catálogo.</p>}
+        </div>
+      </Modal>}
+      {children}
     </div> : software.length > 0 && <div>
       <p className="field-label mb-2">Programas necessários</p>
       <div className="grid sm:grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-100 rounded-xl max-h-36 overflow-y-auto">
         {software.map((item) => <Checkbox key={item.id} label={item.name} checked={value.softwareIds.includes(item.id)}
-          onChange={(selected) => set("softwareIds", selected ? [...value.softwareIds, item.id] : value.softwareIds.filter((id) => id !== item.id))} />)}
+          onChange={(selected) => onChange({ ...value, softwareIds: selected ? [...value.softwareIds, item.id] : value.softwareIds.filter((id) => id !== item.id), needsStudentComputers: selected || value.needsStudentComputers })} />)}
       </div>
       <p className="text-xs text-slate-500 mt-2">A seleção de softwares exige computadores compatíveis para os alunos, mesmo se a caixa de computadores não estiver marcada.</p>
     </div>}

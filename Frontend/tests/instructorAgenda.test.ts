@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agendaErrorMessage, assignmentConflicts, loadSemesterAgenda, semesterChunks, teacherActivities, teacherWorkload } from "../src/lib/instructorAgenda.ts";
+import { agendaErrorMessage, assignmentConflicts, instructorSlots, loadSemesterAgenda, semesterChunks, teacherActivities, teacherWorkload } from "../src/lib/instructorAgenda.ts";
 import type { AgendaOccupation, Assignment, Semester, Shift } from "../src/types.ts";
 
 const semester: Semester = { id: 1, name: "2026/1", startDate: "2026-01-01", endDate: "2026-06-30" };
@@ -18,6 +18,22 @@ const occupation = (id: number, overrides: Partial<AgendaOccupation> = {}): Agen
   status: "Ativa", source: "Booking", actualTeacherName: "João", actualClassGroupName: "M1",
   courseName: "Curso", curricularUnitId: 1, curricularUnitName: "Desenho", curricularCapabilityDescription: null,
   bookingStatus: "Aprovada", conflicts: [], ...overrides,
+});
+
+test("faixa do instrutor preserva mudanças de ambiente, UC e alertas", () => {
+  const dates = ["2026-03-10", "2026-03-11", "2026-03-12"];
+  const rows = dates.map((date, index) => occupation(index + 1, {
+    date, startsAt: `${date}T08:00:00`, endsAt: `${date}T12:00:00`, status: "Confirmed",
+  }));
+  assert.deepEqual(instructorSlots(dates, rows, 1).map(group => group.dates.length), [3]);
+  for (const change of [{ roomId: 2 }, { curricularUnitId: 2 }, { curricularUnitName: "Outra UC" },
+    { curricularCapabilityDescription: "Outra capacidade" }, { conflicts: ["Teacher"] }, { isBorrowed: true },
+    { calendarKind: "Holiday" }, { bookingStatus: "Pendente" }]) {
+    const changed = rows.map((item, i) => i === 1 ? { ...item, ...change } : item);
+    assert.deepEqual(instructorSlots(dates, changed, 1).map(group => group.dates.length), [1, 1, 1]);
+  }
+  assert.deepEqual(instructorSlots(dates, [rows[0], rows[2]], 1).map(group => group.dates.length), [1, 1, 1]);
+  assert.deepEqual(instructorSlots(dates, [...rows, occupation(99, { ...rows[1], id: 99 })], 1).map(group => group.items.length), [1, 2, 1]);
 });
 
 test("consulta o semestre pela API existente com filtro de professor", async () => {

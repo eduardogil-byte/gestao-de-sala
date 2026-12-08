@@ -52,7 +52,7 @@ test("matriz técnica usa a classificação da API e rejeita respostas incomplet
   assert.equal(calls.at(-1), "/courses/1/modules/2/curricular-units/3/capabilities/4/compatibility/rooms?students=25");
 });
 
-test("tela de análise mantém estados vazios e acesso ao cronograma; dashboard oferece entrada", async () => {
+test("tela de análise preservada; dashboard oculta entrada no MVP e mantém cronograma", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { RoomOpportunities } = await server.ssrLoadModule("/src/pages/RoomOpportunities.tsx");
@@ -75,7 +75,7 @@ test("tela de análise mantém estados vazios e acesso ao cronograma; dashboard 
     const dashboard = renderToStaticMarkup(createElement(OccupancyView, {
       report, onTimeline: () => {}, onOpportunity: () => {},
     }));
-    assert.match(dashboard, /Analisar oportunidades/);
-    assert.match(dashboard, /Ver cronograma/);
+    assert.doesNotMatch(dashboard, /Analisar oportunidades/);
+    assert.match(dashboard, /Ver agenda/);
   } finally { await server.close(); }
 });

@@ -1,17 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { post, put, read } from "../lib/api";
-import { localDate, nextDate, resultMessage, dateBR } from "../lib/utils";
+import { localDate, nextDate, resultMessage, dateBR, roomKind } from "../lib/utils";
 import { useData } from "../lib/data";
 import { NeedFields, defaultNeed } from "./NeedFields";
 import { WeeklyCalendar, RepeatUntilCalendar, recurrenceLimit, weekStart } from "./BookingCalendars";
-import { Checkbox, Field, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
-import type { Booking, Need, Shift, User } from "../types";
+import { Checkbox, Field, Modal, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
+import { InstructorSearch } from "./InstructorSearch";
+import { SearchCombobox } from "./SearchCombobox";
+import { InfoTooltip } from "./InfoTooltip";
+import type { Booking, Need, ResourceCatalogItem, Shift, User } from "../types";
 
+type Resource = { name: string; quantity: number };
+type ClassConflict = { date: string; startsAt: string; endsAt: string; roomName: string; teacherName: string | null; canReplace: boolean };
+type CapabilityRequirements = {
+  roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null; minRamGb: number | null;
+  resources: Resource[]; software: { name: string; requiredLicenses: number | null }[];
+};
 type PedagogicalOption = {
   classGroupId: number; className: string; students: number;
   curricularUnitId: number; unitName: string; weekday: number | null;
   preferredShiftId: number | null; qualificationWarning: boolean;
-  capabilities: { id: number; description: string }[];
+  resources?: Resource[];
+  capabilities: { id: number; description: string; requirements?: CapabilityRequirements | null }[];
 };
 
 const names = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -47,12 +58,17 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const [teacherId, setTeacherId] = useState(editing?.teacherId ?? "");
   const today = localDate(new Date());
   const [date, setDate] = useState(editing?.startsAt.slice(0, 10) ?? today);
+  const [visibleWeek, setVisibleWeek] = useState(weekStart(date));
   const [selectedDates, setSelectedDates] = useState<string[]>(editing && editing.recurrence === "Nenhuma" && editing.repeatUntil
     ? actualDates(editing.startsAt.slice(0, 10), editing.repeatUntil, [0,1,2,3,4,5,6].filter(d => (editing.weekdaysMask & (1 << d)) !== 0))
     : [editing?.startsAt.slice(0, 10) ?? today]);
   const [shiftId, setShiftId] = useState("");
+  const [changeShift, setChangeShift] = useState(false);
   const reason = editing?.reason ?? "Aula";
   const [students, setStudents] = useState(editing?.students ?? 25);
+  const studentClass = useRef(editing?.classGroupId == null ? "" : String(editing.classGroupId));
+  const studentsErrorId = useId();
+  const studentsInvalid = !Number.isInteger(students) || students < 1 || students > 500;
   const [recurring, setRecurring] = useState(editing?.recurrence === "Semanal");
   const [weekdays, setWeekdays] = useState<number[]>(editing?.recurrence === "Semanal" ? [0, 1, 2, 3, 4, 5, 6].filter((day) => (editing.weekdaysMask & (1 << day)) !== 0) : [asDay(editing?.startsAt.slice(0, 10) ?? today)]);
   const [repeatUntil, setRepeatUntil] = useState(editing?.repeatUntil ?? nextDate(today, 28));
@@ -63,15 +79,34 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const pedagogical = true;
   const [unitId, setUnitId] = useState(editing?.curricularUnitId == null ? "" : String(editing.curricularUnitId));
   const [capabilityId, setCapabilityId] = useState(editing?.curricularCapabilityId == null ? "" : String(editing.curricularCapabilityId));
+  const filledActivity = useRef(editing ? `${editing.classGroupId}:${editing.curricularUnitId}` : "");
   const [options, setOptions] = useState<PedagogicalOption[]>([]);
   const [optionsError, setOptionsError] = useState("");
   const [optionsBusy, setOptionsBusy] = useState(false);
   const [lessonPlanLink, setLessonPlanLink] = useState(editing?.lessonPlanLink ?? "");
-  const [need, setNeed] = useState<Need>(editing ? { needsProjector: editing.needsProjector, needsTeacherComputer: editing.needsTeacherComputer, needsStudentComputers: editing.needsStudentComputers, minTier: editing.minTier, minRamGb: editing.minRamGb, needsDedicatedGpu: editing.needsDedicatedGpu, softwareIds: editing.softwareIds } : { ...defaultNeed, minRamGb: 8 });
+  const [need, setNeed] = useState<Need>(editing ? { needsProjector: editing.needsProjector, needsTeacherComputer: editing.needsTeacherComputer, needsStudentComputers: editing.needsStudentComputers, minTier: editing.minTier, minRamGb: editing.minRamGb, needsDedicatedGpu: editing.needsDedicatedGpu, softwareIds: editing.softwareIds } : { ...defaultNeed, needsProjector: false, needsTeacherComputer: false });
+  const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [resources, setResources] = useState<NonNullable<Booking["resources"]>>(editing?.resources ?? []);
+  const [resourceCatalog, setResourceCatalog] = useState<ResourceCatalogItem[]>([]);
+  const [resourceCatalogError, setResourceCatalogError] = useState("");
+  const [resourceCatalogBusy, setResourceCatalogBusy] = useState(false);
+  async function loadResourceCatalog() {
+    setResourceCatalogBusy(true); setResourceCatalogError("");
+    try { setResourceCatalog(await read<ResourceCatalogItem[]>("/resource-catalog")); }
+    catch (error) { setResourceCatalogError(resultMessage(error)); }
+    finally { setResourceCatalogBusy(false); }
+  }
+  useEffect(() => { void loadResourceCatalog(); }, []);
   const [exceptionConfirmed, setExceptionConfirmed] = useState(editing?.turnExceptionConfirmed ?? false);
-  const officialShift = data.classes.find((group) => group.id === Number(classGroupId))?.shiftId;
+  const selectedClass = data.classes.find((group) => group.id === Number(classGroupId));
+  const semester = data.semesters.find((item) => item.id === selectedClass?.semesterId);
+  const earliest = semester && semester.startDate > today ? semester.startDate : today;
+  const latest = semester?.endDate;
+  const officialShift = selectedClass?.shiftId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
   const [dirty, setDirty] = useState(false);
   useEffect(() => { onStateChange?.({ dirty, busy }); }, [dirty, busy, onStateChange]);
   const classAssignments = data.assignments.filter((assignment) => assignment.classGroupId === Number(classGroupId) &&
@@ -103,6 +138,8 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     }
     else setExceptionConfirmed(false);
     setShiftId(next);
+    setChangeShift(false);
+    setError("");
   }
   useEffect(() => {
     if (!pedagogical || (admin && !teacherId)) { setOptions([]); setOptionsBusy(false); return; }
@@ -118,26 +155,34 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const units = classOptions.filter((x, i, all) =>
     all.findIndex((a) => a.curricularUnitId === x.curricularUnitId) === i);
   const selectedUnit = classOptions.find((x) => String(x.curricularUnitId) === unitId);
+  const capability = selectedUnit?.capabilities.find((item) => String(item.id) === capabilityId);
+  const inherited = capability?.requirements;
   const unitAssignments = classOptions.filter((x) => String(x.curricularUnitId) === unitId);
   const selectedUnitDay = uniqueShift(unitAssignments.map((x) => x.weekday));
   useEffect(() => {
-    if (editing) return;
     const classes = [...new Set(options.map((item) => item.classGroupId))];
     if (!classGroupId && classes.length === 1) setClassGroupId(String(classes[0]));
     if (classGroupId) {
       const group = data.classes.find((item) => String(item.id) === classGroupId);
-      if (group) setStudents(group.students);
+      if (group && studentClass.current !== classGroupId) { setStudents(group.students); studentClass.current = classGroupId; }
       if (!unitId && units.length === 1) setUnitId(String(units[0].curricularUnitId));
     }
-    if (selectedUnit) {
+    const activity = `${classGroupId}:${unitId}`;
+    if (!classGroupId) studentClass.current = "";
+    if (selectedUnit && filledActivity.current !== activity) {
+      filledActivity.current = activity;
       applyClassShift(classGroupId, unitId);
-      if (selectedUnitDay != null) {
-        const assignedDate = firstSelected(date, [selectedUnitDay]);
-        setDate(assignedDate); setSelectedDates([assignedDate]); setWeekdays([selectedUnitDay]);
-        if (repeatUntil < assignedDate) setRepeatUntil(assignedDate);
-      }
+      const baseDate = semester && (date < semester.startDate || date > semester.endDate)
+        ? today >= semester.startDate && today <= semester.endDate ? today : semester.startDate
+        : date < earliest && (!latest || earliest <= latest) ? earliest : date;
+      const assignedDate = selectedUnitDay == null ? baseDate : firstSelected(baseDate, [selectedUnitDay]);
+      setDate(latest && assignedDate > latest ? baseDate : assignedDate);
+      setSelectedDates(assignedDate < today || latest && assignedDate > latest ? [] : [assignedDate]);
+      setWeekdays(selectedUnitDay == null ? [asDay(assignedDate)] : [selectedUnitDay]);
+      const end = nextDate(assignedDate, 28);
+      setRepeatUntil(latest && end > latest ? latest : end);
     }
-  }, [options, classGroupId, unitId]);
+  }, [options, classGroupId, unitId, earliest, latest]);
   const start =
     recurring && weekdays.length ? firstSelected(date, weekdays) : selectedDates[0] ?? date;
   const dates = useMemo(
@@ -146,6 +191,50 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   );
   const shift: Shift | undefined =
     data.shifts.find((s) => String(s.id) === shiftId);
+  const [classCheck, setClassCheck] = useState<{ key: string; conflicts: ClassConflict[]; error: string } | null>(null);
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const checkDates = dates.filter(day => !(recurring && eadDay !== "" && asDay(day) === Number(eadDay)));
+  const queryFrom = semester?.startDate ?? [visibleWeek, ...checkDates].sort()[0];
+  const queryTo = semester?.endDate ?? [nextDate(visibleWeek, 6), ...checkDates].sort().at(-1)!;
+  const checkKey = classGroupId && unitId && shift && (!admin || teacherId)
+    ? JSON.stringify([classGroupId, unitId, shift.id, admin ? teacherId : user.id, queryFrom, queryTo]) : "";
+  const checkingClass = !!checkKey && classCheck?.key !== checkKey;
+  const classConflicts = classCheck?.key === checkKey ? classCheck.conflicts : [];
+  const blockedDates = new Set(classConflicts.map(item => item.date));
+  const unavailableDates = Object.fromEntries([...blockedDates].map(date => {
+    const item = classConflicts.find(conflict => conflict.date === date)!;
+    return [date, `Aula da turma · ${item.startsAt.slice(11, 16)}–${item.endsAt.slice(11, 16)} · ${item.roomName} · ${item.teacherName || "Instrutor não identificado"}.`];
+  }));
+  const allClassDatesBlocked = checkDates.length > 0 && checkDates.every(day => blockedDates.has(day));
+  const classCheckError = classCheck?.key === checkKey ? classCheck.error : "";
+  useEffect(() => {
+    if (!checkKey) return;
+    let active = true;
+    setClassCheck(null);
+    const [group, unit, shift, teacher, from, to] = JSON.parse(checkKey) as [string, string, number, string, string, string];
+    const timer = window.setTimeout(async () => {
+      try {
+        const requests: Promise<ClassConflict[]>[] = [];
+        for (let first = from; first <= to; first = nextDate(first, 367)) {
+          const last = nextDate(first, 366);
+          const params = new URLSearchParams({ classGroupId: group, curricularUnitId: unit, shiftId: String(shift),
+            teacherId: teacher, from: first, to: last < to ? last : to });
+          requests.push(read<ClassConflict[]>(`/bookings/class-conflicts?${params}`));
+        }
+        const conflicts = (await Promise.all(requests)).flat();
+        if (!active) return;
+        setClassCheck({ key: checkKey, conflicts, error: "" });
+      } catch (error) {
+        if (active) setClassCheck({ key: checkKey, conflicts: [], error: resultMessage(error) });
+      }
+    }, 200);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [checkKey, checkAttempt]);
+  useEffect(() => {
+    if (recurring || classCheck?.key !== checkKey) return;
+    const occupied = new Set(classCheck.conflicts.map(item => item.date));
+    setSelectedDates(current => current.some(date => occupied.has(date)) ? current.filter(date => !occupied.has(date)) : current);
+  }, [classCheck, checkKey, recurring]);
   useEffect(() => {
     if (editing && data.shifts.length && !shiftId) {
       const found = data.shifts.find((s) => s.startsAt.slice(0, 5) === editing.startsAt.slice(11, 16) && s.endsAt.slice(0, 5) === editing.endsAt.slice(11, 16));
@@ -155,9 +244,15 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (studentsInvalid) { setError("Informe uma quantidade de alunos entre 1 e 500."); return; }
+    if (checkingClass || classCheckError) { setError("Aguarde a verificação da turma ou tente verificar novamente."); return; }
+    if (allClassDatesBlocked) { setError("Selecione uma data livre para a turma."); return; }
     if (!dates.length || dates.some(d => d < today)) { setError("Selecione datas válidas a partir de hoje."); return; }
+    if (semester && (dates.some((day) => day < semester.startDate || day > semester.endDate) || (recurring && repeatUntil > semester.endDate))) {
+      setError(`Selecione datas do semestre ${semester.name}, de ${dateBR(semester.startDate)} a ${dateBR(semester.endDate)}.`); return;
+    }
     if (!shift) {
-      setError("Cadastre ao menos um turno para criar reservas.");
+      setError("Selecione um turno. Se a turma estiver sem turno, peça ao Admin para configurar a oferta.");
       return;
     }
     if (admin && !teacherId) { setError("Selecione o instrutor responsável."); return; }
@@ -192,6 +287,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         reason,
         lessonPlanLink: lessonPlanLink || null,
         turnExceptionConfirmed: exceptionConfirmed,
+        resources: resources.map(({ resourceCatalogItemId, quantity }) => ({ resourceCatalogItemId, quantity })),
         ...(!need.needsStudentComputers && need.softwareIds.length === 0
             ? { ...need, minRamGb: 0, minTier: "Basico", needsDedicatedGpu: false }
             : need),
@@ -213,18 +309,35 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     (need.needsStudentComputers || need.softwareIds.length > 0) && need.minRamGb > 0 && `${need.minRamGb} GB RAM`,
     (need.needsStudentComputers || need.softwareIds.length > 0) && need.needsDedicatedGpu && "GPU dedicada",
     ...need.softwareIds.map(id => data.software.find(item => item.id === id)?.name ?? "Software selecionado")].filter(Boolean).join(", ");
+  const inheritedSummary = [inherited?.roomKind && roomKind(inherited.roomKind), inherited?.requiresProjector && "Projetor",
+    inherited?.requiredComputers && `${inherited.requiredComputers} computadores`, inherited?.minRamGb && `${inherited.minRamGb} GB RAM`,
+    ...(selectedUnit?.resources ?? []).map(item => `${item.quantity} × ${item.name}`),
+    ...(inherited?.resources ?? []).map(item => `${item.quantity} × ${item.name}`),
+    ...(inherited?.software ?? []).map(item => item.requiredLicenses ? `${item.name} (${item.requiredLicenses} licenças)` : item.name),
+    classAssignments.some(item => item.needsProjector) && "Projetor",
+    classAssignments.some(item => item.needsTeacherComputer) && "Computador do instrutor",
+    classAssignments.some(item => item.needsStudentComputers) && "Computadores para alunos",
+    classAssignments.some(item => item.needsDedicatedGpu) && "GPU dedicada",
+    ...classAssignments.filter(item => item.minRamGb > 0).map(item => `${item.minRamGb} GB RAM`),
+    ...classAssignments.filter(item => item.minTier !== "Basico" && item.minTier).map(item => `Desempenho ${item.minTier.toLocaleLowerCase("pt-BR")}`),
+    ...classAssignments.flatMap(item => (item.softwareIds ?? []).map(id => data.software.find(software => software.id === id)?.name ?? `Software #${id}`))
+  ].filter(Boolean);
   return (
-    <form onSubmit={submit} onChange={(event) => { if ((event.target as HTMLInputElement).type !== "search") setDirty(true); }} className="space-y-5 [&_input]:scroll-mb-32 [&_select]:scroll-mb-32 [&_summary]:scroll-mb-32 [&_button]:scroll-mb-32">
-      {error && <Notice message={error} />}
+    <form onSubmit={submit} onInvalidCapture={(event) => {
+      let section = (event.target as HTMLElement).closest("details");
+      while (section) { section.open = true; section = section.parentElement?.closest("details") ?? null; }
+    }} onChange={(event) => { if ((event.target as HTMLInputElement).type !== "search") setDirty(true); }} className="space-y-5 [&_input]:scroll-mb-32 [&_select]:scroll-mb-32 [&_summary]:scroll-mb-32 [&_button]:scroll-mb-32">
+      {error && <div ref={errorRef} tabIndex={-1} className="rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"><Notice message={error} /></div>}
       <fieldset disabled={busy} className="space-y-5">
-      <section aria-label="Turma e atividade" className="space-y-3">
-      <h3 className="font-semibold text-ink">Turma e atividade</h3>
-      {admin && <SearchableSelect label="Instrutor responsável" required value={teacherId}
-        options={[{ value: "", label: "Selecione um instrutor" }, ...data.teachers.map((teacher) => ({ value: teacher.id, label: teacher.displayName }))]}
+      <section aria-label="Turma e atividade" className="rounded-panel border border-line p-3 sm:p-4 space-y-3">
+      <h3 className="font-semibold text-ink">Aula</h3>
+      {admin && <InstructorSearch label="Buscar instrutor responsável" value={teacherId} showAllOnFocus
+        teachers={data.teachers}
+        disabled={!!editing}
         onChange={(value) => {
           setTeacherId(value); setOptions([]); setClassGroupId(""); setUnitId(""); setCapabilityId(""); setExceptionConfirmed(false); setShiftId("");
         }} />}
-      {pedagogical && optionsBusy && <p className="text-sm text-slate-500">Carregando atribuições...</p>}
+      {pedagogical && optionsBusy && <p className="text-sm text-muted-ink">Carregando atribuições...</p>}
       {pedagogical && optionsError && <Notice message={optionsError} />}
       {pedagogical && (!admin || teacherId) && !optionsBusy && options.length === 0 && !optionsError &&
         <Notice type="info" message={admin
@@ -244,22 +357,11 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
               if (c) setStudents(c.students);
             }} options={[{ value: "", label: pedagogical ? "Selecione uma turma" : "Sem turma vinculada" },
               ...(pedagogical ? data.classes.filter((c) => options.some((x) => x.classGroupId === c.id)) : data.classes)
-                .map((c) => ({ value: String(c.id), label: [c.code, c.name,
+                .map((c) => ({ value: String(c.id), label: [c.code, c.name, data.semesters.find(item => item.id === c.semesterId)?.name,
                   data.shifts.find((s) => s.id === c.shiftId)?.name].filter(Boolean).join(" · ") }))]} />
         {pedagogical && <Field label="Unidade curricular">
           <select className="field" required value={unitId} disabled={!classGroupId || optionsBusy || !!optionsError} onChange={(e) => {
             setUnitId(e.target.value); setCapabilityId("");
-            applyClassShift(classGroupId, e.target.value);
-            const assignments = classOptions.filter((x) => String(x.curricularUnitId) === e.target.value);
-            const assignedShift = uniqueShift(assignments.map((x) => x.preferredShiftId));
-            const assignedDay = uniqueShift(assignments.map((x) => x.weekday));
-            if (officialShift == null && assignedShift != null && (!shiftId || shiftId === String(identifiedShift))) setShiftId(String(assignedShift));
-            if (assignedDay != null) {
-              const assignedDate = firstSelected(date, [assignedDay]);
-              setDate(assignedDate); setSelectedDates([assignedDate]);
-              setWeekdays([assignedDay]);
-              if (repeatUntil < assignedDate) setRepeatUntil(assignedDate);
-            }
           }}>
             <option value="">Selecione uma UC</option>
             {units.map((x) => <option key={x.curricularUnitId} value={x.curricularUnitId}>{x.unitName}</option>)}
@@ -271,14 +373,20 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
             {selectedUnit?.capabilities.map((x) => <option key={x.id} value={x.id}>{x.description}</option>)}
           </select>
         </Field>}
-        {pedagogical && selectedUnit?.qualificationWarning &&
-          <Notice type="info" message="Habilitação para esta UC não cadastrada no perfil. A reserva pode prosseguir." />}
-        <p className="self-end py-2 text-sm text-muted-ink">Alunos: <strong className="font-medium text-ink">{classGroupId ? students : "Selecione uma turma"}</strong></p>
+        <Field label="Quantidade de alunos"><input type="number" className="field" inputMode="numeric" required min={1} max={500} step={1}
+          value={students || ""} onChange={event => setStudents(Number(event.target.value))} aria-invalid={studentsInvalid} aria-describedby={studentsInvalid ? studentsErrorId : undefined} />
+          {studentsInvalid && <span id={studentsErrorId} className="mt-1 block text-sm text-ink">Informe entre 1 e 500 alunos.</span>}
+        </Field>
       </div>
       </section>
-      <section aria-label="Datas e turno" className="space-y-3">
-        <h3 className="font-semibold text-ink">Datas e turno</h3>
-        <Field label="Turno completo">
+      <section aria-label="Datas e turno" className="rounded-panel border border-line p-3 sm:p-4 space-y-3">
+        <div className="flex items-center gap-2"><h3 className="font-semibold text-ink">Datas e turno</h3><InfoTooltip label="Como selecionar datas">
+          {recurring ? "Selecione os dias da semana e a data final da repetição." : "Selecione datas da mesma semana. Ao selecionar em outra semana, as anteriores são substituídas."}
+        </InfoTooltip></div>
+        {shift && !changeShift ? <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-ink"><strong>{shift.name}</strong> · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}{exceptionConfirmed ? " · Exceção" : ""}</p>
+          {data.shifts.length > 1 && <button type="button" className="btn-quiet" onClick={() => setChangeShift(true)}>Alterar turno</button>}
+        </div> : <Field label="Turno completo">
           <select
             className="field"
             value={shiftId}
@@ -292,14 +400,19 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
               </option>
             ))}
           </select>
-        </Field>
-        {classGroupId && <p className="text-xs text-muted-ink sm:col-span-2">{officialShift == null ? "Turno oficial não cadastrado para esta turma. Solicite regularização à administração." : `Turno oficial da turma: ${data.shifts.find((item) => item.id === officialShift)?.name ?? "não identificado"}.`}{exceptionConfirmed ? " Exceção confirmada somente para esta data." : ""}</p>}
+        </Field>}
+        {semester && <p className="text-sm text-muted-ink">{semester.name}: {dateBR(semester.startDate)} a {dateBR(semester.endDate)}</p>}
         {selectedUnit && <p className="text-sm text-muted-ink">{selectedUnitDay == null
           ? unitAssignments.every((item) => item.weekday == null) ? "Selecione as datas da reserva." : "Há mais de um dia atribuído; selecione as datas correspondentes."
           : `Dia atribuído: ${names[selectedUnitDay]}.`}</p>}
-        <WeeklyCalendar selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} onSelect={async (selected) => {
-          if (!recurring && selectedDates.length > 0 && weekStart(selectedDates[0]) !== weekStart(selected) &&
-            !await confirm({ title: "Substituir as datas selecionadas?", message: "As datas avulsas são selecionadas em uma semana por vez. Ao escolher esta data, a seleção da semana anterior será substituída.", confirmLabel: "Substituir datas" })) return;
+      <Checkbox
+        label="Repetir semanalmente"
+        checked={recurring}
+        onChange={(value) => { if (value && exceptionConfirmed) { setError("Exceção de turno não pode ser recorrente. Volte ao turno oficial para repetir."); return; } if (!value) setSelectedDates([date]); setRecurring(value); }}
+      />
+        <WeeklyCalendar key={`${classGroupId}:${unitId}`} selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} earliest={earliest} latest={latest}
+          unavailableDates={unavailableDates} loading={checkingClass || !!classCheckError} onViewChange={setVisibleWeek} onSelect={(selected) => {
+          if (blockedDates.has(selected)) return;
           setDirty(true);
           if (recurring) {
             const selectedDay = asDay(selected);
@@ -316,19 +429,15 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           }
           if (repeatUntil < selected) setRepeatUntil(selected);
           if (repeatUntil > recurrenceLimit(selected)) setRepeatUntil(recurrenceLimit(selected));
+          setError("");
         }} />
-      {!recurring && <p className="text-sm text-muted-ink" role="status">Datas selecionadas: {selectedDates.length ? selectedDates.map(dateBR).join(", ") : "Nenhuma"}. Ao selecionar uma data em outra semana, a seleção anterior é substituída.</p>}
-      <Checkbox
-        label="Repetir semanalmente"
-        checked={recurring}
-        onChange={(value) => { if (value && exceptionConfirmed) { setError("Exceção de turno não pode ser recorrente. Volte ao turno oficial para repetir."); return; } if (!value) setSelectedDates([date]); setRecurring(value); }}
-      />
+      {!recurring && <p className="text-sm text-muted-ink" role="status">Datas selecionadas: {selectedDates.length ? selectedDates.map(dateBR).join(", ") : "Nenhuma"}.</p>}
       {recurring && (
         <div className="bg-surface rounded-xl border border-line p-4 space-y-3">
           <button type="button" className="field text-left" aria-label="Repetir até" aria-haspopup="dialog" onClick={() => setUntilOpen(true)}>
             <span className="field-label !mb-0">Repetir até</span>{dateBR(repeatUntil)}
           </button>
-          <Field label="Dia com EAD semanal (opcional)">
+          <details open={eadDay !== "" || undefined}><summary className="cursor-pointer py-2 text-sm text-muted-ink">Configurar dia EAD</summary><Field label="Dia com EAD semanal (opcional)">
             <select
               className="field"
               value={eadDay}
@@ -341,36 +450,86 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
                 </option>
               ))}
             </select>
-          </Field>
+          </Field></details>
           <p className="text-xs text-muted-ink" role="status">
-            {dates.length} data(s) solicitada(s). A disponibilidade será verificada após escolher a sala. {" "}
+            {dates.length} data(s) solicitada(s). {" "}
             {dates.length > 0
               ? `Primeira: ${dateBR(dates[0])}. Última: ${dateBR(dates[dates.length - 1])}.`
-              : "Nenhum encontro neste período."}
+              : null}
           </p>
         </div>
       )}
-      {untilOpen && <RepeatUntilCalendar start={start} value={repeatUntil} weekdays={weekdays} today={today}
+      {untilOpen && <RepeatUntilCalendar start={start} value={repeatUntil} weekdays={weekdays} today={today} latest={latest}
         onClose={() => setUntilOpen(false)} onConfirm={(selected) => { setDirty(true); setRepeatUntil(selected); setUntilOpen(false); }} />}
+      {checkingClass && <p role="status" className="text-sm text-muted-ink">Verificando aulas da turma nas datas selecionadas…</p>}
+      {classCheckError && <div className="space-y-2"><Notice message={`Não foi possível verificar as aulas da turma. ${classCheckError}`} />
+        <button type="button" className="btn-secondary" onClick={() => setCheckAttempt(value => value + 1)}>Verificar novamente</button></div>}
       </section>
-      <section aria-label="Recursos e plano de ensino" className="space-y-2">
-      <h3 className="font-semibold text-ink">Recursos necessários</h3>
-      <p className="text-sm text-muted-ink">{resourceSummary || "Nenhum recurso adicional selecionado."}</p>
-      <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-ink">Editar recursos e plano de ensino</summary><div className="border-t border-line pt-4 space-y-3">
-        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker />
-        {(need.needsStudentComputers || need.softwareIds.length > 0) && (
-          <Field label="Alunos por computador (1, dupla ou grupo)">
-            <input
-              type="number"
-              className="field"
-              min="1"
-              max="20"
-              value={perComputer}
-              onChange={(e) => setPerComputer(Number(e.target.value))}
-            />
-          </Field>
-        )}
+      <section aria-label="Equipamentos, recursos e softwares" className="space-y-2">
+      {inheritedSummary.length > 0 && <p className="break-words text-sm text-muted-ink"><strong className="text-ink">Da UC, capacidade ou atribuição:</strong> {[...new Set(inheritedSummary)].join(", ")}</p>}
+      <details open={editing ? true : undefined}>
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-ink">Recursos adicionais (opcional)</summary>
+      <div className="space-y-3">
+      {resourceSummary && <p className="break-words text-sm text-muted-ink">Nesta reserva: {resourceSummary}</p>}
+      <div className="space-y-3">
+        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker showEquipmentRequirements={!!editing}
+          computerFields={(need.needsStudentComputers || need.softwareIds.length > 0) && (
+            <Field label="Alunos por computador (1, dupla ou grupo)">
+              <input type="number" className="field" min="1" max="20" value={perComputer}
+                onChange={(e) => setPerComputer(Number(e.target.value))} />
+            </Field>
+          )}
+          actions={<button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" aria-expanded={resourcesOpen} aria-controls="booking-resources"
+            onClick={() => setResourcesOpen(true)}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>}>
+      <div className="overflow-hidden rounded-panel border border-line">
+        <table className="w-full table-fixed text-left text-sm text-ink">
+          <caption className="sr-only">Recursos adicionais da reserva</caption>
+          <thead className="bg-canvas"><tr className="border-b border-line">
+            <th scope="col" className="p-3 font-semibold">Recurso</th>
+            <th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Quantidade</th>
+            <th scope="col" className="w-14 px-1 py-3"><span className="sr-only">Ações</span></th>
+          </tr></thead>
+          <tbody className="divide-y divide-line bg-surface">
+            {resources.map(resource => <tr key={resource.resourceCatalogItemId}>
+              <th scope="row" className="break-words p-3 font-medium">{resource.name}
+                <span className="mt-1 block text-xs font-normal text-muted-ink">{resource.category}</span>
+              </th>
+              <td className="px-2 py-3"><label><span className="sr-only">Quantidade de {resource.name}</span>
+                <input className="field min-h-11 w-full" type="number" required min={1} max={100000} step={1} value={resource.quantity || ""}
+                  onChange={event => setResources(current => current.map(item => item.resourceCatalogItemId === resource.resourceCatalogItemId
+                    ? { ...item, quantity: Number(event.target.value) } : item))} />
+              </label></td>
+              <td className="px-1 py-3"><button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover ${resource.name}`}
+                onClick={() => { setDirty(true); setResources(current => current.filter(item => item.resourceCatalogItemId !== resource.resourceCatalogItemId)); }}><Trash2 size={18} aria-hidden="true" /></button></td>
+            </tr>)}
+            {!resources.length && <tr><td colSpan={3} className="p-3 text-muted-ink">Nenhum recurso adicionado.</td></tr>}
+          </tbody>
+        </table>
       </div>
+      {resourcesOpen && <Modal title="Adicionar recurso" width="max-w-lg" onClose={() => setResourcesOpen(false)}
+        footer={<button type="button" className="btn-secondary" onClick={() => setResourcesOpen(false)}>Cancelar</button>}>
+      <div id="booking-resources" className="min-h-[22rem] space-y-3" onKeyDown={event => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault(); }}>
+        {resourceCatalogBusy ? <p role="status" className="muted">Carregando equipamentos e recursos…</p>
+          : resourceCatalogError ? <div className="space-y-2"><Notice message={resourceCatalogError} />
+            <button type="button" className="btn-secondary" onClick={() => void loadResourceCatalog()}>Tentar novamente</button></div>
+          : <SearchCombobox label="Buscar equipamento ou recurso" value="" showAllOnFocus
+            placeholder="Nome ou categoria do recurso" clearLabel="Limpar busca de recurso"
+            resultsLabel="Equipamentos e recursos encontrados" emptyMessage="Nenhum equipamento ou recurso encontrado."
+            options={resourceCatalog.filter(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id))
+              .map(item => ({ id: String(item.id), displayName: `${item.name} · ${item.category}` }))}
+            onChange={value => {
+              const item = resourceCatalog.find(item => String(item.id) === value && item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id));
+              if (item) { setDirty(true); setResources(current => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]); setResourcesOpen(false); }
+            }} />}
+        {!resourceCatalogBusy && !resourceCatalogError && !resourceCatalog.some(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id)) &&
+          <p className="muted">Nenhum outro equipamento ou recurso disponível no catálogo.</p>}
+      </div>
+      </Modal>}
+        </NeedFields>
+      </div>
+      </div>
+      </details>
+      <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-muted-ink">Informações adicionais</summary>
       <Field label="Link do plano de ensino (opcional)">
         <input
           type="url"
@@ -382,10 +541,12 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       </Field>
       </details>
       </section>
-      <p className="text-xs text-muted-ink">{editing ? "Ao salvar, consulte novamente a disponibilidade antes de confirmar a sala." : "Após criar a solicitação, escolha uma sala e confira as datas elegíveis antes de confirmar."}</p>
-      <div className={`sticky bottom-0 z-10 gap-2 border-t border-line bg-surface py-3 ${onCancel ? "grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:justify-end" : "flex justify-end"}`}>
+      <div className="sticky bottom-0 z-10 space-y-2 border-t border-line bg-surface py-3">
+      {!editing && <p className="text-sm text-muted-ink">A reserva será confirmada após escolher a sala.</p>}
+      <div className={`gap-2 ${onCancel ? "grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:justify-end" : "flex justify-end"}`}>
         {onCancel && <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Cancelar</button>}
-        <SubmitButton busy={busy}>{editing ? "Salvar alterações" : "Continuar para escolha da sala"}</SubmitButton>
+        <SubmitButton busy={busy} disabled={studentsInvalid || checkingClass || !!classCheckError || allClassDatesBlocked || !dates.length}>{editing ? "Salvar alterações" : "Escolher sala"}</SubmitButton>
+      </div>
       </div>
       </fieldset>
     </form>

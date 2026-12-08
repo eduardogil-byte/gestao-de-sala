@@ -2,6 +2,22 @@ import type { Shift, WorkloadSummary } from "../types";
 
 export const canEditCatalog = (roles: string[]) => roles.includes("Admin");
 
+export type CatalogLocation = { courseId: number | null; moduleId: number | null; unitId: number | null };
+
+export function readCatalogLocation(search: string): CatalogLocation {
+  const path = new URLSearchParams(search).get("catalog") ?? "";
+  const ids = path ? path.split("/") : [];
+  if (ids.length > 3 || ids.some((id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))))
+    return { courseId: null, moduleId: null, unitId: null };
+  return { courseId: ids[0] ? Number(ids[0]) : null, moduleId: ids[1] ? Number(ids[1]) : null, unitId: ids[2] ? Number(ids[2]) : null };
+}
+
+export function catalogLocationUrl(location: CatalogLocation, href: string): URL {
+  const url = new URL(href);
+  url.searchParams.set("catalog", [location.courseId, location.moduleId, location.unitId].filter((id) => id !== null).join("/"));
+  return url;
+}
+
 export function catalogPath(courseId?: number, moduleId?: number, unitId?: number) {
   let path = "/courses";
   if (courseId !== undefined) path += `/${courseId}/modules`;
@@ -60,4 +76,18 @@ export function catalogErrorMessage(error: unknown): string {
     if ((status === 400 || status === 409) && error instanceof Error) return error.message;
   }
   return error instanceof Error ? error.message : "Não foi possível concluir a operação.";
+}
+
+// Suggest the next code within the existing course/module scope.
+export function nextCatalogCode(prefix: "C" | "UC" | "T-", codes: string[], minimumDigits = 1): string {
+  let maximum = 0n;
+  for (const code of codes) {
+    const key = code.trim().toUpperCase();
+    if (!key.startsWith(prefix)) continue;
+    const suffix = key.slice(prefix.length);
+    if (!/^[0-9]+$/.test(suffix)) continue;
+    const number = BigInt(suffix);
+    if (number > maximum) maximum = number;
+  }
+  return `${prefix}${String(maximum + 1n).padStart(minimumDigits, "0")}`;
 }

@@ -26,10 +26,22 @@ test("ficha da turma prioriza UCs e recolhe histórico nos dois temas e tamanhos
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] details')].every(d=>!d.open)"), true);
     assert.equal(await evaluate("!!(document.querySelector('[role=dialog] article').compareDocumentPosition(document.querySelector('[aria-label=\"Histórico da turma\"]')) & Node.DOCUMENT_POSITION_FOLLOWING)"), true);
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog] article').length"), 3);
+    assert.equal(await evaluate("document.querySelector('[role=dialog] article select').value"), 'Presencial');
+    assert.deepEqual(await evaluate("[...document.querySelector('[role=dialog] article select').options].map(option=>option.value)"), ['Presencial', 'SemHorarioFixo', 'HorarioDefinido']);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Unidades curriculares e instrutores\"] h3 + p').textContent"), 'Semestre: Semestre A');
     for (const theme of ['light', 'dark']) for (const [width, height] of [[375,812], [812,375], [1366,900]]) {
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
       await command('Emulation.setDeviceMetricsOverride', {width,height,deviceScaleFactor:1,mobile:width<900});
+      await evaluate("new Promise(resolve=>setTimeout(resolve,350))");
+      assert.equal(await evaluate(`(() => {
+        return [...document.querySelectorAll('[role=dialog] article label')].every(label => {
+          const text = label.querySelector('span').getBoundingClientRect();
+          const select = label.querySelector('select').getBoundingClientRect();
+          const row = label.getBoundingClientRect();
+          return text.right <= select.left && Math.abs(select.right - row.right) < 2 &&
+            Math.abs((text.top + text.bottom) / 2 - (select.top + select.bottom) / 2) < 2;
+        });
+      })()`), true);
       assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog], [role=dialog] article')].every(e=>e.scrollWidth<=e.clientWidth+1)"), true);
       assert.equal(await evaluate("(() => {const r=document.querySelector('[role=dialog]').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1;})()"), true);
       const folder = process.env.SALAGEST_CLASS_CAPTURES;

@@ -118,6 +118,47 @@ test("menu móvel e sidebar recolhível preservam teclado e navegação por perf
     await evaluate("shellTest.reset('Professor')");
     await waitFor("document.querySelector('main h1')?.textContent?.includes('Professor')");
     assert.equal(await evaluate("[...document.querySelectorAll('nav button')].some(button => button.textContent?.includes('Exportar'))"), false);
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('nav p')].map(item => item.textContent.trim())"), ['Meu trabalho', 'Consultas']);
+    const labels = await evaluate<string[]>("[...document.querySelectorAll('nav button')].map(item => item.textContent.trim())");
+    assert.equal(labels.indexOf('Reservas'), labels.indexOf('Meu planejamento') + 1);
+    for (const theme of ['light', 'dark']) for (const width of [1366, 375]) {
+      await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width === 375 });
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      if (width === 375) await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').click()");
+      assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+      assert.equal(await evaluate("[...document.querySelectorAll('nav button')].every(button => button.getBoundingClientRect().height >= 44)"), true);
+      await evaluate("[...document.querySelectorAll('nav button')].find(button => button.textContent.trim() === 'Meu planejamento').click()");
+      await waitFor("document.querySelector('nav button[aria-current=page]')?.textContent.trim() === 'Meu planejamento'");
+      if (width === 375) assert.equal(await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').getAttribute('aria-expanded')"), 'false');
+    }
+  } finally { await close(); }
+});
+
+test("menu do admin mantém planejamento e reservas diretos e consultas agrupadas", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, command, close } = await openAdminFixture("appShell");
+  try {
+    await waitFor("!!document.querySelector('main h1')");
+    for (const theme of ['light', 'dark']) for (const width of [1366, 375]) {
+      await evaluate("shellTest.reset('Admin')");
+      await waitFor("!!document.querySelector('nav button[aria-current=page]')");
+      await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width === 375 });
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      if (width === 375) await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').click()");
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('nav > section')].map(section => section.getAttribute('aria-label'))"), ['Visão geral', 'Planejamento', 'Reservas', 'Agenda', 'Cadastros', 'Importar e exportar']);
+      assert.equal(await evaluate("document.querySelector('nav button[aria-label=\"Cadastros\"]').getAttribute('aria-expanded')"), 'false');
+      await evaluate("document.querySelector('nav button[aria-label=\"Reservas\"]').click()");
+      await waitFor("document.querySelector('nav button[aria-current=page]')?.textContent.trim() === 'Reservas'");
+      if (width === 375) await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').click()");
+      await evaluate("document.querySelector('nav button[aria-label=\"Planejamento\"]').click()");
+      await waitFor("document.querySelector('nav button[aria-current=page]')?.textContent.trim() === 'Planejamento'");
+      if (width === 375) await evaluate("document.querySelector('button[aria-label=\"Abrir menu\"]').click()");
+      await evaluate("document.querySelector('nav button[aria-label=\"Agenda\"]').click()");
+      await waitFor("document.querySelector('nav button[aria-label=\"Agenda\"]').getAttribute('aria-expanded') === 'true'");
+      assert.equal(await evaluate("document.querySelector('nav button[aria-label=\"Agenda dos ambientes\"]').getClientRects().length > 0"), true);
+      await evaluate("document.querySelector('nav button[aria-label=\"Importar e exportar\"]').click()");
+      await waitFor("document.querySelector('nav button[aria-label=\"Importar Dados\"]').getClientRects().length > 0");
+      assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+    }
   } finally { await close(); }
 });
 

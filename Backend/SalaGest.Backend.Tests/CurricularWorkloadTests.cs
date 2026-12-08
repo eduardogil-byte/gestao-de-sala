@@ -55,7 +55,8 @@ public class CurricularWorkloadTests
         Assert.NotNull(PedagogicalCatalogRules.ValidateHours(PedagogicalCatalogRules.MaximumHours + 0.01m));
         Assert.NotNull(PedagogicalCatalogRules.ValidateCapability(" ", "Conteúdo", 1m, 1));
         Assert.NotNull(PedagogicalCatalogRules.ValidateCapability(new string('C', 301), "Conteúdo", 1m, 1));
-        Assert.NotNull(PedagogicalCatalogRules.ValidateCapability("Capacidade", " ", 1m, 1));
+        Assert.Null(PedagogicalCatalogRules.ValidateCapability("Capacidade", " ", 1m, 1));
+        Assert.Null(PedagogicalCatalogRules.ValidateCapability("Capacidade", null, 1m, 1));
         Assert.NotNull(PedagogicalCatalogRules.ValidateCapability("Capacidade", new string('C', 4001), 1m, 1));
         Assert.NotNull(PedagogicalCatalogRules.ValidateCapability("Capacidade", "Conteúdo", 1m, 0));
         Assert.NotNull(PedagogicalCatalogRules.ValidateCapability("Capacidade", "Conteúdo", -1m, 1));
@@ -67,6 +68,16 @@ public class CurricularWorkloadTests
         Assert.False(PedagogicalCatalogRules.ValidHoursPerShift(1.234m));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             PedagogicalCatalogRules.SummarizeWorkload(1, 4m, Array.Empty<decimal>(), 0));
+    }
+
+    [Fact]
+    public void SummaryWithoutShiftComparesHoursWithoutInventingMeetingDuration()
+    {
+        var result = PedagogicalCatalogRules.SummarizeWorkload(1, 10m, new[] { 4m, 4m });
+        Assert.Equal(WorkloadStatus.MissingHours, result.Status);
+        Assert.Equal(2m, result.MissingHours);
+        Assert.Null(result.HoursPerShift);
+        Assert.Null(result.RequiredMeetings);
     }
 
     [Fact]

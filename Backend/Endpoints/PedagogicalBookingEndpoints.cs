@@ -31,7 +31,6 @@ public static partial class ApiEndpoints
             .Where(a => a.TeacherId == booking.TeacherId && a.ClassGroupId == booking.ClassGroupId &&
                 a.CurricularUnitId == booking.CurricularUnitId && a.EndedAtUtc == null).ToListAsync();
         if (assignments.Count == 0) return;
-        booking.Students = await db.Classes.Where(c => c.Id == booking.ClassGroupId).Select(c => c.Students).SingleAsync();
         booking.NeedsProjector |= assignments.Any(a => a.NeedsProjector);
         booking.NeedsTeacherComputer |= assignments.Any(a => a.NeedsTeacherComputer);
         booking.NeedsStudentComputers |= assignments.Any(a => a.NeedsStudentComputers);
@@ -43,21 +42,71 @@ public static partial class ApiEndpoints
     }
 
     private static EnvironmentCompatibilityResponse BookingEnvironment(BookingRequest booking,
-        CapabilityEnvironmentRequirement? requirement, Room room, DateOnly date,
-        IReadOnlyList<CurricularUnitResourceRequirement> resources)
+        CapabilityEnvironmentRequirement? requirement, Room room, DateOnly date, RoomNeed need,
+        IReadOnlyList<CurricularUnitResourceRequirement> resources, IReadOnlyDictionary<int, string> softwareNames)
     {
-        // Without a capability there is no type restriction; UC resources and assignment needs still apply.
-        var effective = requirement ?? (booking.CurricularCapabilityId is null
-            ? new CapabilityEnvironmentRequirement { RoomKind = room.Kind } : null);
-        var result = EnvironmentCompatibility.Evaluate(effective, room, booking.Students, date, unitResources: resources);
-        var mismatch = booking.CurricularCapabilityId is null
-            ? RoomCompatibility.Incompatibility(room, Need(booking), date) : null;
-        return mismatch is null ? result : result with { Classification = "Incompatible",
-            Findings = result.Findings.Append(new RequirementFinding("assignment", "UnmetCritical", mismatch)).ToArray() };
+        return EnvironmentCompatibility.Evaluate(requirement, room, booking.Students, date,
+            unitResources: resources, additional: need, additionalSoftwareNames: softwareNames,
+            requireConfiguredCriteria: false, bookingResources: booking.Resources);
     }
+
+    private static async Task<Dictionary<int, string>> BookingSoftwareNames(AppDbContext db, RoomNeed need) =>
+        need.SoftwareIds.Count == 0 ? [] : await db.SoftwareCatalog.AsNoTracking()
+            .Where(x => need.SoftwareIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name);
+
+    private static string? BookingSemesterError(Semester semester, BookingCreate input) =>
+        DateOnly.FromDateTime(input.StartsAt) < semester.StartDate ||
+        (input.RepeatUntil ?? DateOnly.FromDateTime(input.StartsAt)) > semester.EndDate
+            ? $"Escolha datas dentro do semestre {semester.Name}, de {semester.StartDate:dd/MM/yyyy} a {semester.EndDate:dd/MM/yyyy}."
+            : null;
 
     private static void MapPedagogicalBookingOptions(IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/bookings/class-conflicts", async (int classGroupId, int curricularUnitId,
+            int shiftId, DateOnly from, DateOnly to, string? teacherId, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            if (from > to || to.DayNumber - from.DayNumber > 366)
+                return Error("Informe um período válido de até 367 dias");
+            var me = UserId(current);
+            if (!current.IsInRole("Admin") && teacherId is not null && teacherId != me)
+                return Results.Forbid();
+            teacherId ??= me;
+            if (!await HasBookingTeachingLink(db, teacherId, classGroupId, curricularUnitId))
+                return Results.Forbid();
+            var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
+            if (shift is null) return Results.NotFound();
+            var start = from.ToDateTime(TimeOnly.MinValue);
+            var end = to.ToDateTime(TimeOnly.MaxValue);
+            var occupations = await db.Occupations.AsNoTracking()
+                .Where(o => o.CancelledAtUtc == null && o.StartsAt < end && o.EndsAt > start &&
+                    (o.ClassGroupId == classGroupId || db.Loans.Any(l => l.RoomOccupationId == o.Id &&
+                        l.Status == LoanStatus.Aprovado && l.BookingRequest.ClassGroupId == classGroupId)))
+                .Select(o => new { o.Id, o.StartsAt, o.EndsAt, o.ClassGroupId, o.TeacherId,
+                    o.Kind, RoomName = o.Room.Name }).ToListAsync();
+            var ids = occupations.Select(o => o.Id).ToArray();
+            var loans = await db.Loans.AsNoTracking().Where(l => ids.Contains(l.RoomOccupationId) &&
+                l.Status != LoanStatus.Rejeitado)
+                .Select(l => new { l.RoomOccupationId, l.Status, l.BorrowerId, l.BookingRequest.ClassGroupId })
+                .ToListAsync();
+            var teacherIds = occupations.Select(o => o.TeacherId).Concat(loans.Select(l => l.BorrowerId)).Distinct().ToArray();
+            var teachers = await db.Users.AsNoTracking().Where(u => teacherIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+            var conflicts = occupations.Select(o =>
+            {
+                var loan = loans.FirstOrDefault(l => l.RoomOccupationId == o.Id && l.Status == LoanStatus.Aprovado);
+                var actualClass = loan is null ? o.ClassGroupId : loan.ClassGroupId;
+                var actualTeacher = loan?.BorrowerId ?? o.TeacherId;
+                var date = DateOnly.FromDateTime(o.StartsAt);
+                var overlaps = o.StartsAt < date.ToDateTime(shift.EndsAt) && date.ToDateTime(shift.StartsAt) < o.EndsAt;
+                return new { Date = date, o.StartsAt, o.EndsAt, o.RoomName,
+                    TeacherName = actualTeacher is null ? "Instrutor não identificado" : teachers.GetValueOrDefault(actualTeacher),
+                    CanReplace = o.TeacherId == teacherId && o.ClassGroupId == classGroupId &&
+                        o.Kind != OccupationKind.Bloqueio && !loans.Any(l => l.RoomOccupationId == o.Id),
+                    Matches = actualClass == classGroupId && overlaps };
+            }).Where(o => o.Matches).OrderBy(o => o.StartsAt).ToList();
+            return Results.Ok(conflicts);
+        }).RequireAuthorization(policy => policy.RequireRole("Admin", "Professor")).WithTags("Reservas por turno");
+
         app.MapGet("/api/bookings/pedagogical-options", async (string? teacherId, ClaimsPrincipal current, AppDbContext db) =>
         {
             if (current.IsInRole("Admin"))
@@ -83,6 +132,14 @@ public static partial class ApiEndpoints
             var unitIds = links.Select(x => x.CurricularUnitId!.Value).Distinct().ToArray();
             var capabilities = await db.CurricularCapabilities.AsNoTracking()
                 .Where(x => unitIds.Contains(x.CurricularUnitId)).OrderBy(x => x.Order).ToListAsync();
+            var capabilityIds = capabilities.Select(c => c.Id).ToArray();
+            var requirements = (await RequirementQuery(db).AsNoTracking()
+                .Where(x => capabilityIds.Contains(x.CurricularCapabilityId)).ToListAsync())
+                .ToDictionary(x => x.CurricularCapabilityId);
+            var resources = (await db.CurricularUnitResourceRequirements.AsNoTracking()
+                .Where(x => unitIds.Contains(x.CurricularUnitId))
+                .Select(x => new { x.CurricularUnitId, x.ResourceCatalogItem.Name, x.Quantity }).ToListAsync())
+                .ToLookup(x => x.CurricularUnitId);
             var qualifications = await db.TeacherUnitQualifications.AsNoTracking()
                 .Where(x => x.TeacherId == teacherId && unitIds.Contains(x.CurricularUnitId))
                 .Select(x => new { x.TeacherId, x.CurricularUnitId }).ToListAsync();
@@ -93,11 +150,20 @@ public static partial class ApiEndpoints
                 x.CurricularUnitId, x.UnitName,
                 x.Weekday, x.PreferredShiftId,
                 QualificationWarning = !qualified.Contains((teacherId, x.CurricularUnitId!.Value)),
+                Resources = resources[x.CurricularUnitId!.Value].Select(r => new { r.Name, r.Quantity }),
                 Capabilities = capabilities.Where(c => c.CurricularUnitId == x.CurricularUnitId)
-                    .Select(c => new { c.Id, c.Description })
+                    .Select(c => new { c.Id, c.Description, Requirements = BookingRequirementView(requirements.GetValueOrDefault(c.Id)) })
             }));
         }).RequireAuthorization(policy => policy.RequireRole("Admin", "Professor")).WithTags("Reservas por turno");
     }
+
+    private static object? BookingRequirementView(CapabilityEnvironmentRequirement? requirement) =>
+        !EnvironmentCompatibility.HasCriteria(requirement) || requirement is null ? null : new
+        {
+            requirement.RoomKind, requirement.RequiresProjector, requirement.RequiredComputers, requirement.MinRamGb,
+            Resources = requirement.Resources.Select(r => new { r.Name, r.Quantity }),
+            Software = requirement.Software.Select(s => new { s.Software.Name, s.RequiredLicenses })
+        };
 
     private static async Task<Dictionary<DateOnly, CalendarDateResult>> CalendarForBooking(
         AppDbContext db, BookingRequest booking)
@@ -113,6 +179,10 @@ public static partial class ApiEndpoints
         var mask = dates.Aggregate(0, (value, day) => value | (1 << (int)day.DayOfWeek));
         var result = AcademicCalendarRules.Preview(classGroup.Semester, from, to, mask,
             classGroup, events, exceptions).Dates.ToDictionary(x => x.Date);
+        if (await db.ClassUnitOfferings.AnyAsync(x => x.ClassGroupId == booking.ClassGroupId &&
+            x.CurricularUnitId == booking.CurricularUnitId && x.DeliveryMode == UnitDeliveryMode.Ead))
+            foreach (var date in dates.Where(x => result[x].CountsAsPresential))
+                result[date] = new CalendarDateResult(date, AcademicDayKind.Ead, false, "UC em EAD");
         if (booking.RecurringEadWeekday is int eadDay)
             foreach (var date in dates.Where(x => (int)x.DayOfWeek == eadDay && result[x].CountsAsPresential))
                 result[date] = new CalendarDateResult(date, AcademicDayKind.Ead, false,
@@ -127,6 +197,9 @@ public static partial class ApiEndpoints
             x.ClassGroupId == booking.ClassGroupId && x.CurricularUnitId == booking.CurricularUnitId &&
             (x.ClassGroup.ShiftId == shiftId || (booking.TurnExceptionConfirmed &&
                 booking.Recurrence == BookingRecurrence.Nenhuma)))) return true;
+        if (await db.Assignments.AnyAsync(x => x.TeacherId == booking.TeacherId && x.ClassGroupId == booking.ClassGroupId &&
+            x.CurricularUnitId == booking.CurricularUnitId && x.EndedAtUtc == null && x.Weekday == null &&
+            (x.ClassGroup.ShiftId == shiftId || x.PreferredShiftId == shiftId || booking.TurnExceptionConfirmed))) return true;
         var days = BookingPeriods.Expand(booking).Select(p => (int)p.Start.DayOfWeek).Distinct().ToArray();
         var assigned = await db.Assignments.AsNoTracking()
             .Where(x => x.TeacherId == booking.TeacherId && x.ClassGroupId == booking.ClassGroupId &&

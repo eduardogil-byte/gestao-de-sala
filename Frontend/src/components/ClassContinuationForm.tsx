@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import { InfoTooltip } from "./InfoTooltip";
 import { post, read } from "../lib/api";
 import { resultMessage } from "../lib/utils";
 import type { ClassGroup, ClassSemesterHistory, CourseModule, Semester, Shift } from "../types";
 import { Field, Modal, Notice, SubmitButton, useConfirmation } from "./UI";
 
 type UnitOption = { curricularUnitId: number; code: string; name: string;
-  teachers: { teacherId: string; displayName: string }[] };
+  teachers: { teacherId: string; displayName: string; qualificationWarning?: boolean }[] };
 
 export function ClassContinuationForm({ source, semesters, shifts, history, courseName, onClose, onCreated }: {
   source: ClassGroup; semesters: Semester[]; shifts: Shift[]; history: ClassSemesterHistory[];
@@ -73,7 +74,7 @@ export function ClassContinuationForm({ source, semesters, shifts, history, cour
     } catch (reason) { setError(resultMessage(reason)); }
     finally { setBusy(false); }
   }
-  return <Modal title="Continuar turma" onClose={() => void close()} width="max-w-2xl">
+  return <Modal title="Continuar turma" titleAction={<InfoTooltip label="Sobre a continuidade da turma">A turma terá um registro próprio no novo semestre. O histórico, as reservas e os horários anteriores permanecem no semestre de origem. Os instrutores escolhidos aqui serão usados nas novas reservas e propostas.</InfoTooltip>} onClose={() => void close()} width="max-w-2xl">
     {createdId ? <div className="space-y-4"><Notice type="success" message="Continuação criada. Não foi possível atualizar a tela; evite criar outro registro." />
       <button className="btn-primary" type="button" disabled={busy} onClick={async () => {
         setBusy(true); try { await onCreated(createdId); } catch (reason) { setError(resultMessage(reason)); } finally { setBusy(false); }
@@ -84,14 +85,20 @@ export function ClassContinuationForm({ source, semesters, shifts, history, cour
         <p className="break-words text-muted-ink">{courseName} · {source.students} alunos</p>
         <p className="text-muted-ink">Origem: {sourceSemester?.name ?? "Semestre não informado"}</p>
       </div>
-      <p className="text-sm text-muted-ink">Será criado um registro da mesma turma em outro semestre. O histórico anterior permanece salvo. Reservas, ocupações, atribuições e planejamentos não são copiados.</p>
       {!source.courseId && <Notice message="Vincule um curso à turma antes de continuar." />}
       {error && <Notice message={error} />}
       <fieldset disabled={busy || !source.courseId} className="space-y-4">
-        <Field label="Semestre de destino"><select className="field" required value={semesterId} onChange={(event) => setSemesterId(event.target.value)}>
-          <option value="">Selecione um semestre</option>{availableSemesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></Field>
-        {!availableSemesters.length && <p role="status" className="text-sm text-muted-ink">Não há semestre posterior disponível. Cadastre um novo semestre ou consulte o histórico desta turma.</p>}
+        <div className="grid min-w-0 grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1.5">
+          <label className="contents">
+            <span className="field-label col-start-1 row-start-1 !mb-0">Semestre de destino</span>
+            <select className="field col-span-2 row-start-2" required value={semesterId} onChange={(event) => setSemesterId(event.target.value)}>
+              <option value="">Selecione um semestre</option>{availableSemesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          {!availableSemesters.length && <span className="col-start-2 row-start-1 inline-flex justify-self-start">
+            <InfoTooltip label="Sobre o semestre de destino">Não há semestre posterior disponível. Cadastre um novo semestre ou consulte o histórico desta turma.</InfoTooltip>
+          </span>}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Módulo da continuação"><select className="field" required value={moduleId} disabled={modulesBusy || !!modulesError}
             onChange={(event) => setModuleId(event.target.value)}><option value="">Selecione um módulo</option>
@@ -101,20 +108,23 @@ export function ClassContinuationForm({ source, semesters, shifts, history, cour
             <option value="">Selecione um turno</option>{shifts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></Field>
         </div>
-        <p className="text-sm text-muted-ink">Você pode continuar no mesmo módulo. Nesse caso, a modalidade das UCs é mantida; UCs novas entram como presenciais.</p>
         {(modulesBusy || unitsBusy) && <p role="status" className="text-sm text-muted-ink">Carregando módulos e instrutores…</p>}
         {(modulesError || unitsError) && <div className="space-y-2"><Notice message={modulesError || unitsError} />
           <button type="button" className="btn-secondary" onClick={() => setRetry(retry + 1)}>Tentar novamente</button></div>}
         {!unitsBusy && !unitsError && moduleId && <section aria-label="Instrutores da continuação" className="space-y-3">
           <h3 className="font-semibold text-ink">UCs e instrutores</h3>
-          <p className="text-sm text-muted-ink">Escolha o responsável por cada UC ou defina depois. Os instrutores anteriores não são atribuídos automaticamente.</p>
           {!units.length && <p className="text-sm text-muted-ink">Este módulo não possui UCs cadastradas.</p>}
           {units.map((unit) => <div key={unit.curricularUnitId} className="rounded-panel border border-line p-3">
-            <Field label={`Instrutor de ${unit.name}`}><select className="field" value={teachers[unit.curricularUnitId] ?? ""}
+            <div className="grid min-w-0 grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1.5">
+            <label className="contents"><span className="field-label col-start-1 row-start-1 !mb-0 break-words">Instrutor de {unit.name}</span><select className="field col-span-2 row-start-2" value={teachers[unit.curricularUnitId] ?? ""}
               onChange={(event) => setTeachers({ ...teachers, [unit.curricularUnitId]: event.target.value })}>
               <option value="">Definir depois</option>{unit.teachers.map((teacher) => <option key={teacher.teacherId} value={teacher.teacherId}>{teacher.displayName}</option>)}
-            </select></Field>
-            {!unit.teachers.length && <p className="mt-2 text-sm text-muted-ink">Nenhum instrutor habilitado para esta UC e curso.</p>}
+            </select></label>
+            {(!unit.teachers.length || unit.teachers.find(teacher => teacher.teacherId === teachers[unit.curricularUnitId])?.qualificationWarning) &&
+              <span className="col-start-2 row-start-1 inline-flex justify-self-start"><InfoTooltip variant="warning" label={`Alerta de instrutor de ${unit.name}`}>
+                {!unit.teachers.length ? "Nenhum instrutor cadastrado." : "Habilitação desta UC não cadastrada. Você pode continuar."}
+              </InfoTooltip></span>}
+            </div>
           </div>)}
         </section>}
         <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">

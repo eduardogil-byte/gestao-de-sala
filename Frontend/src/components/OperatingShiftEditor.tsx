@@ -48,7 +48,7 @@ function OperatingShiftForm({ semesterId, roomId, onSaved }: { semesterId: numbe
     setBusy(true); setError(""); setSuccess("");
     try {
       const confirmed = await confirm({ title: "Salvar turnos oferecidos", confirmLabel: "Confirmar turnos",
-        message: "A lista substituirá a configuração deste ambiente neste semestre. Turnos sem dias selecionados serão retirados da configuração. As reservas existentes serão preservadas." });
+        message: "A lista substituirá a configuração deste ambiente neste semestre. Limpar todos os turnos restaura o padrão de Manhã, Tarde e Noite nos dias úteis. As reservas existentes serão preservadas." });
       if (!confirmed || !mounted.current) return;
       await put(path, draft.filter((row) => row.weekdaysMask > 0));
       onSaved();
@@ -71,7 +71,7 @@ function OperatingShiftForm({ semesterId, roomId, onSaved }: { semesterId: numbe
         })}</div>
       </fieldset>)}
       {!data.shifts.length && <p>Nenhum turno cadastrado. Cadastre os turnos antes de configurar a oferta.</p>}
-      {draft.every((row) => row.weekdaysMask === 0) && <Notice type="info" message="Sem turnos oferecidos, a capacidade e o percentual podem permanecer indeterminados. Nenhuma disponibilidade será presumida." />}
+      {draft.every((row) => row.weekdaysMask === 0) && <Notice type="info" message="Ao salvar sem turnos selecionados, será restaurado o padrão de Manhã, Tarde e Noite nos dias úteis, conforme os turnos cadastrados." />}
       <SubmitButton busy={busy}>Salvar turnos oferecidos</SubmitButton>
     </fieldset>}
   </form>;

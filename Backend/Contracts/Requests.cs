@@ -3,6 +3,7 @@ using SalaGest.Api.Models;
 namespace SalaGest.Api.Contracts;
 
 public record RegisterTeacher(string Name, string Email, string Password);
+public record UpdateTeacher(string Name, string Email, string? RegistrationNumber);
 public record LoginRequest(string Email, string Password);
 public record SoftwareCreate(string Name);
 public record GroupSoftwareInput(int SoftwareId, int InstalledQuantity);
@@ -11,7 +12,8 @@ public record ComputerGroupInput(string Description, int Quantity, int RamGb, Ha
 public record RoomInput(string Name, string Location, RoomKind Kind, int Seats, int? Desks,
     bool HasProjector, bool HasTeacherComputer, bool HasInternet, bool Active,
     List<ComputerGroupInput> ComputerGroups, string? Purpose = null, string? Code = null,
-    RoomInventoryInput? Inventory = null);
+    RoomInventoryInput? Inventory = null, RoomOperatingShiftSelection? OperatingShifts = null);
+public record RoomOperatingShiftSelection(int SemesterId, List<OperatingShiftInput>? Shifts);
 public record ShiftInput(string Name, TimeOnly StartsAt, TimeOnly EndsAt);
 public record ShiftPedagogicalHoursInput(decimal Hours);
 public record ScheduleMeetingAdjustmentInput(int? MeetingId, DateOnly Date, int ShiftId, int? RoomId);
@@ -42,12 +44,15 @@ public record BookingCreate(int? ClassGroupId, DateTime StartsAt, DateTime EndsA
     int MinRamGb = 0, bool NeedsDedicatedGpu = false, int WeekdaysMask = 0,
     int StudentsPerComputer = 1, int? RecurringEadWeekday = null,
     int? CurricularUnitId = null, int? CurricularCapabilityId = null, string? TeacherId = null,
-    bool TurnExceptionConfirmed = false);
+    bool TurnExceptionConfirmed = false, bool? NoSpecialRequirements = null,
+    List<BookingResourceInput>? Resources = null);
+public record BookingResourceInput(int ResourceCatalogItemId, int Quantity);
 public record BookingUpdate(BookingCreate Booking, string Version);
 public record ConfirmBooking(int RoomId, bool ConfirmPartial = false, bool ReplaceOwnClassBooking = false,
     List<DateOnly>? ExpectedAvailableDates = null, List<string>? AcceptedTechnicalReasons = null);
 public record DayStatusChange(ClassDayStatus Status);
-public record MoveOccupation(int RoomId, bool NotifyTeachers = true);
+public record MoveOccupation(int RoomId, bool NotifyTeachers = true, List<int>? ConsecutiveOccupationIds = null,
+    List<string>? AcceptedTechnicalReasons = null);
 public record LoanOffer(List<int> RoomOccupationIds, string BorrowerId, string Reason);
 public record LoanFinish(OwnerClassDisposition Disposition, int? ReplacementRoomId = null);
 public record ApproveBooking(int RoomId);

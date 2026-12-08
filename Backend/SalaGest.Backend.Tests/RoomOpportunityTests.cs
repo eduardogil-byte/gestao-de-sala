@@ -93,13 +93,13 @@ public sealed class RoomOpportunityTests
     }
 
     [Fact]
-    public async Task MissingConfigurationNeverProducesPotentialDates()
+    public async Task MissingConfigurationUsesDefaultShiftsToFindPotentialDates()
     {
         await using var host = await Host.CreateAsync(configureShift: false);
         var result = await host.Periods();
-        Assert.Equal("UnknownCapacity", result.GetProperty("availability").GetString());
-        Assert.Equal(0, result.GetProperty("potentiallyFreeMeetings").GetInt32());
-        Assert.Empty(result.GetProperty("dates").EnumerateArray());
+        Assert.Equal("Known", result.GetProperty("availability").GetString());
+        Assert.True(result.GetProperty("potentiallyFreeMeetings").GetInt32() > 0);
+        Assert.NotEmpty(result.GetProperty("dates").EnumerateArray());
     }
 
     [Fact]

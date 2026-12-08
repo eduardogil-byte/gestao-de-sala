@@ -80,7 +80,7 @@ public static partial class ApiEndpoints
     private static string? ResourceCatalogError(ResourceCatalogInput? input)
     {
         if (input is null || string.IsNullOrWhiteSpace(input.Name) || input.Name.Trim().Length > 120 ||
-            string.IsNullOrWhiteSpace(input.Category) || input.Category.Trim().Length > 80 ||
+            input.Category is null || input.Category.Trim().Length > 80 ||
             (input.Description?.Length ?? 0) > 500 || NormalizeInventoryKey(input.Name) == "SALA ATIVA")
             return "Nome, categoria ou descrição do recurso inválidos. Sala ativa é um atributo do ambiente.";
         return null;

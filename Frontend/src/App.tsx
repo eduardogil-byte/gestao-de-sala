@@ -23,7 +23,6 @@ import {
   PanelLeftOpen,
   RefreshCcw,
   SearchCheck,
-  Settings,
   Sun,
   Table2,
   UserRound,
@@ -36,7 +35,7 @@ import { RoomOpportunities } from "./pages/RoomOpportunities";
 import { InstitutionalImport } from "./pages/InstitutionalImport";
 import { ExportData } from "./pages/ExportData";
 import { Agenda } from "./pages/Agenda";
-import { RoomTimeline } from "./pages/RoomTimeline";
+import { RoomTimeline, type TimelineContext } from "./pages/RoomTimeline";
 import { InstructorAgenda } from "./pages/InstructorAgenda";
 import { Rooms } from "./pages/Rooms";
 import { Academic } from "./pages/Academic";
@@ -47,10 +46,11 @@ import { SemesterPlanning } from "./pages/SemesterPlanning";
 import { Bookings } from "./pages/Bookings";
 import { Loans } from "./pages/Loans";
 import { Notifications } from "./pages/Notifications";
+import { NotificationPopover } from "./components/NotificationPopover";
 import { DataProvider, useData } from "./lib/data";
 import { post, read, tokenStore } from "./lib/api";
 import { localDate, nextDate, resultMessage } from "./lib/utils";
-import { getNavigationSections, type NavigationItem, type Page } from "./lib/navigation";
+import { getNavigationSections, getPageItem, loansEnabled, opportunitiesEnabled, type NavigationItem, type Page } from "./lib/navigation";
 import { Busy, Notice } from "./components/UI";
 import { weekStart } from "./components/BookingCalendars";
 import type { User, AgendaOccupation } from "./types";
@@ -77,10 +77,19 @@ const navIcons = {
 
 function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: () => void; onPasswordChanged: () => void; institutionalNotice?: string; institutionalError?: string }) {
   const { data, loading, error, reload } = useData();
-  const [page, setPage] = useState<Page>("dashboard");
+  const [page, setPage] = useState<Page>(() => new URLSearchParams(window.location.search).has("catalog") ? "pedagogical-catalog" : "dashboard");
+  useEffect(() => {
+    const restore = () => {
+      if (new URLSearchParams(window.location.search).has("catalog")) setPage("pedagogical-catalog");
+      else setPage((current) => current === "pedagogical-catalog" ? (window.history.state?.catalogReturnPage ?? "dashboard") : current);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const [related, setRelated] = useState<{ page: Page; id: number } | null>(null);
   const [agendaFocus, setAgendaFocus] = useState<{ date: string; roomId: number; occupationId: number } | null>(null);
   const [timelineFilter, setTimelineFilter] = useState<{ semesterId: number; roomId: number; anchor: string; shiftId?: number } | null>(null);
+  const timelineContext = useRef<TimelineContext | null>(null);
   const [opportunityFilter, setOpportunityFilter] = useState<{ semesterId: number; roomId: number } | null>(null);
   const [exportFilter, setExportFilter] = useState<{ semesterId: number; secondSemesterId: number | null; roomId: number | null } | null>(null);
   const [importKind, setImportKind] = useState<"Ambientes" | "Recursos" | "Docentes">("Ambientes");
@@ -88,6 +97,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   const [collapsed, setCollapsed] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [accountOpen, setAccountOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem("salagest-theme") !== "light");
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const accountHeaderRef = useRef<HTMLButtonElement>(null);
@@ -245,6 +255,23 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   }, [reloadAgenda]);
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   const open = (p: string) => {
+    if (p === "opportunities" && !opportunitiesEnabled) return;
+    if (p === "notifications") {
+      setNotificationsOpen(true); setAccountOpen(false); setMenu(false);
+      return;
+    }
+    setNotificationsOpen(false);
+    if (p === "pedagogical-catalog" && page !== p) {
+      window.history.replaceState({ ...window.history.state, catalogReturnPage: page }, "");
+      const url = new URL(window.location.href);
+      url.searchParams.set("catalog", "");
+      window.history.pushState(null, "", url);
+    } else if (page === "pedagogical-catalog" && p !== page) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("catalog");
+      window.history.pushState({ catalogReturnPage: p }, "", url);
+    }
+    if (page === "room-timeline" && timelineContext.current) timelineContext.current.scrollY = window.scrollY;
     setAccountOpen(false);
     setRelated(null);
     setAgendaFocus(null);
@@ -254,15 +281,17 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     if (p === "imports") setImportKind("Ambientes");
     setPage(p as Page);
     setMenu(false);
-    scrollToTop();
+    if (p !== "room-timeline" || !timelineContext.current) scrollToTop();
   };
   const openTimeline = (semesterId: number, roomId: number, anchor?: string, shiftId?: number) => {
+    timelineContext.current = null;
     const semester = data.semesters.find((item) => item.id === semesterId);
     setTimelineFilter({ semesterId, roomId, anchor: anchor ?? semester?.startDate ?? localDate(new Date()), shiftId });
     setPage("room-timeline");
     scrollToTop();
   };
   const openOpportunity = (semesterId: number, roomId: number) => {
+    if (!opportunitiesEnabled) return;
     setOpportunityFilter({ semesterId, roomId });
     setPage("opportunities");
     scrollToTop();
@@ -273,8 +302,10 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     scrollToTop();
   };
   const navigation = getNavigationSections(admin);
-  const current = navigation.flatMap((section) => section.items).find((item) => item.page === page);
+  const current = navigation.flatMap((section) => section.items).find((item) => item.page === page)
+    ?? (admin ? getPageItem(page) : undefined);
   const openAccount = () => {
+    setNotificationsOpen(false);
     const next = !accountOpen;
     setAccountOpen(next);
     if (next) window.requestAnimationFrame(() => firstAccountActionRef.current?.focus());
@@ -335,7 +366,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                   <GroupIcon aria-hidden="true" size={19} strokeWidth={1.8} className="shrink-0" />
                   <span className={collapsed ? "lg:sr-only" : ""}>{section.title}</span>
                   <ChevronDown aria-hidden="true" size={16} className={`ml-auto shrink-0 transition-transform ${expanded ? "" : "-rotate-90"} ${collapsed ? "lg:hidden" : ""}`} />
-                </button> : !admin && <p className={`mb-1.5 px-4 text-[10px] font-bold uppercase tracking-[.14em] text-[#94a8c8] ${collapsed ? "lg:sr-only" : ""}`}>
+                </button> : !admin && section.items.length > 1 && <p className={`mb-1.5 px-4 text-xs font-semibold uppercase tracking-[.08em] text-[#94a8c8] ${collapsed ? "lg:sr-only" : ""}`}>
                   {section.title}
                 </p>}
                 <div id={groupId} hidden={!!GroupIcon && !expanded} className={`${admin ? "space-y-0.5" : "space-y-1.5"} ${GroupIcon ? `ml-4 border-l border-[#32435f] pl-1 ${collapsed ? "lg:hidden" : ""}` : ""}`}>
@@ -361,13 +392,6 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
               </section>
               );
             })}
-            {admin && <button type="button" aria-label="Configurações" title={collapsed ? "Configurações" : undefined}
-              aria-expanded={accountOpen} aria-controls="account-actions"
-              onClick={() => { menuReturnFocusRef.current = accountHeaderRef.current; setMenu(false); setAccountOpen(true); window.requestAnimationFrame(() => firstAccountActionRef.current?.focus()); }}
-              className={`flex min-h-11 w-full items-center gap-3 rounded-[9px] px-4 py-2 text-left text-sm font-medium text-[#d4e0f2] hover:bg-white/[.07] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-300 ${collapsed ? "lg:justify-center lg:px-2" : ""}`}>
-              <Settings aria-hidden="true" size={19} strokeWidth={1.8} className="shrink-0" />
-              <span className={collapsed ? "lg:sr-only" : ""}>Configurações</span>
-            </button>}
           </nav>
         </div>
       </aside>
@@ -415,23 +439,14 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             >
               <RefreshCcw size={18} />
             </button>
-            <button
-              title="Notificações"
-              aria-label={
-                unread
-                  ? `Ver notificações: ${unread} não lidas`
-                  : "Ver notificações"
-              }
-              onClick={() => open("notifications")}
-              className="rounded-xl min-w-11 min-h-11 flex items-center justify-center text-slate-200 hover:bg-white/10 relative"
-            >
-              <Bell size={19} />
-              {unread !== null && unread > 0 && (
-                <span className="absolute -right-1 -top-1 rounded-full bg-rose-600 text-white text-[10px] font-bold min-w-5 h-5 px-1 flex items-center justify-center">
-                  {unread > 99 ? "99+" : unread}
-                </span>
-              )}
-            </button>
+            <NotificationPopover open={notificationsOpen} unread={unread}
+              onOpenChange={value => { setNotificationsOpen(value); if (value) setAccountOpen(false); }}
+              openRelated={(type, id) => {
+                const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
+                  SemesterPlan: "semester-planning", PlanProposal: "semester-planning",
+                  Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
+                if (target) { setRelated({ page: target, id }); setPage(target); }
+              }} />
             <div className="hidden sm:block h-9 w-px bg-[#32435f]" />
             <div ref={accountAreaRef} className="relative">
               <button ref={accountHeaderRef} type="button" onClick={openAccount} aria-label="Opções da conta" aria-expanded={accountOpen} aria-controls="account-actions" className="flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[#17243a] text-sm font-bold text-white hover:bg-[#243754] focus-visible:outline-2 focus-visible:outline-sky-300">
@@ -443,6 +458,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                   <p className="text-xs text-[#93a6c6]">{admin ? "Administrador" : "Instrutor"}</p>
                 </div>
                 <div className="my-1 border-t border-[#32435f]" />
+                {!admin && <button type="button" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08]"
+                  onClick={() => { setAccountOpen(false); open("teachers"); }}>Meu perfil</button>}
                 <button ref={firstAccountActionRef} type="button" aria-pressed={darkMode} className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={() => setDarkMode(!darkMode)}>
                   {darkMode ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}Modo escuro<span className="ml-auto text-xs text-[#93a6c6]">{darkMode ? "Ativado" : "Desativado"}</span>
                 </button>
@@ -503,33 +520,33 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
               focus={agendaFocus}
             />
           ) : page === "room-timeline" ? (
-            <RoomTimeline user={user} openBookings={() => open("bookings")} initialFilter={timelineFilter} />
-          ) : page === "opportunities" && admin ? (
+            <RoomTimeline user={user} openBookings={() => open("bookings")} initialFilter={timelineFilter} contextRef={timelineContext} />
+          ) : page === "opportunities" && admin && opportunitiesEnabled ? (
             <RoomOpportunities initial={opportunityFilter} onTimeline={openTimeline} />
           ) : page === "imports" && admin ? (
             <InstitutionalImport key={importKind} initialKind={importKind} />
           ) : page === "exports" && admin ? (
             <ExportData initial={exportFilter} onInstructorAgenda={() => open("instructor-agenda")} />
           ) : page === "instructor-agenda" ? (
-            <InstructorAgenda user={user} onOpenRelated={(type, id) => { const target = type === "Booking" ? "bookings" : "loans"; setRelated({ page: target, id }); setPage(target); }} onManage={(date, roomId, occupationId) => { setAgendaFocus({ date, roomId, occupationId }); setPage("agenda"); }} />
+            <InstructorAgenda user={user} onOpenRelated={(type, id) => { const target = type === "Booking" ? "bookings" : "loans"; setRelated({ page: target, id }); setPage(target); }} onChanged={reloadAgenda} />
           ) : page === "rooms" ? (
             <Rooms user={user} onImport={admin ? (kind) => { setImportKind(kind); setPage("imports"); scrollToTop(); } : undefined} />
-          ) : page === "academic" && admin ? (
+          ) : page === "academic" ? (
             <Academic user={user} onPlanning={() => open("semester-planning")} />
           ) : page === "pedagogical-catalog" ? (
             <PedagogicalCatalog user={user} />
           ) : page === "teachers" ? (
             <Teachers user={user} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
           ) : page === "schedules" && admin ? (
-            <Schedules user={user} reloadAgenda={reloadAgenda} />
+            <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
             <SemesterPlanning user={user} reloadAgenda={reloadAgenda} onOpen={(target) => open(target)} />
           ) : page === "bookings" ? (
             <Bookings user={user} reloadAgenda={reloadAgenda}
               focusId={related?.page === "bookings" ? related.id : null} />
           ) : page === "loans" ? (
-            <Loans user={user} reloadAgenda={reloadAgenda}
-              focusId={related?.page === "loans" ? related.id : null} />
+            loansEnabled ? <Loans user={user} reloadAgenda={reloadAgenda}
+              focusId={related?.page === "loans" ? related.id : null} /> : <Notice type="info" message="Empréstimos estão temporariamente desativados." />
           ) : page === "notifications" ? (
             <Notifications openRelated={(type, id) => {
               const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",

@@ -1,3 +1,10 @@
+// Suspensão temporária: mantém os registros e permite reativar a interface depois.
+export const loansEnabled = false;
+// Análise avançada adiada para depois do MVP; preserva o código para reativação.
+export const opportunitiesEnabled = false;
+// Ocultas apenas do menu lateral; remover daqui para voltar a exibir.
+const hiddenFromSidebar: Page[] = ["schedules", "opportunities"];
+
 export type Page =
   | "dashboard"
   | "agenda"
@@ -31,7 +38,6 @@ const sections: NavigationSection[] = [
     title: "Visão geral",
     items: [
       { page: "dashboard", label: "Visão geral", icon: "dashboard" },
-      { page: "notifications", label: "Notificações", icon: "bell" },
     ],
   },
   {
@@ -41,15 +47,15 @@ const sections: NavigationSection[] = [
       { page: "room-timeline", label: "Cronograma de Ambientes", icon: "timeline" },
       { page: "instructor-agenda", label: "Agenda dos Instrutores", teacherLabel: "Minha Agenda", icon: "instructor" },
       { page: "semester-planning", label: "Planejamento Semestral", icon: "planning" },
-      { page: "schedules", label: "Grades semanais", icon: "schedule", adminOnly: true },
+      { page: "schedules", label: "Geração avançada", icon: "schedule", adminOnly: true },
     ],
   },
   {
     title: "Pedagógico",
     items: [
       { page: "pedagogical-catalog", label: "Catálogo Pedagógico", icon: "catalog" },
-      { page: "academic", label: "Turmas e disciplinas", icon: "course", adminOnly: true },
-      { page: "teachers", label: "Instrutores", icon: "people" },
+      { page: "academic", label: "Turmas e semestres", teacherLabel: "Minhas turmas", icon: "course" },
+      { page: "teachers", label: "Instrutores", icon: "people", adminOnly: true },
     ],
   },
   {
@@ -72,30 +78,39 @@ const sections: NavigationSection[] = [
   },
 ];
 
+/** Dados de uma página, mesmo quando ela não aparece no menu lateral. */
+export function getPageItem(page: Page): NavigationItem | undefined {
+  return sections.flatMap((section) => section.items).find((item) => item.page === page);
+}
+
 export function getNavigationSections(isAdmin: boolean): NavigationSection[] {
+  return buildSections(isAdmin)
+    .map((section) => ({ ...section, items: section.items.filter((item) => !hiddenFromSidebar.includes(item.page)) }))
+    .filter((section) => section.items.length > 0);
+}
+
+function buildSections(isAdmin: boolean): NavigationSection[] {
+  const item = (page: Page, label?: string): NavigationItem => {
+    const existing = sections.flatMap((section) => section.items).find((entry) => entry.page === page)!;
+    return label ? { ...existing, label } : { ...existing };
+  };
   if (isAdmin) {
-    const item = (page: Page, label?: string): NavigationItem => {
-      const existing = sections.flatMap((section) => section.items).find((entry) => entry.page === page)!;
-      return label ? { ...existing, label } : { ...existing };
-    };
     return [
       { title: "Visão geral", items: [item("dashboard")] },
-      { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog", "Cursos"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
-      { title: "Planejamento", icon: "planning", items: [item("semester-planning"), item("schedules")] },
-      { title: "Agenda", icon: "calendar", items: [item("room-timeline"), item("instructor-agenda"), item("bookings"), item("loans")] },
-      { title: "Gestão", icon: "opportunity", items: [item("opportunities"), item("imports"), item("exports")] },
-      { title: "Notificações", items: [item("notifications")] },
+      // Sem ícone de grupo: o Planejamento Semestral aparece como item direto "Planejamento".
+      { title: "Planejamento", items: [item("semester-planning", "Planejamento"), item("schedules")] },
+      { title: "Reservas", items: [item("bookings")] },
+      { title: "Agenda", icon: "calendar", items: [item("room-timeline", "Agenda dos ambientes"), item("instructor-agenda"), ...(loansEnabled ? [item("loans")] : [])] },
+      { title: "Cadastros", icon: "catalog", items: [item("pedagogical-catalog"), item("rooms"), item("teachers"), item("academic", "Turmas e semestres")] },
+      { title: "Importar e exportar", icon: "import", items: [item("opportunities"), item("imports"), item("exports")] },
     ];
   }
-  return sections
-    .map((section) => {
-      const items = section.items.filter((item) => isAdmin || !item.adminOnly);
-      const agenda = items.findIndex((item) => item.page === "instructor-agenda");
-      const timeline = items.findIndex((item) => item.page === "room-timeline");
-      if (!isAdmin && agenda > timeline && timeline >= 0) {
-        [items[timeline], items[agenda]] = [items[agenda], items[timeline]];
-      }
-      return { ...section, items };
-    })
-    .filter((section) => section.items.length > 0);
+  return [
+    { title: "Visão geral", items: [item("dashboard")] },
+    { title: "Meu trabalho", items: [{ ...item("semester-planning"), teacherLabel: "Meu planejamento" }, item("bookings"),
+      item("instructor-agenda"), item("academic"),
+      ...(loansEnabled ? [item("loans")] : [])] },
+    { title: "Consultas", items: [{ ...item("room-timeline"), teacherLabel: "Agenda dos ambientes" },
+      item("rooms"), item("pedagogical-catalog")] },
+  ];
 }

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -148,9 +149,63 @@ public static partial class ApiEndpoints
             {
                 u.Id,
                 u.DisplayName,
-                Email = isAdmin ? u.Email : null
+                Email = isAdmin ? u.Email : null,
+                RegistrationNumber = isAdmin ? u.RegistrationNumber : null
             }));
         }).RequireAuthorization().WithTags("Instrutores");
+        app.MapPut("/api/teachers/{teacherId}", async (string teacherId, UpdateTeacher input,
+            UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current) =>
+        {
+            var name = input.Name?.Trim() ?? "";
+            var email = input.Email?.Trim() ?? "";
+            var registration = string.IsNullOrWhiteSpace(input.RegistrationNumber) ? null : input.RegistrationNumber.Trim();
+            if (name.Length is 0 or > 120) return Error("Informe um nome com até 120 caracteres.");
+            if (email.Length > 256 || !new EmailAddressAttribute().IsValid(email)) return Error("Informe um e-mail válido.");
+            if (registration?.Length > 30) return Error("A matrícula deve ter até 30 caracteres.");
+            try
+            {
+                var user = await manager.FindByIdAsync(teacherId);
+                if (user is null || !await manager.IsInRoleAsync(user, "Professor")) return Results.NotFound();
+                // Contas administrativas ficam fora desta edição: o e-mail também é o login e o vínculo do seed.
+                if (await manager.IsInRoleAsync(user, "Admin"))
+                    return Results.Conflict(new ApiError("Contas administrativas não podem ser alteradas por esta tela."));
+                var emailChanged = !string.Equals(user.Email, email, StringComparison.Ordinal);
+                if (emailChanged && await manager.FindByEmailAsync(email) is { } owner && owner.Id != user.Id)
+                    return Results.Conflict(new ApiError("Já existe uma conta com esse e-mail."));
+                if (registration is not null &&
+                    await db.Users.AnyAsync(u => u.Id != user.Id && u.RegistrationNumber == registration))
+                    return Results.Conflict(new ApiError("Já existe um docente com essa matrícula."));
+                var before = new { user.DisplayName, user.Email, user.RegistrationNumber };
+                user.DisplayName = name;
+                user.RegistrationNumber = registration;
+                if (emailChanged)
+                {
+                    user.Email = email;
+                    user.UserName = email;
+                    user.EmailConfirmed = false;
+                }
+                AuditTrail.Add(db, "Teacher", user.Id, "Dados cadastrais alterados", UserId(current), before,
+                    new { user.DisplayName, user.Email, user.RegistrationNumber });
+                // A troca do e-mail muda o login, por isso também encerra as sessões do docente.
+                var result = emailChanged
+                    ? await manager.UpdateSecurityStampAsync(user)
+                    : await manager.UpdateAsync(user);
+                if (result.Succeeded) return Results.NoContent();
+                if (result.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
+                    return Results.Conflict(new ApiError("Já existe uma conta com esse e-mail."));
+                if (result.Errors.Any(e => e.Code == "ConcurrencyFailure"))
+                    return Results.Conflict(new ApiError("O cadastro foi alterado por outra operação. Reabra e tente novamente."));
+                return Error(string.Join("; ", result.Errors.Select(e => e.Description)));
+            }
+            catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+            {
+                return Results.Conflict(new ApiError("E-mail ou matrícula já cadastrados em outra conta."));
+            }
+            catch (Exception exception) when (exception is DbUpdateException or DbException)
+            {
+                return Results.Problem("Não foi possível salvar o cadastro. Tente novamente.", statusCode: 503);
+            }
+        }).RequireAuthorization("Admin").WithTags("Instrutores");
     }
 
     private static void MapCatalog(IEndpointRouteBuilder app)
@@ -203,6 +258,37 @@ public static partial class ApiEndpoints
         }).RequireAuthorization("Admin");
         api.MapGet("/software", async (AppDbContext db) =>
             Results.Ok(await db.SoftwareCatalog.OrderBy(s => s.Name).ToListAsync()));
+        api.MapPut("/software/{id:int}", async (int id, SoftwareCreate input, AppDbContext db, ClaimsPrincipal current) =>
+        {
+            var name = input.Name?.Trim();
+            if (name is null || name.Length is < 2 or > 100) return Error("Nome do software inválido");
+            var item = await db.SoftwareCatalog.FindAsync(id);
+            if (item is null) return Results.NotFound();
+            if (await db.SoftwareCatalog.AnyAsync(s => s.Id != id && s.Name.ToUpper() == name.ToUpper()))
+                return Results.Conflict(new ApiError("Software já cadastrado."));
+            var before = new { item.Name };
+            item.Name = name;
+            AuditTrail.Add(db, "Software", id.ToString(), "Alterado", UserId(current), before, new { item.Name });
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException) { return Results.Conflict(new ApiError("Não foi possível atualizar este software.")); }
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+        api.MapDelete("/software/{id:int}", async (int id, AppDbContext db, ClaimsPrincipal current) =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var item = await db.SoftwareCatalog.FindAsync(id);
+            if (item is null) return Results.NotFound();
+            if (await db.GroupSoftware.AnyAsync(s => s.SoftwareId == id) ||
+                await db.AssignmentSoftware.AnyAsync(s => s.SoftwareId == id) ||
+                await db.BookingSoftware.AnyAsync(s => s.SoftwareId == id) ||
+                await db.Set<CapabilitySoftwareRequirement>().AnyAsync(s => s.SoftwareId == id))
+                return Results.Conflict(new ApiError("Este software está em uso e não pode ser excluído do catálogo."));
+            db.SoftwareCatalog.Remove(item);
+            AuditTrail.Add(db, "Software", id.ToString(), "Excluído", UserId(current), new { item.Name }, null);
+            try { await db.SaveChangesAsync(); await transaction.CommitAsync(); }
+            catch (DbUpdateException) { return Results.Conflict(new ApiError("Este software possui vínculos e não pode ser excluído.")); }
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
         api.MapPost("/software", async (SoftwareCreate input, AppDbContext db) =>
         {
             var name = input.Name.Trim();
@@ -237,6 +323,8 @@ public static partial class ApiEndpoints
             if (input.Inventory is not null) ApplyInventory(db, room, input.Inventory, UserId(current));
             SyncLegacyResourceFlags(room);
             await db.SaveChangesAsync();
+            if (input.OperatingShifts is { } operating)
+                await OperatingShiftRules.Replace(db, operating.SemesterId, room.Id, operating.Shifts!, UserId(current));
             if (input.Inventory is not null) AuditNewInventory(db, room, UserId(current));
             AuditTrail.Add(db, "Room", room.Id.ToString(), "Criado", UserId(current), null,
                 new { room.Code, room.Name, room.Location, room.Kind, room.Seats, room.Desks,
@@ -286,6 +374,8 @@ public static partial class ApiEndpoints
             UpdateComputerGroups(existing.ComputerGroups, input.ComputerGroups);
             if (input.Inventory is not null) ApplyInventory(db, existing, input.Inventory, UserId(current));
             SyncLegacyResourceFlags(existing);
+            if (input.OperatingShifts is { } operating)
+                await OperatingShiftRules.Replace(db, operating.SemesterId, id, operating.Shifts!, UserId(current));
             var newGroups = existing.ComputerGroups.Where(g => g.Id == 0).ToList();
             var newResources = existing.Resources.Where(r => r.Id == 0).ToList();
             AuditTrail.Add(db, "Room", existing.Id.ToString(), "Alterado", UserId(current), before,
@@ -497,6 +587,12 @@ public static partial class ApiEndpoints
 
     private static async Task<string?> ValidateRoom(AppDbContext db, RoomInput input)
     {
+        if (input.OperatingShifts is { } operating)
+        {
+            if (!await db.Semesters.AnyAsync(s => s.Id == operating.SemesterId))
+                return "Semestre dos turnos não encontrado";
+            if (await OperatingShiftRules.Validate(db, operating.Shifts) is string shiftError) return shiftError;
+        }
         if (input.Inventory is not null && input.ComputerGroups is { Count: > 0 })
             return "Envie os grupos pelo inventário técnico ou pelo cadastro básico, sem misturar os dois contratos.";
         if ((input.Code?.Trim().Length ?? 0) > 30) return "O código do ambiente deve ter até 30 caracteres.";

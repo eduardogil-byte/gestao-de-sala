@@ -5,6 +5,7 @@ namespace SalaGest.Api.Models;
 public sealed class AppUser : IdentityUser
 {
     public string? Cpf { get; set; }
+    public string? RegistrationNumber { get; set; }
     public string DisplayName { get; set; } = "";
     public string Education { get; set; } = "";
     public string TechnicalSkills { get; set; } = "";
@@ -267,6 +268,7 @@ public sealed class WeeklyClass
 public sealed class BookingRequest
 {
     public int Id { get; set; }
+    public bool NoSpecialRequirements { get; set; }
     public Guid Revision { get; set; } = Guid.NewGuid();
     public bool TurnExceptionConfirmed { get; set; }
     public string TeacherId { get; set; } = "";
@@ -297,6 +299,16 @@ public sealed class BookingRequest
     public BookingStatus Status { get; set; } = BookingStatus.Pendente;
     public int? ApprovedRoomId { get; set; }
     public List<BookingSoftware> Software { get; set; } = new();
+    public List<BookingResourceRequirement> Resources { get; set; } = new();
+}
+
+public sealed class BookingResourceRequirement
+{
+    public int BookingRequestId { get; set; }
+    public BookingRequest Booking { get; set; } = null!;
+    public int ResourceCatalogItemId { get; set; }
+    public ResourceCatalogItem ResourceCatalogItem { get; set; } = null!;
+    public int Quantity { get; set; }
 }
 
 public sealed class BookingSoftware

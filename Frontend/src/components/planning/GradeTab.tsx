@@ -5,14 +5,15 @@ import { useData } from "../../lib/data";
 import { hour, localDate, nextDate } from "../../lib/utils";
 import type { AgendaOccupation, ScheduleDetails, Semester, User } from "../../types";
 import { dateLabel, formatNumber, isEad, mondayOf } from "./data";
+import { OnlineLessons } from "../OnlineLessons";
 
 type Lesson = { key: string; date: string; start: string; end: string; unit: string; classId: number | null; teacherId: string | null;
   roomId: number | null; room: string | null; ead: boolean; note?: string };
 const weekdays = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
 
-export function GradeTab({ semester, user, occupations, loading, error, versions, versionId, onVersion, grade, children }: {
+export function GradeTab({ semester, user, occupations, loading, error, versions, versionId, onVersion, grade, children, publicationRevision }: {
   semester: Semester; user: User; occupations: AgendaOccupation[]; loading: boolean; error: string;
-  versions: { id: number; status: string }[]; versionId: string; onVersion: (value: string) => void; grade: ScheduleDetails | null; children: ReactNode;
+  versions: { id: number; status: string }[]; versionId: string; onVersion: (value: string) => void; grade: ScheduleDetails | null; children: ReactNode; publicationRevision?: number;
 }) {
   const { data } = useData();
   const admin = user.roles.includes("Admin");
@@ -67,7 +68,7 @@ export function GradeTab({ semester, user, occupations, loading, error, versions
         {loading && !showingVersion && <p role="status" className="planning-empty">Consultando a agenda…</p>}
         <div className="grade-week-bar">
           <button type="button" aria-label="Semana anterior" disabled={selectedWeek <= mondayOf(semester.startDate.slice(0, 10))} onClick={() => setWeek(nextDate(selectedWeek, -7))}><ChevronLeft size={18} /></button>
-          <div><strong>{dateLabel(selectedWeek)} a {dateLabel(nextDate(selectedWeek, columns.length - 1))}</strong><small>{weekLessons.length ? "Semana com aulas" : "Semana sem aulas"}</small></div>
+          <div><strong>{dateLabel(selectedWeek)} a {dateLabel(nextDate(selectedWeek, columns.length - 1))}</strong><small>{visible.length ? `${visible.length} ${visible.length === 1 ? "aula" : "aulas"}` : filtered ? "Nenhuma aula nos filtros selecionados" : "Semana sem aulas"}</small></div>
           <button type="button" aria-label="Próxima semana" disabled={selectedWeek >= mondayOf(semester.endDate.slice(0, 10))} onClick={() => setWeek(nextDate(selectedWeek, 7))}><ChevronRight size={18} /></button>
         </div>
         <div className="grade-week">{columns.map((day) => {
@@ -88,6 +89,7 @@ export function GradeTab({ semester, user, occupations, loading, error, versions
         {!!conflicts.length && <div className="planning-schedule-conflicts"><h4>Conflitos da agenda</h4>{conflicts.slice(0, 20).map((item) => <p key={item.id}>{dateLabel(item.date)} · {item.roomName} · conflito registrado</p>)}</div>}
       </div>
     </section>
+    {!showingVersion && filters.modality !== "presencial" && !filters.roomId && <OnlineLessons semester={semester} teacherId={admin ? filters.teacherId : user.id} classId={filters.classId} from={selectedWeek} to={nextDate(selectedWeek, 6)} refreshKey={publicationRevision} />}
     {children}
   </>;
 }

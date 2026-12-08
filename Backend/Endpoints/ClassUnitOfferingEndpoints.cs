@@ -21,7 +21,11 @@ public static partial class ApiEndpoints
                 {
                     x.CurricularUnitId, x.CurricularUnit.Code, x.CurricularUnit.Name,
                     x.CurricularUnit.CourseModuleId,
-                    x.CurricularUnit.PlannedHours, x.DeliveryMode, x.EadScheduleMode, x.TeacherId,
+                    x.CurricularUnit.PlannedHours, x.DeliveryMode, x.EadScheduleMode,
+                    TeacherId = db.Assignments.Where(a => a.ClassGroupId == id &&
+                        a.CurricularUnitId == x.CurricularUnitId && a.EndedAtUtc == null)
+                        .OrderBy(a => a.Id).Select(a => a.TeacherId).FirstOrDefault() ?? x.TeacherId,
+                    QualificationWarning = x.TeacherId != null && !db.TeacherUnitQualifications.Any(q => q.TeacherId == x.TeacherId && q.CurricularUnitId == x.CurricularUnitId),
                     Resources = x.CurricularUnit.ResourceRequirements.Select(r => new
                     { r.ResourceCatalogItemId, r.ResourceCatalogItem.Name,
                         Category = r.ResourceCatalogItem.Category, r.Quantity }).ToList()
@@ -43,7 +47,7 @@ public static partial class ApiEndpoints
                 Units = currentUnits.Select(x => new
                 {
                     x.CurricularUnitId, x.Code, x.Name, x.PlannedHours, x.DeliveryMode,
-                    x.EadScheduleMode, x.Resources,
+                    x.EadScheduleMode, x.Resources, x.QualificationWarning,
                     TeacherId = current.IsInRole("Admin") || x.TeacherId == UserId(current) ? x.TeacherId : null
                 }),
                 PresentialHours = currentUnits.Where(x => x.DeliveryMode == UnitDeliveryMode.Presencial)
@@ -63,13 +67,13 @@ public static partial class ApiEndpoints
                 .Select(x => new { CourseId = x.ClassGroup.CourseId,
                     UnitCourseId = x.CurricularUnit.CourseModule.CourseId }).FirstOrDefaultAsync();
             if (offering is null || offering.CourseId != offering.UnitCourseId) return Results.NotFound();
-            var teachers = await db.TeacherUnitQualifications.AsNoTracking()
-                .Where(x => x.CurricularUnitId == unitId &&
-                    db.TeacherCourseQualifications.Any(c => c.TeacherId == x.TeacherId && c.CourseId == offering.CourseId) &&
-                    db.UserRoles.Any(role => role.UserId == x.TeacherId &&
-                        db.Roles.Any(r => r.Id == role.RoleId && r.Name == "Professor")))
-                .OrderBy(x => x.Teacher.DisplayName)
-                .Select(x => new { x.TeacherId, x.Teacher.DisplayName }).ToListAsync();
+            var teachers = await db.Users.AsNoTracking()
+                .Where(x => db.UserRoles.Any(role => role.UserId == x.Id &&
+                    db.Roles.Any(r => r.Id == role.RoleId && r.Name == "Professor")))
+                .OrderBy(x => x.DisplayName)
+                .Select(x => new { TeacherId = x.Id, x.DisplayName,
+                    QualificationWarning = !db.TeacherUnitQualifications.Any(q => q.TeacherId == x.Id && q.CurricularUnitId == unitId) })
+                .ToListAsync();
             return Results.Ok(teachers);
         }).RequireAuthorization("Admin");
 
@@ -78,7 +82,7 @@ public static partial class ApiEndpoints
                 Microsoft.AspNetCore.Identity.UserManager<AppUser> users,
                 System.Security.Claims.ClaimsPrincipal current) =>
         {
-            if (string.IsNullOrWhiteSpace(input.TeacherId)) return Error("Selecione um instrutor habilitado");
+            if (string.IsNullOrWhiteSpace(input.TeacherId)) return Error("Selecione um instrutor");
             var offering = await db.ClassUnitOfferings.Include(x => x.ClassGroup)
                 .Include(x => x.CurricularUnit).ThenInclude(x => x.CourseModule)
                 .FirstOrDefaultAsync(x => x.ClassGroupId == id && x.CurricularUnitId == unitId);
@@ -86,23 +90,50 @@ public static partial class ApiEndpoints
             if (offering.ClassGroup.CourseModuleId != offering.CurricularUnit.CourseModuleId ||
                 offering.ClassGroup.CourseId != offering.CurricularUnit.CourseModule.CourseId)
                 return Error("A UC não pertence ao curso e módulo da turma");
-            if (await db.Assignments.AnyAsync(x => x.ClassGroupId == id && x.CurricularUnitId == unitId &&
-                x.EndedAtUtc == null))
-                return CatalogConflict("A UC já possui atribuição pedagógica ativa; preserve a atribuição existente");
-            if (await FindTeacher(users, input.TeacherId) is null ||
-                !await db.TeacherCourseQualifications.AnyAsync(x => x.TeacherId == input.TeacherId &&
-                    x.CourseId == offering.ClassGroup.CourseId) ||
-                !await db.TeacherUnitQualifications.AnyAsync(x => x.TeacherId == input.TeacherId &&
-                    x.CurricularUnitId == unitId))
-                return Error("Instrutor não habilitado para o curso e a UC");
-            if (offering.TeacherId == input.TeacherId)
-                return CatalogConflict("Instrutor já atribuído a esta oferta");
+            if (await FindTeacher(users, input.TeacherId) is null) return Error("Instrutor não encontrado");
+            await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var previous = offering.TeacherId;
-            offering.TeacherId = input.TeacherId;
+            await SetOfferingTeacher(db, offering, input.TeacherId);
             AuditTrail.Add(db, "ClassUnitOffering", $"{id}:{unitId}", "Instrutor atribuído", UserId(current),
                 new { TeacherId = previous }, new { offering.TeacherId });
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        app.MapPut("/api/classes/{id:int}/units/{unitId:int}/delivery-mode",
+            async (int id, int unitId, ClassUnitOfferingInput input, AppDbContext db,
+                System.Security.Claims.ClaimsPrincipal current) =>
+        {
+            if (input.CurricularUnitId != unitId || !Enum.IsDefined(input.DeliveryMode) ||
+                (input.DeliveryMode == UnitDeliveryMode.Ead && (input.EadScheduleMode is null || !Enum.IsDefined(input.EadScheduleMode.Value))) ||
+                (input.DeliveryMode == UnitDeliveryMode.Presencial && input.EadScheduleMode is not null))
+                return Error("Selecione uma modalidade válida.");
+            var offering = await db.ClassUnitOfferings.Include(o => o.ClassGroup)
+                .Include(o => o.CurricularUnit).FirstOrDefaultAsync(o => o.ClassGroupId == id && o.CurricularUnitId == unitId);
+            if (offering is null) return Results.NotFound();
+            if (offering.ClassGroup.CourseModuleId != offering.CurricularUnit.CourseModuleId)
+                return Error("A UC não pertence ao módulo atual da turma.");
+            var before = new { offering.DeliveryMode, offering.EadScheduleMode };
+            offering.DeliveryMode = input.DeliveryMode; offering.EadScheduleMode = input.EadScheduleMode;
+            AuditTrail.Add(db, "ClassUnitOffering", $"{id}:{unitId}", "Modalidade alterada", UserId(current),
+                before, new { offering.DeliveryMode, offering.EadScheduleMode, ExistingOccupationsPreserved = true });
             await db.SaveChangesAsync();
             return Results.NoContent();
         }).RequireAuthorization("Admin");
     }
+    private static async Task SetOfferingTeacher(AppDbContext db, ClassUnitOffering offering, string teacherId)
+    {
+        var active = await db.Assignments.Where(a => a.ClassGroupId == offering.ClassGroupId &&
+            a.CurricularUnitId == offering.CurricularUnitId && a.EndedAtUtc == null).ToListAsync();
+        foreach (var previous in active.Where(a => a.TeacherId != teacherId))
+            previous.EndedAtUtc = DateTime.UtcNow;
+        if (!active.Any(a => a.TeacherId == teacherId))
+            db.Assignments.Add(new TeachingAssignment { ClassGroup = offering.ClassGroup,
+                CurricularUnitId = offering.CurricularUnitId, TeacherId = teacherId,
+                DisciplineName = await db.CurricularUnits.Where(u => u.Id == offering.CurricularUnitId).Select(u => u.Name).SingleAsync(),
+                PreferredShiftId = offering.ClassGroup.ShiftId, MeetingsPerWeek = 1 });
+        offering.TeacherId = teacherId;
+    }
+
 }

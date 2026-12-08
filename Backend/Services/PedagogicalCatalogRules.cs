@@ -47,8 +47,8 @@ public static class PedagogicalCatalogRules
     {
         if (string.IsNullOrWhiteSpace(description) || description.Trim().Length > 300)
             return "Descrição da capacidade é obrigatória e deve ter até 300 caracteres";
-        if (string.IsNullOrWhiteSpace(contents) || contents.Trim().Length > 4000)
-            return "Conteúdos são obrigatórios e devem ter até 4000 caracteres";
+        if (contents?.Trim().Length > 4000)
+            return "Conteúdos devem ter até 4000 caracteres";
         if (order < 1) return "Ordem da capacidade deve ser positiva";
         return ValidateHours(requiredHours);
     }
@@ -66,9 +66,9 @@ public static class PedagogicalCatalogRules
     }
 
     public static CurricularUnitWorkloadSummary SummarizeWorkload(int unitId, decimal? plannedHours,
-        IEnumerable<decimal> capabilityHours, decimal hoursPerShift)
+        IEnumerable<decimal> capabilityHours, decimal? hoursPerShift = null)
     {
-        if (!ValidHoursPerShift(hoursPerShift))
+        if (hoursPerShift is not null && !ValidHoursPerShift(hoursPerShift.Value))
             throw new ArgumentOutOfRangeException(nameof(hoursPerShift));
         var total = capabilityHours.Sum();
         if (plannedHours is null)
@@ -77,7 +77,7 @@ public static class PedagogicalCatalogRules
         var excess = Math.Max(0, total - plannedHours.Value);
         var status = missing > 0 ? WorkloadStatus.MissingHours :
             excess > 0 ? WorkloadStatus.ExcessHours : WorkloadStatus.Balanced;
-        var meetings = EstimateMeetings(plannedHours.Value, hoursPerShift);
+        int? meetings = hoursPerShift is null ? null : EstimateMeetings(plannedHours.Value, hoursPerShift.Value);
         return new(unitId, plannedHours, total, status, missing, excess, hoursPerShift, meetings);
     }
 }

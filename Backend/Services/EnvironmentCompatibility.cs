@@ -7,56 +7,74 @@ public static class EnvironmentCompatibility
 {
     public static EnvironmentCompatibilityResponse Evaluate(CapabilityEnvironmentRequirement? requirement,
         Room room, int? students, DateOnly today, bool oneComputerPerStudent = false,
-        IReadOnlyList<CurricularUnitResourceRequirement>? unitResources = null)
+        IReadOnlyList<CurricularUnitResourceRequirement>? unitResources = null,
+        RoomNeed? additional = null, bool requireConfiguredCriteria = true,
+        IReadOnlyDictionary<int, string>? additionalSoftwareNames = null,
+        IReadOnlyList<BookingResourceRequirement>? bookingResources = null)
     {
         var findings = new List<RequirementFinding>();
-        if ((unitResources is null || unitResources.Count == 0) && (requirement is null || (requirement.RoomKind is null && !requirement.RequiresProjector &&
-            requirement.RequiredComputers is null && requirement.Resources.Count == 0 && requirement.Software.Count == 0)))
+        if (requireConfiguredCriteria && (unitResources is null || unitResources.Count == 0) && !HasCriteria(requirement))
             findings.Add(new("requirements", "Unknown", "Requisitos técnicos não cadastrados"));
+        if (additional is not null && !room.Active)
+            findings.Add(new("active", "UnmetCritical", "Ambiente inativo"));
+        if (requirement?.RequiresProjector == true || additional?.Projector == true)
+            AddEquipmentFinding(findings, room, "projector", "PROJETOR", "Projetor", room.HasProjector);
+        if (additional?.TeacherComputer == true)
+            AddEquipmentFinding(findings, room, "teacherComputer", "PC DO INSTRUTOR", "Computador do instrutor", room.HasTeacherComputer);
         if (requirement is not null)
         {
             if (requirement.RoomKind is RoomKind kind)
                 findings.Add(new("roomKind", room.Kind == kind ? "Met" : "UnmetCritical",
                     room.Kind == kind ? "Tipo de ambiente atendido" : $"Tipo exigido: {kind}; ambiente: {room.Kind}"));
-            if (requirement.RequiresProjector)
-            {
-                var projector = room.Resources.FirstOrDefault(x => x.NormalizedName == "PROJETOR");
-                var status = projector is null ? room.HasProjector ? "Met" : "UnmetCritical" :
-                    projector.Quantity == 0 ? "UnmetCritical" :
-                    projector.OperationalQuantity is null ? "Unknown" :
-                    projector.OperationalQuantity > 0 ? "Met" : "UnmetCritical";
-                findings.Add(new("projector", status, status switch
-                {
-                    "Met" => "Projetor disponível",
-                    "Unknown" => "Quantidade operacional do projetor não informada",
-                    _ => "Projetor não disponível no ambiente"
-                }));
-            }
             foreach (var required in requirement.Resources)
             {
                 AddResourceFinding(findings, room, required.ResourceCatalogItemId,
                     required.NormalizedName, required.NormalizedType, required.Name, required.Type,
                     required.Quantity, required.Critical);
             }
-            EvaluateComputers(requirement, room, today, findings,
-                oneComputerPerStudent ? students : null);
         }
+        EvaluateComputers(requirement, room, today, findings, oneComputerPerStudent ? students : null, additional, additionalSoftwareNames);
         foreach (var required in unitResources ?? [])
             AddResourceFinding(findings, room, required.ResourceCatalogItemId,
                 required.ResourceCatalogItem.NormalizedName,
                 string.Join(' ', required.ResourceCatalogItem.Category.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant(),
                 required.ResourceCatalogItem.Name, required.ResourceCatalogItem.Category,
                 required.Quantity, true);
+        foreach (var required in bookingResources ?? [])
+            AddResourceFinding(findings, room, required.ResourceCatalogItemId,
+                required.ResourceCatalogItem.NormalizedName,
+                string.Join(' ', required.ResourceCatalogItem.Category.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant(),
+                required.ResourceCatalogItem.Name, required.ResourceCatalogItem.Category,
+                required.Quantity, false, warningOnly: true);
         if (students is int count)
             findings.Add(new("seats", room.Seats >= count ? "Met" : "UnmetCritical",
                 $"Lugares: {room.Seats}; alunos: {count}"));
         var classification = findings.Any(x => x.Status == "UnmetCritical") ? "Incompatible" :
-            findings.All(x => x.Status == "Met") ? "Compatible" : "Partial";
+            findings.All(x => x.Status is "Met" or "Warning") ? "Compatible" : "Partial";
         return new(room.Id, room.Name, classification, findings);
     }
 
+    public static bool HasCriteria(CapabilityEnvironmentRequirement? requirement) => requirement is not null &&
+        (requirement.RoomKind is not null || requirement.RequiresProjector || requirement.RequiredComputers is not null ||
+            requirement.Resources.Count > 0 || requirement.Software.Count > 0);
+
+    private static void AddEquipmentFinding(List<RequirementFinding> findings, Room room,
+        string key, string normalizedName, string label, bool legacy)
+    {
+        var resources = room.Resources.Where(x => x.NormalizedName == normalizedName).ToArray();
+        var status = resources.Any(x => x.OperationalQuantity > 0) || (resources.Length == 0 && legacy) ? "Met" :
+            resources.Any(x => x.Quantity > 0 && x.OperationalQuantity is null) ? "Unknown" : "UnmetCritical";
+        findings.Add(new(key, status, status switch
+        {
+            "Met" => $"{label}: disponível",
+            "Unknown" => $"{label}: quantidade operacional não informada",
+            _ => $"{label}: indisponível no ambiente"
+        }));
+    }
+
     private static void AddResourceFinding(List<RequirementFinding> findings, Room room, int? catalogId,
-        string normalizedName, string normalizedType, string name, string type, int quantity, bool critical)
+        string normalizedName, string normalizedType, string name, string type, int quantity, bool critical,
+        bool warningOnly = false)
     {
         var resource = room.Resources.FirstOrDefault(r => catalogId is int id && r.ResourceCatalogItemId == id)
             ?? room.Resources.FirstOrDefault(r => (catalogId is null || r.ResourceCatalogItemId is null) &&
@@ -65,56 +83,60 @@ public static class EnvironmentCompatibility
         var total = resource?.Quantity ?? 0;
         var status = resource is null || total < quantity || available < quantity
             ? critical ? "UnmetCritical" : "Partial" : available is null ? "Unknown" : "Met";
+        if (warningOnly && status != "Met") status = "Warning";
         var detail = resource is null ? $"{name}: não cadastrado; necessários {quantity}" :
+            total < quantity ? $"{name}: {total} cadastrados; necessários {quantity}" :
             available is null ? $"{name}: {total} cadastrados, quantidade disponível desconhecida; necessários {quantity}" :
             $"{name}: {available} disponíveis; necessários {quantity}";
         findings.Add(new($"resource:{type}:{name}", status, detail));
     }
 
-    private static void EvaluateComputers(CapabilityEnvironmentRequirement requirement, Room room,
-        DateOnly today, List<RequirementFinding> findings, int? studentsNeedingComputers)
+    private static void EvaluateComputers(CapabilityEnvironmentRequirement? requirement, Room room,
+        DateOnly today, List<RequirementFinding> findings, int? studentsNeedingComputers, RoomNeed? additional,
+        IReadOnlyDictionary<int, string>? additionalSoftwareNames)
     {
-        if (requirement.RequiredComputers is not int needed && requirement.Software.Count == 0) return;
-        var requiredComputers = Math.Max(requirement.RequiredComputers ?? 1,
-            studentsNeedingComputers ?? 0);
+        var softwareRequirements = requirement?.Software ?? [];
+        var extraSoftware = additional?.SoftwareIds ?? [];
+        var needsAdditionalComputers = additional is not null && (additional.StudentComputers || extraSoftware.Count > 0 ||
+            additional.MinRamGb > 0 || additional.MinTier != HardwareTier.Basico || additional.DedicatedGpu);
+        if (requirement?.RequiredComputers is null && softwareRequirements.Count == 0 && !needsAdditionalComputers) return;
+        var requiredComputers = Math.Max(requirement?.RequiredComputers ?? 1, studentsNeedingComputers ?? 0);
+        if (needsAdditionalComputers && additional is not null)
+            requiredComputers = Math.Max(requiredComputers, (int)Math.Ceiling((double)additional.Students / Math.Max(1, additional.StudentsPerComputer)));
+        var minRam = Math.Max(requirement?.MinRamGb ?? 0, additional?.MinRamGb ?? 0);
+        var minTier = additional?.MinTier ?? HardwareTier.Basico;
+        var softwareIds = softwareRequirements.Select(x => x.SoftwareId).Union(extraSoftware).ToArray();
         var confirmed = 0;
         var possible = 0;
-        var unknown = false;
         foreach (var group in room.ComputerGroups)
         {
-            if (requirement.MinRamGb is int ram && group.RamGb != 0 && group.RamGb < ram) continue;
-            var capacity = group.OperationalQuantity ?? group.Quantity;
-            var candidate = capacity;
-            var installs = new List<int>();
-            foreach (var software in requirement.Software)
+            if (group.RamGb != 0 && group.RamGb < minRam) continue;
+            var unknownTier = minTier > HardwareTier.Basico && !Enum.IsDefined(group.Tier);
+            if ((!unknownTier && minTier > HardwareTier.Basico && group.Tier < minTier) ||
+                (additional?.DedicatedGpu == true && !group.DedicatedGpu)) continue;
+            var possibleInGroup = group.OperationalQuantity ?? group.Quantity;
+            var knownConfiguration = group.OperationalQuantity is not null && !unknownTier && (minRam == 0 || group.RamGb != 0);
+            var excluded = 0;
+            foreach (var softwareId in softwareIds)
             {
-                var link = group.Software.FirstOrDefault(x => x.SoftwareId == software.SoftwareId);
+                var link = group.Software.FirstOrDefault(x => x.SoftwareId == softwareId);
                 var installed = link?.InstalledQuantity ?? 0;
-                if (software.RequiredLicenses is not null)
+                var requiresLicense = extraSoftware.Contains(softwareId) ||
+                    softwareRequirements.Any(x => x.SoftwareId == softwareId && x.RequiredLicenses is not null);
+                if (requiresLicense)
                 {
                     if (link?.LicenseExpiresOn is DateOnly expiry && expiry < today) installed = 0;
                     else if (link?.LicenseQuantity is int licenses) installed = Math.Min(installed, licenses);
-                    else if (link is not null) unknown = true;
+                    else if (installed > 0) knownConfiguration = false;
                 }
-                installs.Add(installed);
-                candidate = Math.Min(candidate, installed);
+                possibleInGroup = Math.Min(possibleInGroup, installed);
+                excluded += group.Quantity - Math.Min(group.Quantity, installed);
             }
-            possible += candidate;
-            if (group.OperationalQuantity is null ||
-                (requirement.MinRamGb is not null && group.RamGb == 0) ||
-                requirement.Software.Any(s => s.RequiredLicenses is not null &&
-                    group.Software.Any(x => x.SoftwareId == s.SoftwareId && x.LicenseQuantity is null)))
-            {
-                if (candidate > 0) unknown = true;
-                continue;
-            }
-            // Instalações parciais de softwares diferentes não provam que coincidem nos mesmos PCs.
-            var provenInGroup = installs.Count < 2 ? candidate :
-                Math.Max(0, capacity - installs.Sum(x => capacity - Math.Min(capacity, x)));
-            if (provenInGroup < candidate) unknown = true;
-            confirmed += provenInGroup;
+            possible += possibleInGroup;
+            // O total instalado não identifica quais PCs operacionais têm todos os softwares.
+            if (knownConfiguration) confirmed += Math.Max(0, group.OperationalQuantity!.Value - excluded);
         }
-        foreach (var software in requirement.Software)
+        foreach (var software in softwareRequirements)
         {
             var present = room.ComputerGroups.Any(g => g.Software.Any(x => x.SoftwareId == software.SoftwareId));
             findings.Add(new($"software:{software.SoftwareId}", present ? "Met" :
@@ -128,16 +150,29 @@ public static class EnvironmentCompatibility
                         (x.LicenseExpiresOn is null || x.LicenseExpiresOn >= today))
                     .Sum(x => x.LicenseQuantity ?? 0);
                 var missingInfo = room.ComputerGroups.SelectMany(g => g.Software)
-                    .Any(x => x.SoftwareId == software.SoftwareId && x.LicenseQuantity is null);
+                    .Any(x => x.SoftwareId == software.SoftwareId && x.LicenseQuantity is null &&
+                        (x.LicenseExpiresOn is null || x.LicenseExpiresOn >= today));
                 var status = knownLicenses >= requiredLicenses ? "Met" : missingInfo ? "Unknown" :
                     software.Critical ? "UnmetCritical" : "Partial";
                 findings.Add(new($"licenses:{software.SoftwareId}", status,
                     $"Licenças de {software.Software.Name}: {knownLicenses} confirmadas; necessárias {requiredLicenses}"));
             }
         }
+        foreach (var softwareId in extraSoftware)
+        {
+            var installs = room.ComputerGroups.SelectMany(g => g.Software).Where(x => x.SoftwareId == softwareId).ToArray();
+            var name = additionalSoftwareNames?.GetValueOrDefault(softwareId) ??
+                installs.FirstOrDefault()?.Software?.Name ?? $"Software #{softwareId}";
+            var usable = installs.Where(x => x.InstalledQuantity > 0 &&
+                (x.LicenseExpiresOn is null || x.LicenseExpiresOn >= today)).ToArray();
+            if (usable.Length == 0)
+                findings.Add(new($"booking-software:{softwareId}", "UnmetCritical", $"{name}: sem instalação válida para o período"));
+            else if (usable.All(x => x.LicenseQuantity is null))
+                findings.Add(new($"booking-software:{softwareId}", "Unknown", $"{name}: quantidade de licenças não informada"));
+        }
         var computerStatus = confirmed >= requiredComputers ? "Met" :
-            possible >= requiredComputers && unknown ? "Unknown" :
-            requirement.ComputersCritical ? "UnmetCritical" : "Partial";
+            possible >= requiredComputers ? "Unknown" :
+            needsAdditionalComputers || requirement?.ComputersCritical == true ? "UnmetCritical" : "Partial";
         findings.Add(new("computers", computerStatus,
             $"Computadores adequados comprovados: {confirmed}; possíveis: {possible}; necessários: {requiredComputers}; " +
             $"faltam {Math.Max(0, requiredComputers - confirmed)} comprovados"));

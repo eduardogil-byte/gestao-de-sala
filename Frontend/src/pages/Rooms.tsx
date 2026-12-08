@@ -9,12 +9,14 @@ import {
   ChevronDown,
   SlidersHorizontal,
 } from "lucide-react";
-import type { ResourceCatalogItem, Room, RoomInventory, RoomResource, User } from "../types";
+import type { ResourceCatalogItem, Room, RoomInventory, RoomResource, Software, User } from "../types";
+import { SoftwareEditor } from "../components/SoftwareEditor";
 import { useData } from "../lib/data";
 import { post, put, read } from "../lib/api";
 import { RoomInventoryFields } from "../components/RoomInventoryFields";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { ResourceCatalogManager } from "../components/ResourceCatalogManager";
-import { OperatingShiftEditor } from "../components/OperatingShiftEditor";
+import { defaultOperatingShifts, type OfferedShift } from "../lib/operatingShifts";
 import { indicatorPath, isBottleneck, isSemesterIndicators, type SemesterIndicators } from "../lib/occupancyIndicators";
 import { resultMessage, roomKind } from "../lib/utils";
 import {
@@ -33,7 +35,6 @@ import {
 } from "../components/UI";
 
 type RoomInput = Omit<Room, "id" | "desks"> & { resources: RoomResource[] };
-type OfferedShift = { shiftId: number; weekdaysMask: number };
 const stated = (value: string | null | undefined) => value?.trim() || "Não informado";
 const yesNoUnknown = (value: boolean | null | undefined) => value == null ? "Não informado" : value ? "Sim" : "Não";
 const emptyRoom: RoomInput = {
@@ -79,7 +80,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
   }, [filtersOpen]);
   const [semesterId, setSemesterId] = useState("");
-  const [shiftRoom, setShiftRoom] = useState<Room | null>(null);
+  const [editSemesterId, setEditSemesterId] = useState("");
+  const [editShifts, setEditShifts] = useState<OfferedShift[] | null>(null);
+  const [editShiftsError, setEditShiftsError] = useState("");
   const [indicatorRefresh, setIndicatorRefresh] = useState(0);
   const [indicators, setIndicators] = useState<SemesterIndicators | null>(null);
   const [indicatorState, setIndicatorState] = useState<"idle" | "loading" | "error">("idle");
@@ -91,6 +94,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [softwareName, setSoftwareName] = useState("");
+  const [editingSoftware, setEditingSoftware] = useState<Software | null>(null);
   const [softwareBusy, setSoftwareBusy] = useState(false);
   const [softwareSuccess, setSoftwareSuccess] = useState("");
   const [softwareSearch, setSoftwareSearch] = useState("");
@@ -110,6 +114,20 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   const set = <K extends keyof RoomInput>(k: K, v: RoomInput[K]) =>
     setForm((prev) => (prev ? { ...prev, [k]: v } : prev));
   const groups = form?.computerGroups || [];
+  useEffect(() => {
+    setEditShifts(null); setEditShiftsError("");
+    if (!form || !editing || !editSemesterId) return;
+    let active = true;
+    read<OfferedShift[]>(`/semesters/${editSemesterId}/rooms/${editing}/operating-shifts`)
+      .then(rows => {
+        if (!Array.isArray(rows) || rows.some(row => !data.shifts.some(shift => shift.id === row.shiftId) ||
+          !Number.isInteger(row.weekdaysMask) || row.weekdaysMask < 1 || row.weekdaysMask > 127))
+          throw new Error("Não foi possível carregar os turnos deste ambiente.");
+        if (active) setEditShifts(rows.length ? rows : defaultOperatingShifts(data.shifts));
+      })
+      .catch(cause => { if (active) setEditShiftsError(resultMessage(cause)); });
+    return () => { active = false; };
+  }, [!!form, editing, editSemesterId, data.shifts]);
   useEffect(() => {
     if (!admin || !semesterId) { setIndicators(null); setIndicatorState("idle"); return; }
     let active = true;
@@ -160,6 +178,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       persistedSoftware.current = Object.fromEntries(inventory.computerGroups.filter((g) => g.id != null)
         .map((g) => [g.id!, g.software.map((s) => s.softwareId)]));
       setEditing(room?.id ?? null);
+      setEditSemesterId(semesterId || [...data.semesters].sort((a, b) => b.startDate.localeCompare(a.startDate))[0]?.id.toString() || "");
       setForm(room ? { ...room, ...inventory } : { ...emptyRoom, computerGroups: [], resources: [] });
     } catch (cause) { if (request === openingRequest.current) setError(resultMessage(cause)); }
     finally { if (request === openingRequest.current) setOpening(false); }
@@ -179,7 +198,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!form) return;
+    if (!form || (editing && editSemesterId && data.shifts.length > 0 && (!editShifts?.length || editShiftsError))) return;
     setBusy(true);
     setError("");
     try {
@@ -187,6 +206,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       delete (room as Partial<Room>).desks;
       const body = {
         ...room,
+        ...(editing && editSemesterId && editShifts?.length ? {
+          operatingShifts: { semesterId: Number(editSemesterId), shifts: editShifts },
+        } : {}),
         computerGroups: [],
         inventory: {
           computerGroups: computerGroups.map(({ id, software, ...details }) => ({
@@ -202,6 +224,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       if (editing) await put(`/rooms/${editing}`, body);
       else await post("/rooms", body);
       await reload();
+      setIndicatorRefresh(value => value + 1);
       setForm(null);
     } catch (e) {
       setError(resultMessage(e));
@@ -253,7 +276,6 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   };
   const roomAction = (room: Room) => <div className="flex flex-wrap gap-2">
     {admin && <button type="button" className="btn-secondary" disabled={opening || detailLoading} onClick={() => void open(room)}><Settings2 size={15} /> Editar</button>}
-    {admin && semesterId && <button type="button" className="btn-secondary" onClick={() => setShiftRoom(room)}>Configurar turnos</button>}
   </div>;
   const roomInformation = (room: Room) => <button type="button" disabled={detailLoading || opening}
     aria-label={`Abrir informações de ${room.name}`} onClick={() => void showDetail(room)}
@@ -272,8 +294,6 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       <Title
         title="Ambientes"
         action={admin ? <>
-            {onImport && <><button type="button" className="btn-secondary" onClick={() => onImport("Ambientes")}>Importar ambientes</button>
-              <button type="button" className="btn-secondary" onClick={() => onImport("Recursos")}>Importar recursos</button></>}
             <button className="btn-primary" disabled={opening} onClick={() => void open()}>
               <Plus size={17} /> Novo ambiente
             </button>
@@ -345,12 +365,14 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       ) : !catalogLoading && (
         <Card className="p-4 sm:p-5 space-y-4">
           <SectionHeading title="Ambientes" />
+          <div role="region" aria-label="Lista de ambientes cadastrados" tabIndex={0}
+            className="max-h-[min(60dvh,28rem)] overflow-y-auto overscroll-contain rounded-panel [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
           <div className="hidden lg:block table-wrap"><table className="w-full text-sm"><thead><tr className="text-left text-muted-ink border-b border-line">
-            <th scope="col" className="p-3">Ambiente</th><th scope="col" className="p-3">Tipo e localização</th><th scope="col" className="p-3">Alunos</th><th scope="col" className="p-3">Turnos configurados</th><th scope="col" className="p-3">Turnos com ocupação</th><th scope="col" className="p-3">Situação</th><th scope="col" className="p-3">Ações</th>
+            <th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ambiente</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Tipo e localização</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Alunos</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Situação</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ações</th>
           </tr></thead><tbody>{list.map((room) => <tr key={room.id} onClick={(event) => openRoomInformation(event, room)} className="cursor-pointer border-b border-line last:border-0 align-top transition-colors hover:bg-canvas focus-within:bg-canvas">
             <td className="p-3"><strong className="text-ink">{room.code || `#${room.id}`}</strong><span className="block">{roomInformation(room)}</span>{bottleneckLabel(room)}</td>
             <td className="p-3">{roomKind(room.kind)}<span className="block text-muted-ink">{room.location || "Localização não informada"}</span></td>
-            <td className="p-3 tabular-nums">{room.seats}</td><td className="p-3 text-muted-ink">{shiftLabel(room)}</td><td className="p-3 text-muted-ink">{occupiedShiftLabel(room)}</td>
+            <td className="p-3 tabular-nums">{room.seats}</td>
             <td className="p-3"><span className={`pill ${room.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{room.active ? "Ativa" : "Inativa"}</span></td>
             <td className="p-3">{roomAction(room)}</td>
           </tr>)}</tbody></table></div>
@@ -358,9 +380,10 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-ink">{room.code || `#${room.id}`}</p><h3 className="font-bold text-ink">{roomInformation(room)}</h3></div><span className={`pill ${room.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{room.active ? "Ativa" : "Inativa"}</span></div>
             <p className="muted">{roomKind(room.kind)} · {room.location || "Localização não informada"}</p>
             {bottleneckLabel(room)}
-            <dl className="grid grid-cols-2 gap-2 text-sm"><div><dt className="text-muted-ink">Capacidade</dt><dd>{room.seats} alunos</dd></div><div><dt className="text-muted-ink">Turnos configurados</dt><dd>{shiftLabel(room)}</dd></div><div className="col-span-2"><dt className="text-muted-ink">Turnos com ocupação</dt><dd>{occupiedShiftLabel(room)}</dd></div></dl>
+            <p className="text-sm text-ink">{room.seats} alunos</p>
             {roomAction(room)}
           </article>)}</div>
+          </div>
         </Card>
       )}
       {admin && (
@@ -372,11 +395,11 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           {softwareSuccess && <div className="mt-3"><Notice type="success" message={softwareSuccess} onClose={() => setSoftwareSuccess("")} /></div>}
           <p className="muted mt-3 mb-3" role="status">{data.software.length} software(s) cadastrado(s)</p>
           {data.software.length > 8 && <Field label="Buscar software"><input className="field" type="search" value={softwareSearch} onChange={(event) => setSoftwareSearch(event.target.value)} placeholder="Nome do software…" /></Field>}
-          {data.software.length ? <ul className="grid gap-2 sm:grid-cols-2 mt-3">
+          {data.software.length ? <ul aria-label="Softwares do catálogo" tabIndex={0} className="grid max-h-80 overflow-y-auto gap-2 sm:grid-cols-2 mt-3 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
             {data.software.filter((item) => item.name.toLocaleLowerCase("pt-BR").includes(softwareSearch.toLocaleLowerCase("pt-BR"))).map((item) =>
               <li key={item.id} className="flex min-w-0 items-center gap-3 rounded-panel border border-line bg-surface px-3 py-3">
                 <AppWindow size={18} className="shrink-0 text-skybrand-500" aria-hidden="true" />
-                <span className="min-w-0 flex-1 break-words font-semibold text-ink">{item.name}</span>
+                <button type="button" aria-label={`Editar software ${item.name}`} className="min-h-11 min-w-0 flex-1 break-words rounded text-left font-semibold text-ink hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" onClick={() => setEditingSoftware(item)}>{item.name}</button>
                 <span className="pill border border-line text-muted-ink">Cadastrado</span>
               </li>)}
           </ul> : <Empty title="Nenhum software cadastrado" text="Adicione um software para associá-lo aos computadores dos ambientes." />}
@@ -397,24 +420,65 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           </form>
         </Card>
       )}
+      {editingSoftware && <SoftwareEditor software={editingSoftware} onClose={() => setEditingSoftware(null)} onChanged={async () => { await reload(); setSoftwareSuccess("Catálogo de softwares atualizado."); }} />}
       {error && !form && (
         <div className="mt-4">
           <Notice message={error} onClose={() => setError("")} />
         </div>
       )}
-      {shiftRoom && semesterId && <Modal width="max-w-2xl" title={`Turnos oferecidos · ${shiftRoom.name}`} onClose={() => setShiftRoom(null)}>
-        <OperatingShiftEditor key={`${semesterId}|${shiftRoom.id}`} semesterId={Number(semesterId)} roomId={String(shiftRoom.id)} onSaved={() => setIndicatorRefresh((value) => value + 1)} />
-      </Modal>}
-      {detail && <Modal width="max-w-3xl" title={`${detail.room.code || `#${detail.room.id}`} · ${detail.room.name}`} onClose={() => setDetail(null)}>
+      {detail && <Modal width="max-w-3xl" title={detail.room.name} initialFocus="dialog" onClose={() => setDetail(null)} footer={<>
+        <button type="button" className="btn-secondary" onClick={() => setDetail(null)}>Fechar</button>
+        {admin && <button type="button" className="btn-primary" onClick={() => { const room = detail.room; setDetail(null); void open(room); }}>Editar ambiente</button>}
+      </>}>
         <div className="space-y-5">
-          <p className="muted">Ficha técnica cadastrada. Os turnos oferecidos não comprovam disponibilidade para reserva.</p>
-          <dl className="grid gap-3 sm:grid-cols-2 text-sm">
-            {[["Tipo", roomKind(detail.room.kind)], ["Localização", detail.room.location || "Não informada"], ["Capacidade", `${detail.room.seats} alunos`], ["Carteiras", String(detail.room.desks)], ["Situação", detail.room.active ? "Ativa" : "Inativa"], ["Turnos configurados", shiftLabel(detail.room)], ["Turnos com ocupação", occupiedShiftLabel(detail.room)]].map(([label, value]) => <div key={label} className="rounded-control border border-line p-3"><dt className="text-muted-ink">{label}</dt><dd className="mt-1 font-semibold text-ink">{value}</dd></div>)}
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            {[["Localização", detail.room.location || "Não informada"], ["Capacidade", `${detail.room.seats} alunos`], ["Tipo", roomKind(detail.room.kind)], ["Situação", detail.room.active ? "Ativa" : "Inativa"], ...(detail.room.code ? [["Código", detail.room.code]] : [])].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-ink">{label}</dt><dd className="mt-1 break-words font-semibold text-ink">{value}</dd></div>)}
           </dl>
-          <div className="space-y-3"><SectionHeading title="Grupos de computadores" subtitle="Quantidades operacionais desconhecidas permanecem sem confirmação." />
+          {admin && <section className="border-t border-line pt-4 space-y-2" aria-label="Turnos do ambiente">
+            <h3 className="font-semibold text-ink">Turnos</h3>
+            {semesterId ? <>
+              <dl className="grid gap-3 sm:grid-cols-2 text-sm">
+                <div><dt className="text-muted-ink">Turnos oferecidos</dt><dd className="mt-1 text-ink">{shiftLabel(detail.room)}</dd></div>
+                <div><dt className="text-muted-ink">Turnos com reservas</dt><dd className="mt-1 text-ink">{occupiedShiftLabel(detail.room)}</dd></div>
+              </dl>
+              <p className="muted">Os turnos oferecidos não garantem que o ambiente esteja livre na data desejada.</p>
+            </> : <p className="muted">Para consultar os turnos, feche esta janela e selecione um semestre na página de ambientes.</p>}
+          </section>}
+          <section className="space-y-3" aria-label="Equipamentos e recursos">
+            <SectionHeading title="Equipamentos e recursos" />
+            {detail.inventory.resources.length ? <div className="overflow-hidden rounded-panel border border-line">
+              <table className="w-full table-fixed text-left text-sm text-ink">
+                <caption className="sr-only">Equipamentos e recursos do ambiente</caption>
+                <thead className="bg-canvas"><tr className="border-b border-line">
+                  <th scope="col" className="p-3 font-semibold">Recurso</th>
+                  <th scope="col" className="w-28 p-3 font-semibold sm:w-40">Quantidade</th>
+                </tr></thead>
+                <tbody className="divide-y divide-line bg-surface">{detail.inventory.resources.map((item, index) => <tr key={item.id ?? index}>
+                  <th scope="row" className="break-words p-3 font-medium">
+                    {item.name}<span className="mt-1 block text-xs font-normal text-muted-ink">{item.type}</span>
+                    {(item.description || item.technicalDetails || item.condition || item.voltage || item.warrantyExpiresOn || item.licenseExpiresOn) && <details className="mt-2 font-normal">
+                      <summary className="min-h-11 cursor-pointer py-3 text-sm">Ver detalhes</summary>
+                      <div className="space-y-2 text-muted-ink">
+                        {item.description && <p>{item.description}</p>}
+                        {item.technicalDetails && <p>{item.technicalDetails}</p>}
+                        {item.condition && <p>Condição: {item.condition}</p>}
+                        {item.voltage && <p>Voltagem: {item.voltage} V</p>}
+                        {item.warrantyExpiresOn && <p>Garantia até {item.warrantyExpiresOn}</p>}
+                        {item.licenseExpiresOn && <p>Licença até {item.licenseExpiresOn}</p>}
+                      </div>
+                    </details>}
+                  </th>
+                  <td className="p-3 align-top tabular-nums"><span className="font-semibold">{item.quantity}</span><span className="mt-1 block text-xs text-muted-ink">{item.operationalQuantity == null ? "Funcionamento não informado" : `${item.operationalQuantity} funcionando`}</span></td>
+                </tr>)}</tbody>
+              </table>
+            </div> : <p className="muted">Nenhum equipamento informado.</p>}
+          </section>
+          <section className="space-y-3" aria-label="Computadores"><SectionHeading title="Computadores" />
             {detail.inventory.computerGroups.length ? detail.inventory.computerGroups.map((group, index) => <div key={group.id ?? index} className="rounded-control border border-line p-4 text-sm space-y-2">
-              <h3 className="font-semibold text-ink"><HardDrive size={16} className="inline mr-2" />{group.description}</h3>
-              <p>{group.quantity} cadastrados · {group.operationalQuantity == null ? "Operacionais não informados" : `${group.operationalQuantity} operacionais`}</p>
+              <h3 className="font-semibold text-ink"><HardDrive aria-hidden="true" size={16} className="inline mr-2" />{group.description}</h3>
+              <p>{group.operationalQuantity == null ? `${group.quantity} computadores · Quantidade funcionando não informada` : `${group.operationalQuantity} de ${group.quantity} computadores funcionando`}</p>
+              <details>
+              <summary className="min-h-11 cursor-pointer py-3 font-medium text-ink">Ver detalhes técnicos</summary>
               <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
                 {[["Processador", stated(group.processor)], ["RAM", group.ramGb ? `${group.ramGb} GB` : "Não informada"],
                   ["Armazenamento", stated(group.storage)], ["Placa de vídeo", stated(group.graphicsCard)],
@@ -422,25 +486,18 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
                   ["Sistema operacional", stated(group.operatingSystem)], ["Virtualização", yesNoUnknown(group.virtualization)],
                   ["Docker / WSL", yesNoUnknown(group.dockerWsl)], ["Suporte a CAD", yesNoUnknown(group.cadCompatible)],
                   ["Suporte a simuladores", yesNoUnknown(group.simulatorCompatible)],
-                  ["Internet no grupo", yesNoUnknown(group.internetAvailable)], ["Rede e restrições", stated(group.networkDetails)]].map(([label, value]) =>
+                  ["Internet no grupo", yesNoUnknown(group.internetAvailable)], ["Rede e restrições", stated(group.networkDetails)]].filter(([, value]) => value !== "Não informado" && value !== "Não informada").map(([label, value]) =>
                   <div key={label}><dt className="text-muted-ink">{label}</dt><dd className="text-ink break-words">{value}</dd></div>)}
               </dl>
+              <p className="muted mt-2">As especificações não exibidas não foram informadas.</p>
               <div className="border-t border-line pt-3"><h4 className="font-semibold text-ink mb-2">Softwares e licenças</h4>
                 {group.software.length ? <ul className="space-y-2">{group.software.map((item) => <li key={item.softwareId}>
                   <strong>{item.name}</strong> · Versão: {stated(item.version)} · {item.installedQuantity} instalações · Licenças: {item.licenseQuantity ?? "Não informadas"} · Validade: {stated(item.licenseExpiresOn)}
                 </li>)}</ul> : <p className="muted">Nenhum software informado.</p>}
               </div>
+              </details>
             </div>) : <p className="muted">Nenhum grupo cadastrado.</p>}
-          </div>
-          <div className="space-y-3"><SectionHeading title="Equipamentos e recursos" />
-            {detail.inventory.resources.length ? detail.inventory.resources.map((item, index) => <div key={item.id ?? index} className="rounded-control border border-line p-4 text-sm">
-              <h3 className="font-semibold text-ink">{item.name} · {item.type}</h3><p>{item.quantity} cadastrados · {item.operationalQuantity == null ? "Operacionais não informados" : `${item.operationalQuantity} operacionais`}</p>
-              {item.description && <p className="muted">{item.description}</p>}
-              {item.technicalDetails && <p className="muted">{item.technicalDetails}</p>}
-              <p className="muted">{[item.condition && `Condição: ${item.condition}`, item.voltage && `Voltagem: ${item.voltage} V`, item.warrantyExpiresOn && `Garantia até ${item.warrantyExpiresOn}`, item.licenseExpiresOn && `Licença até ${item.licenseExpiresOn}`].filter(Boolean).join(" · ")}</p>
-            </div>) : <p className="muted">Nenhum equipamento cadastrado.</p>}
-          </div>
-          {admin && <button type="button" className="btn-secondary" onClick={() => { const room = detail.room; setDetail(null); void open(room); }}>Editar</button>}
+          </section>
         </div>
       </Modal>}
       {form && (
@@ -510,26 +567,37 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
 
               </div>
             </div>
+            {editing && <section aria-label="Turnos de funcionamento" className="space-y-3 rounded-panel border border-line p-4">
+              <div className="flex items-center justify-between gap-3">
+                <SectionHeading title="Turnos de funcionamento" />
+                <InfoTooltip label="Informações sobre os turnos de funcionamento">A seleção vale para este semestre. Configurações de outros semestres e reservas existentes são preservadas.</InfoTooltip>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Semestre dos turnos do ambiente">
+                  <select className="field" value={editSemesterId} onChange={event => { setEditShifts(null); setEditSemesterId(event.target.value); }} required={data.semesters.length > 0}>
+                    <option value="">Selecione o semestre</option>
+                    {data.semesters.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </Field>
+                <fieldset className="min-w-0 disabled:opacity-60" disabled={!editSemesterId || !editShifts || !!editShiftsError}>
+                  <legend className="field-label">Turnos oferecidos</legend>
+                  <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 [&>label]:min-h-11">
+                    {data.shifts.map(shift => <Checkbox key={shift.id} label={shift.name}
+                      checked={editShifts?.some(row => row.shiftId === shift.id) ?? false}
+                      onChange={checked => setEditShifts(current => checked
+                        ? [...(current ?? []), { shiftId: shift.id, weekdaysMask: 62 }].sort((a, b) => a.shiftId - b.shiftId)
+                        : (current ?? []).filter(row => row.shiftId !== shift.id))} />)}
+                  </div>
+                  {editSemesterId && !editShifts && !editShiftsError && <p role="status" className="muted">Carregando turnos…</p>}
+                  {editShifts?.length === 0 && data.shifts.length > 0 && <p role="alert" className="mt-2 text-sm text-[var(--color-remove-ink)]">Selecione pelo menos um turno.</p>}
+                </fieldset>
+              </div>
+              {editShiftsError && <Notice message={editShiftsError} />}
+            </section>}
             <div className="flex flex-wrap gap-4">
               <Checkbox label="Ambiente ativo" checked={form.active} onChange={(v) => set("active", v)} />
             </div>
-            {editing && <details className="rounded-control border border-line p-3">
-              <summary className="cursor-pointer font-semibold">Campos legados de compatibilidade</summary>
-              <p className="muted mt-2">Mantidos para salas e importações anteriores. Recursos do catálogo com quantidade operacional informada passam a prevalecer.</p>
-              <div className="flex flex-wrap gap-4 mt-3">
-              <Checkbox
-                label="Projetor"
-                checked={form.hasProjector}
-                onChange={(v) => set("hasProjector", v)}
-              />
-              <Checkbox
-                label="PC do instrutor"
-                checked={form.hasTeacherComputer}
-                onChange={(v) => set("hasTeacherComputer", v)}
-              />
-              </div>
-            </details>}
-            <RoomInventoryFields groups={groups} resources={form.resources} software={data.software} catalog={resourceCatalog} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
+            <RoomInventoryFields groups={groups} studentCapacity={form.seats} resources={form.resources} software={data.software} catalog={resourceCatalog} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
               onGroups={(next) => set("computerGroups", next)} onResources={(next) => set("resources", next)}
               onRemoveGroup={(index) => void removeGroup(index)} onRemoveSoftware={(index, id) => void removeSoftware(index, id)} />
             <div className="flex justify-end gap-2 pt-1">
@@ -540,7 +608,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
               >
                 Cancelar
               </button>
-              <SubmitButton busy={busy}>
+              <SubmitButton busy={busy} disabled={!!editing && data.semesters.length > 0 && data.shifts.length > 0 && (!editSemesterId || !editShifts?.length || !!editShiftsError)}>
                 {editing ? "Salvar alterações" : "Cadastrar sala"}
               </SubmitButton>
             </div>

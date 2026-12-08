@@ -32,9 +32,10 @@ test("Admin gerencia catálogo e associa recurso ao ambiente sem campos fixos", 
 
     await evaluate("adminTest.click('Novo ambiente')");
     await waitFor("!!document.querySelector('[role=dialog]')");
-    await evaluate("adminTest.input('Nome da sala', 'Sala nova'); adminTest.select('Adicionar recurso do catálogo', '5')");
-    await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Projetor · Audiovisual')");
-    await evaluate("adminTest.select('Disponibilidade de Projetor', 'quantity'); adminTest.input('Quantidade disponível', '2'); adminTest.click('Cadastrar sala')");
+    await evaluate("adminTest.input('Nome da sala', 'Sala nova'); adminTest.select('Adicionar recurso', '5')");
+    await waitFor("[...document.querySelectorAll('[role=dialog] table tbody tr')].some(row => row.textContent.includes('Projetor') && row.textContent.includes('Audiovisual'))");
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] table select')].length"), 0);
+    await evaluate("adminTest.input('Quantidade de Projetor', '2'); adminTest.click('Cadastrar sala')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/rooms')");
     const body = await evaluate<any>("adminTest.pending.find(r => r.path === '/api/rooms').body");
     assert.equal(body.inventory.resources[0].details.resourceCatalogItemId, 5);

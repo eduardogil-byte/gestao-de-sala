@@ -59,8 +59,8 @@ public static class RoomOpportunities
             throw new ArgumentOutOfRangeException(nameof(shiftId), "Turno ou carga horária inválida");
         var report = await OccupancyIndicators.ForSemester(db, semesterId, roomId, thresholds);
         var roomIndicator = report!.Rooms.Single();
-        var offering = await db.RoomOperatingShifts.AsNoTracking().FirstOrDefaultAsync(x =>
-            x.SemesterId == semesterId && x.RoomId == roomId && x.ShiftId == shiftId);
+        var offering = (await OperatingShiftRules.ForRoom(db, semesterId, roomId))
+            .FirstOrDefault(x => x.ShiftId == shiftId);
         var events = await db.AcademicCalendarEvents.AsNoTracking()
             .Where(x => x.SemesterId == semesterId && x.StartDate <= to && x.EndDate >= from)
             .OrderBy(x => x.StartDate).ToListAsync();

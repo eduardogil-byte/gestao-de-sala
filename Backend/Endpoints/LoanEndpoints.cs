@@ -14,6 +14,14 @@ public static partial class ApiEndpoints
     private static void MapLoans(IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/loans").RequireAuthorization(policy => policy.RequireRole("Admin", "Professor")).WithTags("Empréstimos entre instrutores");
+        // Desativado por padrão. Leitura/histórico e ocupações existentes são preservados.
+        api.AddEndpointFilter(async (context, next) =>
+        {
+            if (context.HttpContext.Request.Method != "GET" &&
+                !context.HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Features:LoansEnabled"))
+                return Results.Conflict(new ApiError("Empréstimos estão temporariamente desativados."));
+            return await next(context);
+        });
         api.MapGet("", async (ClaimsPrincipal current, AppDbContext db) =>
         {
             var me = UserId(current);
