@@ -48,7 +48,7 @@ export function Dashboard({
       <div className="flex flex-wrap gap-2 mb-6">
         <button type="button" className="btn-primary" onClick={() => navigate("bookings")}>Criar reserva <ArrowUpRight size={16} /></button>
         <button type="button" className="btn-secondary" onClick={() => navigate("instructor-agenda")}>Minha agenda</button>
-        <button type="button" className="btn-secondary" onClick={() => navigate("agenda")}>Disponibilidade dos ambientes</button>
+        <button type="button" className="btn-secondary" onClick={() => navigate("room-timeline")}>Disponibilidade dos ambientes</button>
         {loansEnabled && <button type="button" className="btn-secondary" onClick={() => navigate("loans")}>Acompanhar empréstimos</button>}
       </div>
       <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">

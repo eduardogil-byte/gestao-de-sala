@@ -34,7 +34,7 @@ type History = { id: number; action: string; actorId: string; createdAtUtc: stri
 const statusLabel: Record<string, string> = {
   Rascunho: "Rascunho", Enviada: "Em revisão", Aprovada: "Aprovada · aguardando publicação",
   Rejeitada: "Rejeitada", Publicada: "Publicada",
-  Retirada: "Retirada da publicação",
+  Retirada: "Proposta retirada",
 };
 const proposalGroupKey = (item: Proposal) => `${item.classGroupId}:${item.curricularUnitId}:${item.teacherId}`;
 
@@ -164,6 +164,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
   const [reason, setReason] = useState<Record<number, string>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
   const [history, setHistory] = useState<History[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,6 +174,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
   const assignments = data.assignments.filter((a) => a.semesterId === Number(semesterId) &&
     a.endedAtUtc === null && a.curricularUnitId !== null && (admin || a.teacherId === user.id));
   const visible = (plan?.proposals ?? []).filter((p) =>
+    p.status !== "Retirada" &&
     (!teacherFilter || p.teacherId === teacherFilter) &&
     (!classFilter || String(p.classGroupId) === classFilter) &&
     (!roomFilter || String(p.roomId) === roomFilter) &&
@@ -357,7 +359,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
     {admin && filter("Instrutor", teacherFilter, setTeacherFilter, "Todos", data.teachers.map((item) => [item.id, item.displayName]))}
     {filter("Turma", classFilter, setClassFilter, "Todas", data.classes.filter((item) => item.semesterId === semester.id).map((item) => [item.id, item.name]))}
     {filter("Ambiente", roomFilter, setRoomFilter, "Todos", data.rooms.map((item) => [item.id, item.name]))}
-    {filter("Situação", statusFilter, setStatusFilter, "Todas", Object.entries(statusLabel))}
+    {filter("Situação", statusFilter, setStatusFilter, "Todas", Object.entries(statusLabel).filter(([status]) => status !== "Retirada"))}
     </div><div className="flex items-center justify-between gap-3 border-t border-line pt-3"><button type="button" className="btn-quiet" disabled={!filterCount} onClick={() => { setTeacherFilter(""); setClassFilter(""); setRoomFilter(""); setStatusFilter(""); }}>Limpar filtros</button><button type="button" className="btn-primary" onClick={() => { setFiltersOpen(false); if (planningList.current) planningList.current.open = true; filtersButtonRef.current?.focus(); }}>Concluir</button></div></div>;
   const proposalArea = <div className="planning-main-flow">
     {filtersPopover}
@@ -396,7 +398,8 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
               {item.status === "Rascunho" && <><button type="button" className="course-secondary" disabled={busy} onClick={() => editProposal(item)}>Editar</button><button type="button" className="course-primary" disabled={busy} onClick={() => void submitProposal(item)}>Enviar</button></>}
               <button type="button" className="course-secondary" disabled={busy} onClick={() => setDetailId(item.id)}>Ver detalhes</button>
             </div></header>
-            {detailId === item.id && <Modal title={item.capabilityName ?? "Detalhes do planejamento"} onClose={() => setDetailId(null)}><div className="planning-proposal-details">
+            {detailId === item.id && <Modal title={item.capabilityName ?? "Detalhes do planejamento"} onClose={() => setDetailId(null)}
+              footer={<button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>Ver histórico</button>}><div className="planning-proposal-details">
               <p>UC: <strong>{assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "não informada")}</strong>{item.workloadHours != null && <> · {item.workloadHours} h</>}{item.isEad && <> · EAD sem sala</>}</p>
               {item.status === "Aprovada" && <p className="reservation-env-note">Aguarda publicação para entrar na agenda.</p>}
               {item.weekdaysMask != null && <p>Dias: {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => item.weekdaysMask! & (1 << day)).join(", ")}</p>}
@@ -497,15 +500,41 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
       </div>
   </Modal>;
 
-  const planHistory = ready && plan && <details className="courses-panel planning-section planning-list planning-history">
-      <summary className="planning-list-heading"><span>Histórico do planejamento</span><small>{history.length} {history.length === 1 ? "evento" : "eventos"}</small><ChevronDown size={20} aria-hidden="true" /></summary>
-      <div className="planning-section-body">{history.length === 0 ? <p className="planning-empty">Sem eventos registrados.</p> : <ol className="sgp-scroll sgp-history">{history.map((entry) => <li key={entry.id}>
+  const previousProposals = proposals.filter(item => item.status === "Retirada").sort((a, b) => b.id - a.id);
+  const replacedIds = new Set(history.filter(entry => entry.entityType === "PlanProposal" && entry.action === "Substituída").map(entry => entry.entityId));
+  const planHistory = ready && plan && historyOpen && <Modal title="Histórico do planejamento" onClose={() => setHistoryOpen(false)} initialFocus="dialog" width="max-w-3xl" descriptionId="planning-history-description"
+    footer={<button type="button" className="btn-secondary" onClick={() => setHistoryOpen(false)}>Fechar</button>}>
+    <div className="space-y-6 text-sm leading-6 text-ink">
+      <p id="planning-history-description" className="text-muted-ink">Consulte as versões anteriores e os eventos de {semester.name}. As propostas atuais continuam na lista de planejamentos.</p>
+      <section aria-labelledby="planning-previous-heading" className="space-y-3">
+        <h3 id="planning-previous-heading" className="font-semibold text-base">Versões anteriores</h3>
+        {previousProposals.length === 0 ? <p className="text-muted-ink">Nenhuma versão anterior neste semestre.</p> : <ul className="space-y-3">{previousProposals.map(item => <li key={item.id} className="rounded-panel border border-line bg-canvas p-4 space-y-2 break-words [overflow-wrap:anywhere]">
+          <div className="flex flex-wrap items-start justify-between gap-2"><h4 className="font-semibold">{item.capabilityName ?? `Proposta ${item.id}`}</h4><span className="rounded-lg border border-line bg-surface px-2 py-1 text-muted-ink">{replacedIds.has(String(item.id)) ? "Versão substituída" : "Proposta retirada"}</span></div>
+          <p>{className(item.classGroupId)} · {data.assignments.find(a => a.id === item.assignmentId)?.disciplineName ?? `UC ${item.curricularUnitId}`}</p>
+          {admin && <p>{teacherName(item.teacherId)}</p>}
+          <p className="text-muted-ink">{item.roomName} · {item.shiftName} · {dateBR(item.startDate)} a {dateBR(item.endDate)}{item.workloadHours != null && ` · ${item.workloadHours} h`}</p>
+          {item.rejectionReason && <p>Motivo da rejeição: {item.rejectionReason}</p>}
+          <details><summary className="min-h-11 cursor-pointer py-2 font-medium rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-action)]">Ver dados da versão</summary>
+            <div className="space-y-2 pt-2">
+              {!!item.selectedDates?.length && <p>Datas: {item.selectedDates.map(dateBR).join(", ")}</p>}
+              {item.weekdaysMask != null && <p>Dias: {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => item.weekdaysMask! & (1 << day)).join(", ")}</p>}
+              <p>{item.isEad ? (item.flexibleEad ? "EAD sem horário fixo." : "EAD com horário definido.") : "Presencial."}</p>
+              {!!item.resources?.length && <ul>{item.resources.map(resource => <li key={resource.resourceCatalogItemId}>{resource.name} — {resource.quantity}</li>)}</ul>}
+            </div>
+          </details>
+        </li>)}</ul>}
+      </section>
+      <section aria-labelledby="planning-events-heading" className="space-y-3">
+      <h3 id="planning-events-heading" className="font-semibold text-base">Eventos registrados</h3>
+      {history.length === 0 ? <p className="text-muted-ink">Sem eventos registrados.</p> : <ol className="space-y-3">{[...history].reverse().map((entry) => <li key={entry.id} className="border-l-2 border-line pl-4 break-words [overflow-wrap:anywhere]">
         {new Date(entry.createdAtUtc).toLocaleString("pt-BR")} · {entry.actorName} · {entry.action} · {entry.entityType} #{entry.entityId}{entry.reason ? ` · ${entry.reason}` : ""}
         {publishedDistribution(entry)?.map((item) => <p key={item.Id}>
           Proposta {item.Id}: {teacherName(item.TeacherId)} · {className(item.ClassGroupId)} · {data.rooms.find((row) => row.id === item.RoomId)?.name ?? `Ambiente ${item.RoomId}`} · {dateBR(item.StartDate)} a {dateBR(item.EndDate)} · {data.shifts.find((row) => row.id === item.ShiftId)?.name ?? `Turno ${item.ShiftId}`}
         </p>)}
-      </li>)}</ol>}</div>
-    </details>;
+      </li>)}</ol>}
+      </section>
+    </div>
+    </Modal>;
 
   return <>
     <div className="planning-context">{semesterSelector}{tab === "reservations" && createPlanButton}</div>
