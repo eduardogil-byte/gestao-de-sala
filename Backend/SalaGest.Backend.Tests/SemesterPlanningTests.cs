@@ -21,6 +21,43 @@ namespace SalaGest.Backend.Tests;
 public sealed class SemesterPlanningTests
 {
     [Fact]
+    public async Task InstructorDraftIsHiddenFromAdminUntilSubmitted()
+    {
+        await using var host = await Host.CreateAsync();
+        var planId = await host.CreatePlan();
+        host.AsTeacher();
+        var proposalId = await host.CreateProposal(planId);
+
+        async Task AssertVisibility(int count)
+        {
+            var detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/{planId}");
+            Assert.Equal(count, detail.GetProperty("proposals").GetArrayLength());
+            var plans = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(
+                $"/api/semester-plans?semesterId={host.SemesterId}");
+            Assert.Equal(count, Assert.Single(plans!).GetProperty("proposalCount").GetInt32());
+            var history = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(
+                $"/api/semester-plans/{planId}/history");
+            Assert.Equal(count > 0, history!.Any(entry => entry.GetProperty("entityType").GetString() == "PlanProposal" &&
+                entry.GetProperty("entityId").GetString() == proposalId.ToString()));
+        }
+
+        await AssertVisibility(1);
+        host.AsOther();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync($"/api/semester-plans/{planId}")).StatusCode);
+        host.AsAdmin();
+        await AssertVisibility(0);
+        host.AsTeacher();
+        (await host.Client.PostAsync($"/api/semester-plans/{planId}/proposals/{proposalId}/submit", null)).EnsureSuccessStatusCode();
+        host.AsAdmin();
+        await AssertVisibility(1);
+
+        // Administrators can still see drafts they create themselves.
+        var ownDraftId = await host.CreateProposal(planId);
+        var detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/{planId}");
+        Assert.Contains(detail.GetProperty("proposals").EnumerateArray(), item => item.GetProperty("id").GetInt32() == ownDraftId);
+    }
+
+    [Fact]
     public async Task PublicationWarningExplainsCatalogWorkloadWithoutBlocking()
     {
         await using var host = await Host.CreateAsync();
@@ -698,9 +735,9 @@ public sealed class SemesterPlanningTests
         var rows = await db.PlanProposals.OrderBy(p => p.Id).ToListAsync();
         Assert.Equal(PlanProposalStatus.Retirada, rows[0].Status); Assert.Equal("Antes", rows[0].LocalCapabilityDescription);
         Assert.Equal(PlanProposalStatus.Rascunho, rows[1].Status); Assert.Equal("Depois", rows[1].LocalCapabilityDescription);
+        host.AsTeacher();
         var detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/{plan}");
         Assert.Equal("Depois", detail.GetProperty("proposals")[1].GetProperty("capabilityName").GetString());
-        host.AsTeacher();
         (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{rows[1].Id}/submit", null)).EnsureSuccessStatusCode();
         Assert.False(await db.CurricularCapabilities.AnyAsync(c => c.Description == "Antes" || c.Description == "Depois"));
     }

@@ -41,7 +41,8 @@ public static partial class ApiEndpoints
                     db.Assignments.Any(a => a.TeacherId == me &&
                         a.ClassGroup.SemesterId == p.SemesterId && a.EndedAtUtc == null))
                 .Select(p => new { p.Id, p.SemesterId, p.Published, p.Revision, p.CreatedAtUtc,
-                    p.PublishedAtUtc, ProposalCount = admin ? p.Proposals.Count :
+                    p.PublishedAtUtc, ProposalCount = admin ? p.Proposals.Count(x =>
+                        x.Status != PlanProposalStatus.Rascunho || x.CreatedById == me || x.Assignment.TeacherId == me) :
                         p.Proposals.Count(x => x.Assignment.TeacherId == me) }).ToListAsync());
         });
         api.MapPost("/{semesterId:int}", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
@@ -77,7 +78,8 @@ public static partial class ApiEndpoints
                     a.ClassGroup.SemesterId == plan.SemesterId && a.EndedAtUtc == null)) return Results.Forbid();
             return Results.Ok(new { plan.Id, plan.SemesterId, plan.Published, plan.Revision,
                 plan.PublishedAtUtc, Proposals = plan.Proposals
-                    .Where(p => admin || p.Assignment.TeacherId == me)
+                    .Where(p => p.Assignment.TeacherId == me ||
+                        (admin && (p.Status != PlanProposalStatus.Rascunho || p.CreatedById == me)))
                     .OrderBy(p => p.Id).Select(p => new { p.Id, p.AssignmentId,
                         p.Assignment.TeacherId, p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId,
                         p.CurricularCapabilityId, CapabilityName = p.LocalCapabilityDescription ?? (p.CurricularCapability == null ? null : p.CurricularCapability.Description),
@@ -316,7 +318,8 @@ public static partial class ApiEndpoints
             if (!admin && !plan.Proposals.Any(p => p.Assignment.TeacherId == me) &&
                 !await db.Assignments.AnyAsync(a => a.TeacherId == me && a.EndedAtUtc == null &&
                     a.ClassGroup.SemesterId == plan.SemesterId)) return Results.Forbid();
-            var ids = plan.Proposals.Where(p => admin || p.Assignment.TeacherId == me)
+            var ids = plan.Proposals.Where(p => p.Assignment.TeacherId == me ||
+                    (admin && (p.Status != PlanProposalStatus.Rascunho || p.CreatedById == me)))
                 .Select(p => p.Id.ToString()).ToArray();
             var entries = await db.AuditEntries.AsNoTracking().Where(a =>
                 (a.EntityType == "PlanProposal" && ids.Contains(a.EntityId)) ||
