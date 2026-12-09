@@ -388,7 +388,12 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
             </div>
           </>)(capabilityDraft)}
           {capabilityError && <p role="alert" className="course-error">{capabilityError}</p>}
-          <div className="sgp-actions"><button type="button" className="course-secondary" onClick={() => setCapabilityDraft(null)}>Cancelar</button><button type="button" className="course-primary" onClick={saveCapability}>Salvar capacidade</button></div>
+          <div className="sgp-actions">
+            {lines.some(line => line.capabilityId === capabilityDraft.capabilityId) && <button type="button" className="course-secondary planning-delete-capability" disabled={busy} onClick={() => {
+              invalidate(); setLines(old => old.filter(line => line.capabilityId !== capabilityDraft.capabilityId)); setCapabilityDraft(null); addCapabilityButton.current?.focus();
+            }}><Trash2 size={18} aria-hidden="true" />Excluir capacidade</button>}
+            <button type="button" className="course-secondary" onClick={() => setCapabilityDraft(null)}>Cancelar</button><button type="button" className="course-primary" onClick={saveCapability}>Salvar capacidade</button>
+          </div>
         </div>
       </Modal>}
       {resourceEditor && <Modal title={resourceEditor.index === null ? "Novo recurso" : "Detalhes do recurso"} onClose={() => setResourceEditor(null)} width="max-w-lg">

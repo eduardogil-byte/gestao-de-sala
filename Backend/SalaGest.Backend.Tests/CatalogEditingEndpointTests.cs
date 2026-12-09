@@ -22,6 +22,40 @@ namespace SalaGest.Backend.Tests;
 public class CatalogEditingEndpointTests
 {
     [Fact]
+    public async Task CapabilityDeletionChecksRoleHierarchyAndLinksAndPreservesAudit()
+    {
+        await using var host = await Host.CreateAsync();
+        var course = await host.Create("/api/courses", new { code = "DEL", name = "Curso", active = true });
+        var modules = $"/api/courses/{course.GetProperty("id").GetInt32()}/modules";
+        var module = await host.Create(modules, new { name = "Módulo" });
+        var units = $"{modules}/{module.GetProperty("id").GetInt32()}/curricular-units";
+        var unit = await host.Create(units, new { code = "UC", name = "Unidade", plannedHours = 8 });
+        var unitPath = $"{units}/{unit.GetProperty("id").GetInt32()}";
+        var capability = await host.Create(unitPath + "/capabilities", new { description = "Livre", requiredHours = 4 });
+        var capabilityId = capability.GetProperty("id").GetInt32();
+        var path = $"{unitPath}/capabilities/{capabilityId}";
+        host.Client.DefaultRequestHeaders.Remove("X-Test-Role");
+        host.Client.DefaultRequestHeaders.Add("X-Test-Role", "Professor");
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.DeleteAsync(path)).StatusCode);
+        host.Client.DefaultRequestHeaders.Remove("X-Test-Role");
+        host.Client.DefaultRequestHeaders.Add("X-Test-Role", "Admin");
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync($"{units}/999999/capabilities/{capabilityId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync(path)).StatusCode);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(await db.AuditEntries.AnyAsync(x => x.EntityType == "CurricularCapability" && x.EntityId == capabilityId.ToString() && x.Action == "Excluída"));
+        var linked = await host.Create(unitPath + "/capabilities", new { description = "Vinculada", requiredHours = 4 });
+        var linkedId = linked.GetProperty("id").GetInt32();
+        db.CapabilityEnvironmentRequirements.Add(new CapabilityEnvironmentRequirement { CurricularCapabilityId = linkedId });
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.DeleteAsync($"{unitPath}/capabilities/{linkedId}")).StatusCode);
+        Assert.True(await db.CurricularCapabilities.AnyAsync(x => x.Id == linkedId));
+        Assert.True(await db.CapabilityEnvironmentRequirements.AnyAsync(x => x.CurricularCapabilityId == linkedId));
+    }
+
+    [Fact]
     public async Task UnitCreationAcceptsOptionalHoursAndRejectsInvalidValues()
     {
         await using var host = await Host.CreateAsync();
@@ -117,6 +151,7 @@ public class CatalogEditingEndpointTests
 
     private sealed class Host(WebApplication app, SqliteConnection connection) : IAsyncDisposable
     {
+        public WebApplication App => app;
         public HttpClient Client { get; } = app.GetTestClient();
         public async Task<JsonElement> Create(string path, object input)
         {

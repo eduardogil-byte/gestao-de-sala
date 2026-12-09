@@ -176,6 +176,9 @@
 .sgp .planning-resource-form label { display: grid; gap: 8px; font-size: 16px; }
 .sgp .planning-resource-form :is(select, input) { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
 .sgp .planning-resource-form .sgp-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+.sgp .planning-resource-form .planning-delete-capability { margin-right: auto; min-height: 44px; border-color: var(--color-remove-line); background: var(--card); color: var(--color-remove-ink); }
+.sgp .planning-resource-form .planning-delete-capability:hover:not(:disabled) { background: var(--color-remove-soft); }
+.sgp .planning-resource-form .planning-delete-capability:focus-visible { outline: 2px solid var(--color-remove-ink); outline-offset: 2px; }
 .sgp .planning-list > summary, .sgp .planning-group > summary { min-height: 44px; cursor: pointer; padding: 12px; font-size: 18px; }
 .sgp .planning-list-heading { display: flex; align-items: center; gap: 16px; color: var(--text); font-weight: 600; list-style: none; }
 .sgp .planning-list-heading::-webkit-details-marker { display: none; }

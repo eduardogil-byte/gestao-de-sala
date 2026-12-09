@@ -117,6 +117,28 @@ public static partial class ApiEndpoints
             { return CatalogConflict("Capacidade com descrição ou ordem já cadastrada nesta unidade curricular"); }
             return Results.NoContent();
         }).RequireAuthorization("Admin");
+
+        units.MapDelete("/capabilities/{capabilityId:int}", async (int courseId, int moduleId,
+            int unitId, int capabilityId, System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var item = await db.CurricularCapabilities.FirstOrDefaultAsync(x => x.Id == capabilityId &&
+                x.CurricularUnitId == unitId && x.CurricularUnit.CourseModuleId == moduleId &&
+                x.CurricularUnit.CourseModule.CourseId == courseId);
+            if (item is null) return Results.NotFound();
+            if (await db.PlanProposals.AnyAsync(x => x.CurricularCapabilityId == capabilityId || x.RegisteredCapabilityId == capabilityId) ||
+                await db.Bookings.AnyAsync(x => x.CurricularCapabilityId == capabilityId) ||
+                await db.TeacherCapabilityQualifications.AnyAsync(x => x.CurricularCapabilityId == capabilityId) ||
+                await db.CapabilityEnvironmentRequirements.AnyAsync(x => x.CurricularCapabilityId == capabilityId) ||
+                await db.CapabilityResourceRequirements.AnyAsync(x => x.CurricularCapabilityId == capabilityId) ||
+                await db.CapabilitySoftwareRequirements.AnyAsync(x => x.CurricularCapabilityId == capabilityId))
+                return CatalogConflict("Não é possível excluir uma capacidade vinculada a planejamentos, reservas, habilitações ou requisitos. Os dados existentes foram preservados.");
+            AuditTrail.Add(db, "CurricularCapability", item.Id.ToString(), "Excluída", UserId(current), CapabilityView(item), null);
+            db.CurricularCapabilities.Remove(item);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
     }
 
     private static CurricularCapabilityResponse CapabilityView(CurricularCapability item) =>

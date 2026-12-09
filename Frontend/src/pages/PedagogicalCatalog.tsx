@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
-import { post, put, read } from "../lib/api";
+import { ArrowLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { post, put, read, remove } from "../lib/api";
 import {
   canEditCatalog, catalogErrorMessage, catalogPath, catalogLocationUrl, readCatalogLocation, formatHours, parseHours,
   workloadText, nextCatalogCode,
 } from "../lib/pedagogicalCatalog";
-import { Badge, Busy, Card, Empty, Field, Modal, Notice, SubmitButton, Title, useUnsavedChanges } from "../components/UI";
+import { Badge, Busy, Card, Empty, Field, Modal, Notice, SubmitButton, Title, useConfirmation, useUnsavedChanges } from "../components/UI";
 import { CapabilityRequirements } from "../components/CapabilityRequirements";
 import { UnitResourceRequirements } from "../components/UnitResourceRequirements";
 import type {
@@ -30,6 +30,7 @@ const levelNames: Record<Level, string> = {
 };
 
 export function PedagogicalCatalog({ user }: { user: User }) {
+  const confirm = useConfirmation();
   const admin = canEditCatalog(user.roles);
   const [courses, setCourses] = useState<Course[]>([]);
   const [modules, setModules] = useState<CourseModule[]>([]);
@@ -214,6 +215,19 @@ export function PedagogicalCatalog({ user }: { user: User }) {
     }
   };
 
+  const deleteCapability = async () => {
+    if (!admin || level !== "capability" || editId === null || !unitPath || submitting.current) return;
+    submitting.current = true;
+    setBusy("delete"); setError("");
+    try {
+      const item = capabilities.find(item => item.id === editId);
+      if (!await confirm({ title: "Excluir capacidade", message: `Excluir “${item?.description ?? "esta capacidade"}” do catálogo? Esta ação não pode ser desfeita. Capacidades com vínculos não podem ser excluídas.`, confirmLabel: "Excluir capacidade", danger: true })) return;
+      await remove(`${unitPath}/capabilities/${editId}`);
+      closeForm(); setSuccess("Capacidade excluída."); setRevision(value => value + 1);
+    } catch (cause) { setError(catalogErrorMessage(cause)); }
+    finally { submitting.current = false; setBusy(""); }
+  };
+
   const saveWorkload = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!admin || !unitPath || unitId === null || submitting.current) return;
@@ -293,6 +307,9 @@ export function PedagogicalCatalog({ user }: { user: User }) {
             </>}
           </div>
           <div className="flex flex-wrap gap-2 justify-end">
+            {level === "capability" && editId !== null && <button type="button" disabled={busy !== ""}
+              className="btn-secondary mr-auto min-h-11 border-[var(--color-remove-line)] text-[var(--color-remove-ink)] hover:bg-[var(--color-remove-soft)] hover:border-[var(--color-remove-line)] focus-visible:outline-[var(--color-remove-ink)]"
+              onClick={() => void deleteCapability()}><Trash2 size={18} aria-hidden="true" />Excluir capacidade</button>}
             <button type="button" className="btn-secondary" onClick={() => void requestCloseForm()} disabled={busy !== ""}>Cancelar</button>
             <SubmitButton busy={busy !== ""}>Salvar {levelNames[level]}</SubmitButton>
           </div>
