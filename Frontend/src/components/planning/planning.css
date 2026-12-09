@@ -268,6 +268,10 @@
 .sgp .planning-composer > .planning-review-footer { margin-top: auto; padding-top: 16px; }
 .sgp .planning-review-footer .sgp-actions { margin-top: 0; flex-wrap: wrap; }
 .sgp .planning-secondary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sgp .planning-composer .planning-cancel-correction { border-color: var(--line); background: var(--card); color: var(--text); }
+.sgp .planning-composer .planning-cancel-correction:hover:not(:disabled) { background: var(--subtle); }
+.sgp .planning-composer .planning-cancel-correction:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sgp .planning-composer .planning-cancel-correction:disabled { opacity: .5; cursor: not-allowed; }
 .sgp .planning-composer-footer:has(.planning-add-capability) .sgp-actions { margin-top: 0; padding-top: 0; }
 .sgp .planning-composer .planning-capability-row { display: flex; align-items: center; gap: 8px; }
 .sgp .planning-capability-edit { flex: 1; min-width: 0; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); cursor: pointer; }
