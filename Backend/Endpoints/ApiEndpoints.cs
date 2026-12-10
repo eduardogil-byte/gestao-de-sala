@@ -448,7 +448,7 @@ public static partial class ApiEndpoints
             if (!await db.Semesters.AnyAsync(s => s.Id == input.SemesterId)) return Error("Semestre não encontrado");
             if (input.ShiftId is not int shiftId || !await db.Shifts.AnyAsync(s => s.Id == shiftId))
                 return Error("Selecione um turno cadastrado para a turma");
-            if (input.CourseId is int courseId && !await db.Courses.AnyAsync(c => c.Id == courseId))
+            if (input.CourseId is int courseId && !await db.Courses.AnyAsync(c => c.Id == courseId && !c.IsDeleted))
                 return Error("Curso não encontrado");
             if (input.CourseModuleId is null && input.UnitOfferings is { Count: > 0 })
                 return Error("Selecione um módulo para ofertar UCs na turma.");
@@ -456,9 +456,9 @@ public static partial class ApiEndpoints
             if (input.CourseModuleId is int moduleId)
             {
                 if (input.CourseId is not int selectedCourseId || !await db.CourseModules.AnyAsync(m =>
-                    m.Id == moduleId && m.CourseId == selectedCourseId))
+                    m.Id == moduleId && m.CourseId == selectedCourseId && !m.IsDeleted && !m.Course.IsDeleted))
                     return Error("O módulo deve pertencer ao curso selecionado.");
-                moduleUnits = await db.CurricularUnits.Where(u => u.CourseModuleId == moduleId).ToListAsync();
+                moduleUnits = await db.CurricularUnits.Where(u => u.CourseModuleId == moduleId && !u.IsDeleted).ToListAsync();
             }
             var offered = input.UnitOfferings ?? moduleUnits.Select(u =>
                 new ClassUnitOfferingInput(u.Id, UnitDeliveryMode.Presencial)).ToList();
@@ -509,9 +509,9 @@ public static partial class ApiEndpoints
                 if (!input.CurriculumChangeConfirmed)
                     return Error("Confirme a alteração de curso ou módulo. Os vínculos anteriores serão preservados.");
                 if (input.CourseId is not int courseId || input.CourseModuleId is not int moduleId ||
-                    !await db.CourseModules.AnyAsync(m => m.Id == moduleId && m.CourseId == courseId))
+                    !await db.CourseModules.AnyAsync(m => m.Id == moduleId && m.CourseId == courseId && !m.IsDeleted && !m.Course.IsDeleted))
                     return Error("Selecione um curso e um módulo pertencente a ele.");
-                var unitIds = await db.CurricularUnits.Where(u => u.CourseModuleId == moduleId)
+                var unitIds = await db.CurricularUnits.Where(u => u.CourseModuleId == moduleId && !u.IsDeleted)
                     .Select(u => u.Id).ToListAsync();
                 var offeredIds = await db.ClassUnitOfferings.Where(o => o.ClassGroupId == id)
                     .Select(o => o.CurricularUnitId).ToListAsync();
@@ -567,7 +567,7 @@ public static partial class ApiEndpoints
         {
             var classGroup = await db.Classes.FindAsync(id);
             if (classGroup is null) return Results.NotFound();
-            if (!await db.Courses.AnyAsync(c => c.Id == input.CourseId)) return Error("Curso não encontrado");
+            if (!await db.Courses.AnyAsync(c => c.Id == input.CourseId && !c.IsDeleted)) return Error("Curso não encontrado");
             if (classGroup.CourseId == input.CourseId) return Results.NoContent();
             if (classGroup.CourseId is not null ||
                 await db.Assignments.AnyAsync(a => a.ClassGroupId == id && a.CurricularUnitId != null))

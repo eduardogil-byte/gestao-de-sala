@@ -21,6 +21,59 @@ namespace SalaGest.Backend.Tests;
 
 public class CatalogEditingEndpointTests
 {
+    [Theory]
+    [InlineData("course")]
+    [InlineData("module")]
+    [InlineData("unit")]
+    public async Task CatalogDeletionPreservesChildrenAndExistingLinks(string level)
+    {
+        await using var host = await Host.CreateAsync();
+        var course = await host.Create("/api/courses", new { code = "DEL", name = "Curso", active = true });
+        var courseId = course.GetProperty("id").GetInt32();
+        var coursePath = $"/api/courses/{courseId}";
+        var module = await host.Create(coursePath + "/modules", new { name = "Módulo" });
+        var moduleId = module.GetProperty("id").GetInt32();
+        var modulePath = $"{coursePath}/modules/{moduleId}";
+        var unit = await host.Create(modulePath + "/curricular-units", new { code = "UC", name = "Unidade" });
+        var unitId = unit.GetProperty("id").GetInt32();
+        var unitPath = $"{modulePath}/curricular-units/{unitId}";
+        await host.Create(unitPath + "/capabilities", new { description = "Preservada", requiredHours = 4 });
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(new AppUser { Id = "linked", UserName = "linked" });
+            db.TeacherCourseQualifications.Add(new() { TeacherId = "linked", CourseId = courseId });
+            db.TeacherUnitQualifications.Add(new() { TeacherId = "linked", CurricularUnitId = unitId });
+            await db.SaveChangesAsync();
+        }
+        var path = level == "course" ? coursePath : level == "module" ? modulePath : unitPath;
+        host.Client.DefaultRequestHeaders.Remove("X-Test-Role");
+        host.Client.DefaultRequestHeaders.Add("X-Test-Role", "Professor");
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.DeleteAsync(path)).StatusCode);
+        host.Client.DefaultRequestHeaders.Remove("X-Test-Role");
+        host.Client.DefaultRequestHeaders.Add("X-Test-Role", "Admin");
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync(path.Replace($"/courses/{courseId}", "/courses/99999"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync(path)).StatusCode);
+        var listPath = level == "course" ? "/api/courses" : level == "module" ? coursePath + "/modules" : modulePath + "/curricular-units";
+        Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(listPath)).EnumerateArray());
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(level == "course", (await db.Courses.SingleAsync()).IsDeleted);
+            Assert.Equal(level == "module", (await db.CourseModules.SingleAsync()).IsDeleted);
+            Assert.Equal(level == "unit", (await db.CurricularUnits.SingleAsync()).IsDeleted);
+            Assert.Single(await db.CurricularCapabilities.ToListAsync());
+            Assert.Single(await db.TeacherCourseQualifications.Include(x => x.Course).ToListAsync());
+            Assert.Single(await db.TeacherUnitQualifications.Include(x => x.CurricularUnit).ToListAsync());
+            Assert.Single(await db.AuditEntries.Where(x => x.Action == "Excluída").ToListAsync());
+        }
+        var newChild = level == "course" ? await host.Client.PostAsJsonAsync(coursePath + "/modules", new { name = "Novo" }) :
+            level == "module" ? await host.Client.PostAsJsonAsync(modulePath + "/curricular-units", new { code = "NEW", name = "Nova" }) :
+            await host.Client.PostAsJsonAsync(unitPath + "/capabilities", new { description = "Nova", requiredHours = 4 });
+        Assert.Equal(HttpStatusCode.NotFound, newChild.StatusCode);
+    }
+
     [Fact]
     public async Task CapabilityDeletionChecksRoleHierarchyAndLinksAndPreservesAudit()
     {

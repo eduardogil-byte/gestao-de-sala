@@ -68,7 +68,8 @@ public static partial class ApiEndpoints
             CurricularCapabilityInput input, AppDbContext db) =>
         {
             if (!await db.CurricularUnits.AnyAsync(x => x.Id == unitId &&
-                x.CourseModuleId == moduleId && x.CourseModule.CourseId == courseId))
+                x.CourseModuleId == moduleId && x.CourseModule.CourseId == courseId &&
+                !x.IsDeleted && !x.CourseModule.IsDeleted && !x.CourseModule.Course.IsDeleted))
                 return Results.NotFound();
             var order = input.Order ?? ((await db.CurricularCapabilities.Where(x => x.CurricularUnitId == unitId).MaxAsync(x => (int?)x.Order) ?? 0) + 1);
             var error = PedagogicalCatalogRules.ValidateCapability(

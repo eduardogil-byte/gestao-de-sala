@@ -12,9 +12,10 @@ export type Shift = {
   endsAt: string;
   pedagogicalHours?: number | null;
 };
-export type Course = { id: number; code: string; name: string; active: boolean };
-export type CourseModule = { id: number; courseId: number; name: string; order: number };
+export type Course = { id: number; code: string; name: string; active: boolean; isDeleted?: boolean };
+export type CourseModule = { id: number; courseId: number; name: string; order: number; isDeleted?: boolean };
 export type CurricularUnit = {
+  isDeleted?: boolean;
   id: number;
   courseModuleId: number;
   code: string;

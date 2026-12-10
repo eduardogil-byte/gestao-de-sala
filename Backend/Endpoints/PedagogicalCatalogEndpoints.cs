@@ -13,14 +13,96 @@ public static partial class ApiEndpoints
     {
         var courses = app.MapGroup("/api/courses").RequireAuthorization().WithTags("Catálogo pedagógico");
 
-        courses.MapGet("", async (AppDbContext db) => Results.Ok(await db.Courses.AsNoTracking()
-            .OrderBy(x => x.Name)
-            .Select(x => new CourseResponse(x.Id, x.Code, x.Name, x.Active)).ToListAsync()));
+        courses.MapPost("/{courseId:int}/restore", async (int courseId,
+            System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var item = await db.Courses.FindAsync(courseId);
+            if (item is null) return Results.NotFound();
+            if (!item.IsDeleted) return Results.NoContent();
+            var before = CourseView(item);
+            item.IsDeleted = false;
+            AuditTrail.Add(db, "Course", item.Id.ToString(), "Restaurada", UserId(current), before, CourseView(item));
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        courses.MapPost("/{courseId:int}/modules/{moduleId:int}/restore", async (int courseId, int moduleId,
+            System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var item = await db.CourseModules.Include(x => x.Course)
+                .FirstOrDefaultAsync(x => x.Id == moduleId && x.CourseId == courseId);
+            if (item is null) return Results.NotFound();
+            if (item.Course.IsDeleted) return CatalogConflict("Restaure o curso antes de restaurar este módulo.");
+            if (!item.IsDeleted) return Results.NoContent();
+            var before = ModuleView(item);
+            item.IsDeleted = false;
+            AuditTrail.Add(db, "CourseModule", item.Id.ToString(), "Restaurada", UserId(current), before, ModuleView(item));
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        courses.MapPost("/{courseId:int}/modules/{moduleId:int}/curricular-units/{unitId:int}/restore",
+            async (int courseId, int moduleId, int unitId, System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var item = await db.CurricularUnits.Include(x => x.CourseModule).ThenInclude(x => x.Course)
+                .FirstOrDefaultAsync(x => x.Id == unitId && x.CourseModuleId == moduleId && x.CourseModule.CourseId == courseId);
+            if (item is null) return Results.NotFound();
+            if (item.CourseModule.Course.IsDeleted) return CatalogConflict("Restaure o curso antes de restaurar esta UC.");
+            if (item.CourseModule.IsDeleted) return CatalogConflict("Restaure o módulo antes de restaurar esta UC.");
+            if (!item.IsDeleted) return Results.NoContent();
+            var before = UnitView(item);
+            item.IsDeleted = false;
+            AuditTrail.Add(db, "CurricularUnit", item.Id.ToString(), "Restaurada", UserId(current), before, UnitView(item));
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        courses.MapDelete("/{courseId:int}", async (int courseId,
+            System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var item = await db.Courses.FindAsync(courseId);
+            if (item is null || item.IsDeleted) return Results.NotFound();
+            item.IsDeleted = true;
+            AuditTrail.Add(db, "Course", item.Id.ToString(), "Excluída", UserId(current), CourseView(item), null);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        courses.MapDelete("/{courseId:int}/modules/{moduleId:int}", async (int courseId, int moduleId,
+            System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var item = await db.CourseModules.FirstOrDefaultAsync(x => x.Id == moduleId && x.CourseId == courseId);
+            if (item is null || item.IsDeleted) return Results.NotFound();
+            item.IsDeleted = true;
+            AuditTrail.Add(db, "CourseModule", item.Id.ToString(), "Excluída", UserId(current), ModuleView(item), null);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        courses.MapDelete("/{courseId:int}/modules/{moduleId:int}/curricular-units/{unitId:int}",
+            async (int courseId, int moduleId, int unitId, System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var item = await db.CurricularUnits.FirstOrDefaultAsync(x => x.Id == unitId &&
+                x.CourseModuleId == moduleId && x.CourseModule.CourseId == courseId);
+            if (item is null || item.IsDeleted) return Results.NotFound();
+            item.IsDeleted = true;
+            AuditTrail.Add(db, "CurricularUnit", item.Id.ToString(), "Excluída", UserId(current), UnitView(item), null);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        courses.MapGet("", async (bool? includeArchived, System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+        {
+            if (includeArchived == true && !current.IsInRole("Admin")) return Results.Forbid();
+            return Results.Ok(await db.Courses.AsNoTracking().Where(x => includeArchived == true || !x.IsDeleted)
+                .OrderBy(x => x.Name)
+                .Select(x => new CourseResponse(x.Id, x.Code, x.Name, x.Active, x.IsDeleted)).ToListAsync());
+        });
 
         courses.MapGet("/{courseId:int}", async (int courseId, AppDbContext db) =>
         {
             var item = await db.Courses.AsNoTracking().Where(x => x.Id == courseId)
-                .Select(x => new CourseResponse(x.Id, x.Code, x.Name, x.Active)).FirstOrDefaultAsync();
+                .Select(x => new CourseResponse(x.Id, x.Code, x.Name, x.Active, x.IsDeleted)).FirstOrDefaultAsync();
             return item is null ? Results.NotFound() : Results.Ok(item);
         });
 
@@ -49,7 +131,7 @@ public static partial class ApiEndpoints
         courses.MapPut("/{courseId:int}", async (int courseId, CourseInput input, AppDbContext db) =>
         {
             var item = await db.Courses.FindAsync(courseId);
-            if (item is null) return Results.NotFound();
+            if (item is null || item.IsDeleted) return Results.NotFound();
             var error = PedagogicalCatalogRules.ValidateCourse(input.Code, input.Name, input.Active);
             if (error is not null) return Error(error);
             var code = input.Code.Trim();
@@ -67,12 +149,14 @@ public static partial class ApiEndpoints
             return Results.NoContent();
         }).RequireAuthorization("Admin");
 
-        courses.MapGet("/{courseId:int}/modules", async (int courseId, AppDbContext db) =>
+        courses.MapGet("/{courseId:int}/modules", async (int courseId, bool? includeArchived,
+            System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
         {
+            if (includeArchived == true && !current.IsInRole("Admin")) return Results.Forbid();
             if (!await db.Courses.AnyAsync(x => x.Id == courseId)) return Results.NotFound();
-            return Results.Ok(await db.CourseModules.AsNoTracking().Where(x => x.CourseId == courseId)
+            return Results.Ok(await db.CourseModules.AsNoTracking().Where(x => x.CourseId == courseId && (includeArchived == true || !x.IsDeleted))
                 .OrderBy(x => x.Order).ThenBy(x => x.Id)
-                .Select(x => new CourseModuleResponse(x.Id, x.CourseId, x.Name, x.Order)).ToListAsync());
+                .Select(x => new CourseModuleResponse(x.Id, x.CourseId, x.Name, x.Order, x.IsDeleted)).ToListAsync());
         });
 
         courses.MapGet("/{courseId:int}/modules/{moduleId:int}",
@@ -80,7 +164,7 @@ public static partial class ApiEndpoints
         {
             var item = await db.CourseModules.AsNoTracking()
                 .Where(x => x.Id == moduleId && x.CourseId == courseId)
-                .Select(x => new CourseModuleResponse(x.Id, x.CourseId, x.Name, x.Order))
+                .Select(x => new CourseModuleResponse(x.Id, x.CourseId, x.Name, x.Order, x.IsDeleted))
                 .FirstOrDefaultAsync();
             return item is null ? Results.NotFound() : Results.Ok(item);
         });
@@ -88,7 +172,7 @@ public static partial class ApiEndpoints
         courses.MapPost("/{courseId:int}/modules", async (int courseId,
             CourseModuleInput input, AppDbContext db) =>
         {
-            if (!await db.Courses.AnyAsync(x => x.Id == courseId)) return Results.NotFound();
+            if (!await db.Courses.AnyAsync(x => x.Id == courseId && !x.IsDeleted)) return Results.NotFound();
             var order = input.Order ?? ((await db.CourseModules.Where(x => x.CourseId == courseId).MaxAsync(x => (int?)x.Order) ?? 0) + 1);
             var error = PedagogicalCatalogRules.ValidateModule(input.Name, order);
             if (error is not null) return Error(error);
@@ -112,7 +196,7 @@ public static partial class ApiEndpoints
             int moduleId, CourseModuleInput input, AppDbContext db) =>
         {
             var item = await db.CourseModules.FirstOrDefaultAsync(x => x.Id == moduleId && x.CourseId == courseId);
-            if (item is null) return Results.NotFound();
+            if (item is null || item.IsDeleted) return Results.NotFound();
             var order = input.Order ?? item.Order;
             var error = PedagogicalCatalogRules.ValidateModule(input.Name, order);
             if (error is not null) return Error(error);
@@ -129,13 +213,15 @@ public static partial class ApiEndpoints
         }).RequireAuthorization("Admin");
 
         courses.MapGet("/{courseId:int}/modules/{moduleId:int}/curricular-units",
-            async (int courseId, int moduleId, AppDbContext db) =>
+            async (int courseId, int moduleId, bool? includeArchived,
+                System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
         {
+            if (includeArchived == true && !current.IsInRole("Admin")) return Results.Forbid();
             if (!await db.CourseModules.AnyAsync(x => x.Id == moduleId && x.CourseId == courseId))
                 return Results.NotFound();
             return Results.Ok(await db.CurricularUnits.AsNoTracking()
-                .Where(x => x.CourseModuleId == moduleId).OrderBy(x => x.Code)
-                .Select(x => new CurricularUnitResponse(x.Id, x.CourseModuleId, x.Code, x.Name, x.PlannedHours))
+                .Where(x => x.CourseModuleId == moduleId && (includeArchived == true || !x.IsDeleted)).OrderBy(x => x.Code)
+                .Select(x => new CurricularUnitResponse(x.Id, x.CourseModuleId, x.Code, x.Name, x.PlannedHours, x.IsDeleted))
                 .ToListAsync());
         });
 
@@ -144,7 +230,7 @@ public static partial class ApiEndpoints
         {
             var item = await db.CurricularUnits.AsNoTracking()
                 .Where(x => x.Id == unitId && x.CourseModuleId == moduleId && x.CourseModule.CourseId == courseId)
-                .Select(x => new CurricularUnitResponse(x.Id, x.CourseModuleId, x.Code, x.Name, x.PlannedHours))
+                .Select(x => new CurricularUnitResponse(x.Id, x.CourseModuleId, x.Code, x.Name, x.PlannedHours, x.IsDeleted))
                 .FirstOrDefaultAsync();
             return item is null ? Results.NotFound() : Results.Ok(item);
         });
@@ -152,7 +238,7 @@ public static partial class ApiEndpoints
         courses.MapPost("/{courseId:int}/modules/{moduleId:int}/curricular-units",
             async (int courseId, int moduleId, CurricularUnitInput input, AppDbContext db) =>
         {
-            if (!await db.CourseModules.AnyAsync(x => x.Id == moduleId && x.CourseId == courseId))
+            if (!await db.CourseModules.AnyAsync(x => x.Id == moduleId && x.CourseId == courseId && !x.IsDeleted && !x.Course.IsDeleted))
                 return Results.NotFound();
             var error = PedagogicalCatalogRules.ValidateCurricularUnit(input.Code, input.Name);
             error ??= PedagogicalCatalogRules.ValidateHours(input.PlannedHours, allowUndefined: true);
@@ -181,7 +267,7 @@ public static partial class ApiEndpoints
         {
             var item = await db.CurricularUnits.FirstOrDefaultAsync(x => x.Id == unitId &&
                 x.CourseModuleId == moduleId && x.CourseModule.CourseId == courseId);
-            if (item is null) return Results.NotFound();
+            if (item is null || item.IsDeleted) return Results.NotFound();
             var error = PedagogicalCatalogRules.ValidateCurricularUnit(input.Code, input.Name);
             if (error is not null) return Error(error);
             var code = input.Code.Trim();
@@ -201,11 +287,11 @@ public static partial class ApiEndpoints
     }
 
     private static CourseResponse CourseView(Course item) =>
-        new(item.Id, item.Code, item.Name, item.Active);
+        new(item.Id, item.Code, item.Name, item.Active, item.IsDeleted);
     private static CourseModuleResponse ModuleView(CourseModule item) =>
-        new(item.Id, item.CourseId, item.Name, item.Order);
+        new(item.Id, item.CourseId, item.Name, item.Order, item.IsDeleted);
     private static CurricularUnitResponse UnitView(CurricularUnit item) =>
-        new(item.Id, item.CourseModuleId, item.Code, item.Name, item.PlannedHours);
+        new(item.Id, item.CourseModuleId, item.Code, item.Name, item.PlannedHours, item.IsDeleted);
     private static IResult CatalogConflict(string message) => Results.Conflict(new ApiError(message));
     private static bool IsUniqueViolation(DbUpdateException ex) =>
         ex.InnerException is SqlException { Number: 2601 or 2627 };

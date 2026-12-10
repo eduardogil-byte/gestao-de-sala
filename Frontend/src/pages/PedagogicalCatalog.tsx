@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { post, put, read, remove } from "../lib/api";
 import {
   canEditCatalog, catalogErrorMessage, catalogPath, catalogLocationUrl, readCatalogLocation, formatHours, parseHours,
@@ -60,6 +60,11 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   const [success, setSuccess] = useState("");
   const [requirementsCapability, setRequirementsCapability] = useState<CurricularCapability | null>(null);
   const [searches, setSearches] = useState<Record<string, string>>({});
+  const [archivesOpen, setArchivesOpen] = useState(false);
+  const [archiveSearch, setArchiveSearch] = useState("");
+  const [archiveError, setArchiveError] = useState("");
+  const [archiveSuccess, setArchiveSuccess] = useState("");
+  const archiveSearchInput = useRef<HTMLInputElement>(null);
   const positions = useRef<Record<string, number>>({});
   const restoreScroll = useRef<number | null>(null);
   const headingRef = useRef<HTMLDivElement>(null);
@@ -67,12 +72,17 @@ export function PedagogicalCatalog({ user }: { user: User }) {
 
   const level: Level = unitId !== null ? "capability" : moduleId !== null ? "unit" :
     courseId !== null ? "module" : "course";
+  const removalLabel = level === "capability" ? "Excluir" : "Arquivar";
+  const removalName = level === "unit" ? "UC" : levelNames[level];
   const contextKey = [courseId, moduleId, unitId].join("/");
   const search = searches[contextKey] ?? "";
   const setSearch = (value: string) => setSearches((previous) => ({ ...previous, [contextKey]: value }));
   const course = courses.find((item) => item.id === courseId);
   const module = modules.find((item) => item.id === moduleId);
   const unit = units.find((item) => item.id === unitId);
+  const archivedContext = !!(course?.isDeleted || module?.isDeleted || unit?.isDeleted);
+  const canManage = admin && !archivedContext;
+  const catalogReadPath = (path: string) => admin ? `${path}?includeArchived=true` : path;
   const unitPath = courseId !== null && moduleId !== null && unitId !== null
     ? catalogPath(courseId, moduleId, unitId) : "";
 
@@ -86,9 +96,9 @@ export function PedagogicalCatalog({ user }: { user: User }) {
         const previous = loadedContext.current;
         const refresh = !previous || previous.revision !== revision;
         const [nextCourses, nextModules, nextUnits, nextCapabilities] = await Promise.all([
-          refresh ? read<Course[]>(catalogPath()) : Promise.resolve(courses),
-          courseId !== null ? (refresh || previous?.courseId !== courseId ? read<CourseModule[]>(catalogPath(courseId)) : Promise.resolve(modules)) : Promise.resolve([]),
-          courseId !== null && moduleId !== null ? (refresh || previous?.courseId !== courseId || previous.moduleId !== moduleId ? read<CurricularUnit[]>(catalogPath(courseId, moduleId)) : Promise.resolve(units)) : Promise.resolve([]),
+          refresh ? read<Course[]>(catalogReadPath(catalogPath())) : Promise.resolve(courses),
+          courseId !== null ? (refresh || previous?.courseId !== courseId ? read<CourseModule[]>(catalogReadPath(catalogPath(courseId))) : Promise.resolve(modules)) : Promise.resolve([]),
+          courseId !== null && moduleId !== null ? (refresh || previous?.courseId !== courseId || previous.moduleId !== moduleId ? read<CurricularUnit[]>(catalogReadPath(catalogPath(courseId, moduleId))) : Promise.resolve(units)) : Promise.resolve([]),
           unitPath ? read<CurricularCapability[]>(`${unitPath}/capabilities`) : Promise.resolve([]),
         ]);
         if (current) { setCourses(nextCourses); setModules(nextModules); setUnits(nextUnits); setCapabilities(nextCapabilities); loadedContext.current = { courseId, moduleId, revision }; }
@@ -111,7 +121,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
       const next = readCatalogLocation(window.location.search);
       if ([next.courseId, next.moduleId, next.unitId].join("/") === contextKey) return;
       restoreScroll.current = positions.current[[next.courseId, next.moduleId, next.unitId].join("/")] ?? 0;
-      setLoading(true); setLocation(next); closeForm(); setRequirementsCapability(null); setShowUnitResources(false);
+      setLoading(true); setLocation(next); closeForm(); setArchivesOpen(false); setRequirementsCapability(null); setShowUnitResources(false);
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
@@ -154,7 +164,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
     if (key === contextKey) return;
     restoreScroll.current = positions.current[key] ?? 0;
     window.history.pushState(null, "", catalogLocationUrl(next, window.location.href));
-    setLoading(true); setLocation(next); closeForm(); setSummary(null); setSuccess("");
+    setLoading(true); setLocation(next); closeForm(); setArchivesOpen(false); setSummary(null); setSuccess("");
   };
   const goCourses = () => navigate({ courseId: null, moduleId: null, unitId: null });
   const goModules = (id: number) => navigate({ courseId: id, moduleId: null, unitId: null });
@@ -171,7 +181,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
 
   const saveEntry = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!admin || submitting.current) return;
+    if (!canManage || submitting.current) return;
     if (level === "capability" || (level === "unit" && editId === null)) {
       try { parseHours(level === "unit" ? form.plannedHours : form.requiredHours, level === "unit"); setHoursError(""); }
       catch (cause) { setHoursError(catalogErrorMessage(cause)); hoursInput.current?.focus(); return; }
@@ -215,22 +225,29 @@ export function PedagogicalCatalog({ user }: { user: User }) {
     }
   };
 
-  const deleteCapability = async () => {
-    if (!admin || level !== "capability" || editId === null || !unitPath || submitting.current) return;
+  const deleteEntry = async () => {
+    if (!canManage || editId === null || submitting.current) return;
     submitting.current = true;
     setBusy("delete"); setError("");
     try {
-      const item = capabilities.find(item => item.id === editId);
-      if (!await confirm({ title: "Excluir capacidade", message: `Excluir “${item?.description ?? "esta capacidade"}” do catálogo? Esta ação não pode ser desfeita. Capacidades com vínculos não podem ser excluídas.`, confirmLabel: "Excluir capacidade", danger: true })) return;
-      await remove(`${unitPath}/capabilities/${editId}`);
-      closeForm(); setSuccess("Capacidade excluída."); setRevision(value => value + 1);
+      const name = level === "capability" ? capabilities.find(item => item.id === editId)?.description :
+        (level === "course" ? courses : level === "module" ? modules : units).find(item => item.id === editId)?.name;
+      const message = level === "capability"
+        ? `Excluir “${name ?? "esta capacidade"}” do catálogo? Esta ação não pode ser desfeita. Capacidades com vínculos não podem ser excluídas.`
+        : `Arquivar “${name}” do catálogo? Este item deixará de estar disponível para novos cadastros. Os registros existentes e os itens relacionados serão preservados.`;
+      if (!await confirm({ title: `${removalLabel} ${removalName}`, message, confirmLabel: `${removalLabel} ${removalName}`, danger: true })) return;
+      const path = level === "capability" ? `${unitPath}/capabilities` : level === "course" ? catalogPath() :
+        level === "module" ? catalogPath(courseId!) : catalogPath(courseId!, moduleId!);
+      await remove(`${path}/${editId}`);
+      closeForm(); setSuccess(level === "course" ? "Curso arquivado." : level === "module" ? "Módulo arquivado." :
+        level === "unit" ? "Unidade curricular arquivada." : "Capacidade excluída."); setRevision(value => value + 1);
     } catch (cause) { setError(catalogErrorMessage(cause)); }
     finally { submitting.current = false; setBusy(""); }
   };
 
   const saveWorkload = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!admin || !unitPath || unitId === null || submitting.current) return;
+    if (!canManage || !unitPath || unitId === null || submitting.current) return;
     try { parseHours(plannedHours, true); setWorkloadError(""); }
     catch (cause) { setWorkloadError(catalogErrorMessage(cause)); workloadInput.current?.focus(); return; }
     submitting.current = true;
@@ -250,12 +267,37 @@ export function PedagogicalCatalog({ user }: { user: User }) {
     }
   };
 
-  const count = level === "course" ? courses.length : level === "module" ? modules.length :
-    level === "unit" ? units.length : capabilities.length;
+  const restoreEntry = async (id: number) => {
+    if (!canManage || level === "capability" || submitting.current) return;
+    submitting.current = true;
+    setBusy(`restore-${id}`); setArchiveError(""); setArchiveSuccess("");
+    try {
+      const path = level === "course" ? catalogPath() : level === "module" ? catalogPath(courseId!) : catalogPath(courseId!, moduleId!);
+      await post(`${path}/${id}/restore`, {});
+      if (level === "course") setCourses(items => items.map(item => item.id === id ? { ...item, isDeleted: false } : item));
+      else if (level === "module") setModules(items => items.map(item => item.id === id ? { ...item, isDeleted: false } : item));
+      else setUnits(items => items.map(item => item.id === id ? { ...item, isDeleted: false } : item));
+      setArchiveSuccess(level === "course" ? "Curso restaurado." : level === "module" ? "Módulo restaurado." : "UC restaurada.");
+      archiveSearchInput.current?.focus();
+    } catch (cause) { setArchiveError(catalogErrorMessage(cause)); }
+    finally { submitting.current = false; setBusy(""); }
+  };
+
+  const listedCourses = courses.filter(item => !item.isDeleted);
+  const listedModules = modules.filter(item => archivedContext || !item.isDeleted);
+  const listedUnits = units.filter(item => archivedContext || !item.isDeleted);
+  const archivedItems = level === "course" ? courses.filter(item => item.isDeleted).map(item => ({ id: item.id, name: item.name, detail: item.code })) :
+    level === "module" ? modules.filter(item => item.isDeleted).map(item => ({ id: item.id, name: item.name, detail: `Módulo ${item.order}` })) :
+    units.filter(item => item.isDeleted).map(item => ({ id: item.id, name: item.name, detail: item.code }));
+  const archiveQuery = archiveSearch.trim().toLocaleLowerCase("pt-BR");
+  const matchingArchives = archivedItems.filter(item => `${item.name} ${item.detail}`.toLocaleLowerCase("pt-BR").includes(archiveQuery));
+  const archivesTitle = level === "course" ? "Cursos arquivados" : level === "module" ? "Módulos arquivados" : "UCs arquivadas";
+  const count = level === "course" ? listedCourses.length : level === "module" ? listedModules.length :
+    level === "unit" ? listedUnits.length : capabilities.length;
   const query = search.trim().toLocaleLowerCase("pt-BR");
-  const visibleCourses = courses.filter((item) => `${item.code} ${item.name}`.toLocaleLowerCase("pt-BR").includes(query));
-  const visibleModules = modules.filter((item) => item.name.toLocaleLowerCase("pt-BR").includes(query));
-  const visibleUnits = units.filter((item) => `${item.code} ${item.name}`.toLocaleLowerCase("pt-BR").includes(query));
+  const visibleCourses = listedCourses.filter((item) => `${item.code} ${item.name}`.toLocaleLowerCase("pt-BR").includes(query));
+  const visibleModules = listedModules.filter((item) => item.name.toLocaleLowerCase("pt-BR").includes(query));
+  const visibleUnits = listedUnits.filter((item) => `${item.code} ${item.name}`.toLocaleLowerCase("pt-BR").includes(query));
   const visibleCapabilities = capabilities.filter((item) => `${item.description} ${item.contents}`.toLocaleLowerCase("pt-BR").includes(query));
   const visibleCount = level === "course" ? visibleCourses.length : level === "module" ? visibleModules.length :
     level === "unit" ? visibleUnits.length : visibleCapabilities.length;
@@ -307,9 +349,9 @@ export function PedagogicalCatalog({ user }: { user: User }) {
             </>}
           </div>
           <div className="flex flex-wrap gap-2 justify-end">
-            {level === "capability" && editId !== null && <button type="button" disabled={busy !== ""}
+            {editId !== null && <button type="button" disabled={busy !== ""}
               className="btn-secondary mr-auto min-h-11 border-[var(--color-remove-line)] text-[var(--color-remove-ink)] hover:bg-[var(--color-remove-soft)] hover:border-[var(--color-remove-line)] focus-visible:outline-[var(--color-remove-ink)]"
-              onClick={() => void deleteCapability()}><Trash2 size={18} aria-hidden="true" />Excluir capacidade</button>}
+              onClick={() => void deleteEntry()}>{level === "capability" ? <Trash2 size={18} aria-hidden="true" /> : <Archive size={18} aria-hidden="true" />}{removalLabel} {removalName}</button>}
             <button type="button" className="btn-secondary" onClick={() => void requestCloseForm()} disabled={busy !== ""}>Cancelar</button>
             <SubmitButton busy={busy !== ""}>Salvar {levelNames[level]}</SubmitButton>
           </div>
@@ -320,9 +362,16 @@ export function PedagogicalCatalog({ user }: { user: User }) {
     <>
       <div ref={headingRef} tabIndex={-1}>
       <Title title={title} subtitle={level === "course" ? "Catálogo Pedagógico" : undefined}
-        action={admin ? <button className="btn-primary" onClick={() => beginForm()} disabled={busy !== "" || loading || !!loadError}>
+        action={canManage ? <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <button className="btn-primary" onClick={() => beginForm()} disabled={busy !== "" || loading || !!loadError}>
           <Plus aria-hidden="true" size={16} /> {level === "unit" || level === "capability" ? "Nova" : "Novo"} {levelNames[level]}
-        </button> : undefined} />
+        </button>
+        {level !== "capability" && <button type="button" className="btn-secondary min-h-11"
+          aria-haspopup="dialog" disabled={loading || busy !== "" || !!loadError}
+          onClick={() => { setArchiveSearch(""); setArchiveError(""); setArchiveSuccess(""); setArchivesOpen(true); }}>
+          <Archive size={18} aria-hidden="true" />{level === "unit" ? "Ver arquivadas" : "Ver arquivados"}
+        </button>}
+        </div> : undefined} />
       </div>
 
       {courseId !== null && <nav aria-label="Caminho no catálogo" className="card flex flex-wrap items-center gap-2 p-3 text-sm mb-5">
@@ -347,10 +396,43 @@ export function PedagogicalCatalog({ user }: { user: User }) {
       {success && <div className="mb-4"><Notice type="success" message={success}
         onClose={() => setSuccess("")} /></div>}
       {loadError && <div className="mb-4"><Notice message={loadError} /></div>}
+      {archivedContext && !loading && <div className="mb-4"><Notice type="info"
+        message="Você está consultando uma estrutura arquivada. Os dados e itens relacionados estão preservados, somente para consulta." /></div>}
 
       {formOpen && admin && <Modal title={`${editId === null ? "Cadastrar" : "Editar"} ${levelNames[level]}`} onClose={() => void requestCloseForm()}>
         {error && <div className="mb-4"><Notice message={error} onClose={() => setError("")} /></div>}
         {entryForm}
+      </Modal>}
+
+      {archivesOpen && admin && level !== "capability" && <Modal title={archivesTitle}
+        onClose={() => { if (!submitting.current) setArchivesOpen(false); }}
+        footer={<button type="button" className="btn-secondary" disabled={busy !== ""} onClick={() => setArchivesOpen(false)}>Fechar</button>}>
+        {context && <p className="muted break-words mb-4">{context}</p>}
+        {archiveError && <div className="mb-4"><Notice message={archiveError} /></div>}
+        {archiveSuccess && <div className="mb-4"><Notice type="success" message={archiveSuccess} /></div>}
+        <Field label="Buscar nos arquivados">
+          <input ref={archiveSearchInput} type="search" className="field" value={archiveSearch} placeholder={level === "module" ? "Nome do módulo" : "Nome ou código"}
+            onChange={event => setArchiveSearch(event.target.value)} />
+        </Field>
+        {archivedItems.length === 0 ? <Empty title={level === "unit" ? "Nenhuma UC arquivada." : level === "module" ? "Nenhum módulo arquivado." : "Nenhum curso arquivado."}
+          text="Os itens arquivados aparecerão aqui para consulta." /> : <>
+          <p className="muted mt-3 mb-4">Selecione um item para consultar sua estrutura ou restaure para voltar à lista atual.</p>
+          {matchingArchives.length === 0 ? <Empty title="Nenhum resultado para a busca" text="Tente outro termo." /> :
+            <ul className="divide-y divide-line">
+              {matchingArchives.map(item => <li key={item.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
+                <button type="button" disabled={busy !== ""} className="btn-quiet min-w-0 flex-1 min-h-11 py-3 text-left justify-between gap-3"
+                  onClick={() => level === "course" ? goModules(item.id) : level === "module" ? goUnits(item.id) : goCapabilities(item.id)}>
+                  <span className="min-w-0 flex-1"><span className="block font-semibold text-ink break-words">{item.name}</span>
+                    <span className="block text-sm text-muted-ink break-words">{item.detail}</span></span>
+                  <ChevronRight size={18} aria-hidden="true" className="shrink-0" />
+                </button>
+                <button type="button" className="btn-secondary min-h-11 shrink-0" disabled={busy !== ""}
+                  aria-label={`Restaurar ${item.name}`} onClick={() => void restoreEntry(item.id)}>
+                  <RotateCcw size={18} aria-hidden="true" />{busy === `restore-${item.id}` ? "Restaurando…" : "Restaurar"}
+                </button>
+              </li>)}
+            </ul>}
+        </>}
       </Modal>}
 
       {level === "capability" && <Card className="p-5 mb-5">
@@ -365,7 +447,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
           <p className="text-ink"><strong>{formatHours(summary.capabilityHours)} h</strong> em capacidades{summary.plannedHours !== null && <> de <strong>{formatHours(summary.plannedHours)} h</strong> previstas</>}</p>
           <Badge status={summary.status === "Balanced" ? "Aprovada" : "Pendente"} label={workloadText(summary)} />
         </div>}
-        {admin && <form onSubmit={(event) => void saveWorkload(event)} className="flex flex-wrap items-end gap-3 border-t border-line pt-4 mt-4">
+        {canManage && <form onSubmit={(event) => void saveWorkload(event)} className="flex flex-wrap items-end gap-3 border-t border-line pt-4 mt-4">
           <Field label="Carga horária prevista (h)" className="w-full sm:w-64">
             <input ref={workloadInput} className="field" inputMode="decimal" placeholder="Ex.: 40" aria-invalid={!!workloadError} aria-describedby={workloadError ? "catalog-workload-error catalog-hours-help" : "catalog-hours-help"}
               disabled={busy !== ""} value={plannedHours} onChange={(event) => { setPlannedHours(event.target.value); setWorkloadError(""); }} />
@@ -385,16 +467,16 @@ export function PedagogicalCatalog({ user }: { user: User }) {
         </div>
         {loading ? <Busy /> : loadError ? <div className="p-5">
           <button className="btn-secondary" onClick={() => setRevision((value) => value + 1)}>Tentar novamente</button>
-        </div> : count === 0 ? <Empty title={emptyText} text={admin ? "Use o botão de cadastro para começar." : "Os cadastros são realizados pela administração."} /> : visibleCount === 0 ?
+        </div> : count === 0 ? <Empty title={emptyText} text={archivedContext ? "Não há itens relacionados para consultar." : admin ? "Use o botão de cadastro para começar." : "Os cadastros são realizados pela administração."} /> : visibleCount === 0 ?
           <div><Empty title="Nenhum resultado para a busca" text="Tente outro termo." /><div className="px-5 pb-5 text-center"><button type="button" className="btn-secondary" onClick={() => setSearch("")}>Limpar busca</button></div></div> : <div>
           {level === "course" && visibleCourses.map((item) => <div key={item.id}
             className="p-4 md:px-5 border-b border-line last:border-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0 flex-1"><button type="button" className="catalog-link text-left break-words" onClick={() => goModules(item.id)}>{item.name}</button>
               <div className="flex items-center gap-2 mt-1 text-xs text-muted-ink">
-                <span>{item.code}</span><Badge status={item.active ? "Ativa" : "Inativa"} />
+                <span>{item.code}</span>{item.isDeleted ? <span className="pill bg-canvas border border-line text-muted-ink">Arquivado</span> : <Badge status={item.active ? "Ativa" : "Inativa"} />}
               </div></div>
             <div className="flex flex-wrap gap-2">
-              {admin && <button className="btn-secondary" onClick={() => beginForm(item.id,
+              {canManage && !item.isDeleted && <button className="btn-secondary" onClick={() => beginForm(item.id,
                 { code: item.code, name: item.name, active: item.active })}>Editar</button>}
               <button className="btn-quiet" onClick={() => goModules(item.id)}>Ver módulos <ChevronRight aria-hidden="true" size={16} /></button>
             </div>
@@ -402,9 +484,10 @@ export function PedagogicalCatalog({ user }: { user: User }) {
           {level === "module" && visibleModules.map((item) => <div key={item.id}
             className="p-4 md:px-5 border-b border-line last:border-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0 flex-1"><button type="button" className="catalog-link text-left break-words" onClick={() => goUnits(item.id)}>{item.name}</button>
-              <p className="text-xs text-muted-ink mt-1">Módulo {item.order}</p></div>
+              <p className="text-xs text-muted-ink mt-1">Módulo {item.order}</p>
+              {item.isDeleted && <span className="pill bg-canvas border border-line text-muted-ink mt-1">Arquivado</span>}</div>
             <div className="flex flex-wrap gap-2">
-              {admin && <button className="btn-secondary" onClick={() => beginForm(item.id,
+              {canManage && !item.isDeleted && <button className="btn-secondary" onClick={() => beginForm(item.id,
                 { name: item.name })}>Editar</button>}
               <button className="btn-quiet" onClick={() => goUnits(item.id)}>Ver UCs <ChevronRight aria-hidden="true" size={16} /></button>
             </div>
@@ -413,9 +496,10 @@ export function PedagogicalCatalog({ user }: { user: User }) {
             className="p-4 md:px-5 border-b border-line last:border-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0 flex-1"><button type="button" className="catalog-link text-left break-words" onClick={() => goCapabilities(item.id)}>{item.name}</button>
               <p className="text-xs text-muted-ink mt-1">{item.code} · CH prevista: {item.plannedHours === null
-                ? "indefinida" : `${formatHours(item.plannedHours)} h`}</p></div>
+                ? "indefinida" : `${formatHours(item.plannedHours)} h`}</p>
+              {item.isDeleted && <span className="pill bg-canvas border border-line text-muted-ink mt-1">Arquivada</span>}</div>
             <div className="flex flex-wrap gap-2">
-              {admin && <button className="btn-secondary" onClick={() => beginForm(item.id,
+              {canManage && !item.isDeleted && <button className="btn-secondary" onClick={() => beginForm(item.id,
                 { code: item.code, name: item.name })}>Editar</button>}
               <button className="btn-quiet" onClick={() => goCapabilities(item.id)}>Ver capacidades <ChevronRight aria-hidden="true" size={16} /></button>
             </div>
@@ -427,7 +511,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
               <p className="text-sm font-medium text-ink mt-2">{formatHours(item.requiredHours)} h <span className="text-xs font-normal text-muted-ink">· Capacidade {item.order}</span></p></div>
             <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary" onClick={() => setRequirementsCapability(item)}>Requisitos da capacidade</button>
-            {admin && <button className="btn-secondary" onClick={() => beginForm(item.id, {
+            {canManage && <button className="btn-secondary" onClick={() => beginForm(item.id, {
               description: item.description, contents: item.contents,
               requiredHours: String(item.requiredHours),
             })}>Editar</button>}
@@ -435,9 +519,9 @@ export function PedagogicalCatalog({ user }: { user: User }) {
           </div>)}
         </div>}
       </Card>
-      {requirementsCapability && unitPath && <CapabilityRequirements key={`${unitPath}|${requirementsCapability.id}`} path={`${unitPath}/capabilities/${requirementsCapability.id}`} admin={admin}
+      {requirementsCapability && unitPath && <CapabilityRequirements key={`${unitPath}|${requirementsCapability.id}`} path={`${unitPath}/capabilities/${requirementsCapability.id}`} admin={canManage}
         context={requirementsCapability.description} onClose={() => setRequirementsCapability(null)} />}
-      {showUnitResources && unitPath && <UnitResourceRequirements key={unitPath} path={unitPath} admin={admin}
+      {showUnitResources && unitPath && <UnitResourceRequirements key={unitPath} path={unitPath} admin={canManage}
         context={unit?.name} onClose={() => setShowUnitResources(false)} />}
     </>
   );

@@ -1,5 +1,14 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Arquivamento individual do catálogo (2026-12-10)
+
+- Confirmada pelo responsável: os modais de edição de curso, módulo e UC oferecem Arquivar, com confirmação. Somente Admin pode arquivar.
+- O arquivamento é lógico e individual: retira o item da listagem do catálogo e impede novos vínculos, sem apagar filhos, turmas, reservas, habilitações ou histórico. Os dados relacionados continuam consultáveis pelos vínculos existentes. Um curso arquivado torna sua estrutura indisponível para novos cadastros; os filhos não são marcados como arquivados.
+- Códigos e nomes continuam reservados pelos índices existentes. A migration aditiva `CatalogSoftDeletion` deve ser aplicada antes de usar esta versão; não é aplicada automaticamente.
+- Complemento confirmado: Cursos, Módulos e UCs oferecem ao Admin Ver arquivados ao lado do botão de cadastro no topo, com cadastro primeiro. UCs usam Ver arquivadas. O botão abre um modal com busca própria e arquivados daquele contexto, preservando a lista principal. Selecionar um item fecha o modal e abre sua estrutura completa, somente para consulta; os filhos exibem a indicação de arquivado apenas quando possuem esse estado próprio. Fechar sem selecionar preserva busca e posição da página. Capacidades não recebem esse acesso, pois seu fluxo continua de exclusão definitiva. Sem restauração nesta entrega.
+- As listagens aceitam `includeArchived=true` somente para Admin e retornam o indicador `isDeleted`; consultas sem esse parâmetro continuam omitindo os arquivados. Esta consulta não exige migration adicional.
+- Complemento solicitado: cada item do modal de arquivados oferece Restaurar, exclusivo de Admin. A restauração é individual, mantém os mesmos IDs, dados e vínculos e devolve o item à lista atual, sem restaurar filhos arquivados separadamente nem alterar a situação Ativo/Inativo do curso. O backend exige curso e módulo pais não arquivados e registra auditoria. Sem migration adicional.
+
 ## Cadastro de instrutores e administradores (2026-12-08)
 
 - Pedido explícito do responsável: o cadastro deve permitir matrícula e tipo Instrutor ou Administrador; a listagem deve exibir ambos os campos.
