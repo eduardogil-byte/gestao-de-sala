@@ -13,6 +13,27 @@ public static partial class ApiEndpoints
     private static void MapResourceCatalog(IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/resource-catalog").RequireAuthorization().WithTags("Catálogo de recursos");
+        api.MapDelete("/{id:int}", async (int id, AppDbContext db, ClaimsPrincipal current) =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var item = await db.ResourceCatalog.FindAsync(id);
+            if (item is null) return Results.NotFound();
+            const string linkedMessage = "Não é possível excluir um recurso em uso por ambientes, requisitos, reservas ou planejamentos. Os vínculos existentes foram preservados.";
+            if (await db.RoomResources.AnyAsync(x => x.ResourceCatalogItemId == id || x.NormalizedName == item.NormalizedName) ||
+                await db.CapabilityResourceRequirements.AnyAsync(x => x.ResourceCatalogItemId == id || x.NormalizedName == item.NormalizedName) ||
+                await db.CurricularUnitResourceRequirements.AnyAsync(x => x.ResourceCatalogItemId == id) ||
+                await db.Set<BookingResourceRequirement>().AnyAsync(x => x.ResourceCatalogItemId == id) ||
+                await db.Set<PlanProposalResource>().AnyAsync(x => x.ResourceCatalogItemId == id))
+                return CatalogConflict(linkedMessage);
+            AuditTrail.Add(db, "ResourceCatalog", id.ToString(), "Excluído", UserId(current),
+                new { item.Name, item.Category, item.Description, item.Active }, null);
+            db.ResourceCatalog.Remove(item);
+            try { await db.SaveChangesAsync(); await transaction.CommitAsync(); }
+            catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
+            { return CatalogConflict(linkedMessage); }
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
         api.MapGet("", async (AppDbContext db) => Results.Ok(await db.ResourceCatalog.AsNoTracking()
             .OrderBy(x => x.Category).ThenBy(x => x.Name)
             .Select(x => new { x.Id, x.Name, x.Category, x.Description, x.Active }).ToListAsync()));

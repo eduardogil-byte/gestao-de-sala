@@ -333,6 +333,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
 
         b.Entity<AcademicCalendarEvent>().Property(x => x.Description).IsRequired().HasMaxLength(250);
         b.Entity<AcademicCalendarEvent>().HasIndex(x => new { x.SemesterId, x.StartDate, x.EndDate }).IsUnique();
+        b.Entity<AcademicCalendarEvent>().HasIndex(x => new { x.SemesterId, x.GroupId });
         b.Entity<AcademicCalendarEvent>().HasOne(x => x.Semester).WithMany()
             .HasForeignKey(x => x.SemesterId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<AcademicCalendarEvent>().ToTable(t =>

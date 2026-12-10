@@ -171,6 +171,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Kind")
                         .HasColumnType("int");
 
@@ -181,6 +184,8 @@ namespace SalaGest.Api.Migrations
                         .HasColumnType("date");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SemesterId", "GroupId");
 
                     b.HasIndex("SemesterId", "StartDate", "EndDate")
                         .IsUnique();

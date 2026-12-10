@@ -1,5 +1,22 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Seleção de datas no Calendário letivo (2026-12-10)
+
+- Após revisão do responsável, Editar ocorrência e Editar mantêm a edição diretamente na página, usando o calendário existente, com datas selecionadas, tipo, descrição opcional e Excluir ocorrência. O modal de edição foi retirado; agrupamento de datas, confirmação de descarte e demais funcionalidades permanecem.
+
+- Complemento solicitado: o editor de uma ocorrência existente oferece Excluir ocorrência, com confirmação das datas salvas. A exclusão é definitiva, exclusiva de Admin, vinculada ao semestre informado e auditada; remove todo o conjunto da ocorrência escolhida, preservando reservas e outros registros. Para ocorrências antigas em intervalo, exclui toda a marcação daquele intervalo.
+
+- Confirmado pelo responsável: cadastro e edição usam o calendário para selecionar as datas, com tipo obrigatório e descrição opcional informados uma única vez para os dias selecionados. Os campos de início e fim deixam de aparecer no editor. Um dia é apresentado como Data; vários dias mostram a lista exata, sem preencher intervalos entre datas avulsas.
+- Na edição, as datas atuais vêm selecionadas e podem ser marcadas/desmarcadas. Pelo menos uma data é obrigatória; datas de outras ocorrências ficam indisponíveis. Salvar substitui as datas da ocorrência editada, sem alterar outras ocorrências, reservas ou vínculos.
+- O endpoint Admin `PUT /api/semesters/{semesterId}/calendar/events/{eventId}/dates` valida semestre, tipo, descrição e conflitos e grava transacionalmente as datas explícitas, mantendo o ID original na primeira data e o identificador do conjunto. Os demais registros do conjunto são reorganizados na mesma transação; outras ocorrências permanecem intactas. A alteração antiga por intervalo recusa ocorrências agrupadas com várias datas e orienta o uso da edição por datas.
+- Complemento confirmado: datas selecionadas no mesmo cadastro formam uma única ocorrência na interface, inclusive datas avulsas. `GroupId` vincula os registros diários; a lista conta os conjuntos, editar carrega todas as datas e excluir remove o conjunto após confirmação. Não agrupar por tipo ou descrição. Registros anteriores sem esse identificador continuam independentes, pois não há evidência para recuperar o cadastro de origem.
+- A migration aditiva `AcademicCalendarEventGroups`, gerada pelo EF Core, acrescenta `GroupId` opcional e seu índice, sem modificar os registros existentes. Deve ser aplicada antes de usar esta versão; não é aplicada automaticamente. Regras de disponibilidade continuam consultando as datas efetivamente salvas, sem ocupar dias entre datas avulsas.
+
+## Exclusão de recursos no editor (2026-12-10)
+
+- Pedido do responsável: retirar Desativar da listagem do Catálogo de recursos e oferecer Excluir recurso somente no modal de edição, com confirmação.
+- A exclusão é definitiva e exclusiva de Admin. O backend bloqueia recursos vinculados a ambientes, requisitos de UC/capacidade, reservas ou planejamentos, incluindo referências legadas por nome nos inventários e requisitos. Não há exclusão em cascata nem migration adicional. Reativar permanece para recursos já inativos.
+
 ## Arquivamento individual do catálogo (2026-12-10)
 
 - Confirmada pelo responsável: os modais de edição de curso, módulo e UC oferecem Arquivar, com confirmação. Somente Admin pode arquivar.
@@ -115,7 +132,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - O responsável da UC usa a atribuição docente existente, com dia opcional. Datas são definidas na reserva ou proposta. Ao definir um horário pela atribuição antiga, o vínculo sem dia é encerrado e o histórico é preservado.
 - A troca de responsável encerra as atribuições ativas do instrutor anterior. Ocupações confirmadas mantêm os dados originais. A continuidade cria vínculos para os instrutores escolhidos no semestre de destino.
 - A mudança da UC para EAD impede novas ocupações físicas. Ocupações anteriores permanecem até decisão explícita.
-- O calendário é acessível em cada semestre. Admin registra feriados, recessos, planejamento e outros dias não letivos. Instrutor consulta os semestres das próprias turmas. Descrição vazia recebe o nome do tipo.
+- O calendário é acessível em cada semestre. Admin registra feriados, recessos, planejamento e outros dias não letivos. Instrutor consulta os semestres das próprias turmas. Complemento confirmado em 2026-12-10: a descrição da ocorrência institucional é opcional, limitada a 250 caracteres, e pode ser salva vazia sem receber o nome do tipo. A interface exibe Sem descrição quando vazia; descrições existentes são preservadas. Motivos calculados de indisponibilidade continuam exibindo o tipo quando não há descrição, sem gravá-lo nesse campo. Sem migration e sem alteração das regras das exceções individuais de turma.
 - Propostas de atribuições sem dia repetem o dia da semana da primeira aula. Reservas, publicação e indicadores descontam o calendário institucional.
 - Referências do escopo do coordenador, página 8, RF-P01, RF-P03 e RF-P06, e página 6, RN-15 e RN-17.
 

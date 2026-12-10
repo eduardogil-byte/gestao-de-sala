@@ -34,20 +34,31 @@ public static class AcademicCalendarRules
         var institutional = events.FirstOrDefault(x => x.StartDate <= date && x.EndDate >= date);
         if (institutional?.Kind is AcademicDayKind.Holiday or AcademicDayKind.Recess or
             AcademicDayKind.Planning or AcademicDayKind.NonTeaching)
-            return new(date, institutional.Kind, false, institutional.Description);
+            return new(date, institutional.Kind, false, EventReason(institutional));
         var specific = exceptions.FirstOrDefault(x => x.Date == date);
         if (specific?.Kind == AcademicDayKind.NonTeaching)
             return new(date, AcademicDayKind.NonTeaching, false, specific.Description);
         if (institutional?.Kind == AcademicDayKind.Ead)
-            return new(date, AcademicDayKind.Ead, false, institutional.Description);
+            return new(date, AcademicDayKind.Ead, false, EventReason(institutional));
         if (specific is not null)
             return new(date, specific.Kind, specific.Kind == AcademicDayKind.Presential,
                 specific.Description);
         if (institutional?.Kind == AcademicDayKind.Presential)
-            return new(date, AcademicDayKind.Presential, true, institutional.Description);
+            return new(date, AcademicDayKind.Presential, true, EventReason(institutional));
         if (classGroup?.EadWeekday == (int)date.DayOfWeek &&
             classGroup.EadStartDate <= date && date <= classGroup.EadEndDate)
             return new(date, AcademicDayKind.Ead, false, "Padrão semanal EAD da turma");
         return new(date, AcademicDayKind.Presential, true, "Dia letivo presencial");
     }
+
+    private static string EventReason(AcademicCalendarEvent item) =>
+        !string.IsNullOrWhiteSpace(item.Description) ? item.Description : item.Kind switch
+        {
+            AcademicDayKind.Holiday => "Feriado",
+            AcademicDayKind.Recess => "Recesso",
+            AcademicDayKind.Planning => "Planejamento",
+            AcademicDayKind.NonTeaching => "Não letivo",
+            AcademicDayKind.Ead => "EAD",
+            _ => "Dia letivo presencial"
+        };
 }

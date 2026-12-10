@@ -6,7 +6,7 @@ public record AcademicCalendarEventInput(DateOnly StartDate, DateOnly EndDate,
     AcademicDayKind Kind, string? Description);
 public record AcademicCalendarDatesInput(List<DateOnly>? Dates, AcademicDayKind Kind, string? Description);
 public record AcademicCalendarEventResponse(int Id, int SemesterId, DateOnly StartDate,
-    DateOnly EndDate, AcademicDayKind Kind, string Description);
+    DateOnly EndDate, AcademicDayKind Kind, string Description, Guid? GroupId = null);
 public record ClassEadPatternInput(int? Weekday = null, DateOnly? StartDate = null,
     DateOnly? EndDate = null);
 public record ClassCalendarExceptionInput(AcademicDayKind Kind, string? Description);

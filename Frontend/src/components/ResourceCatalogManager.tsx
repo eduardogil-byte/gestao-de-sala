@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { Pencil, Plus, Power, RotateCcw } from "lucide-react";
-import { post, put } from "../lib/api";
+import { useRef, useState } from "react";
+import { Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { post, put, remove } from "../lib/api";
 import { resultMessage } from "../lib/utils";
 import type { ResourceCatalogItem } from "../types";
 import { Card, Field, Modal, Notice, SectionHeading, SubmitButton, useConfirmation } from "./UI";
@@ -18,6 +18,7 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const deleting = useRef(false);
   const edit = (item: ResourceCatalogItem) => {
     setEditingId(item.id);
     setDraft({ name: item.name, category: item.category, description: item.description ?? "", active: item.active });
@@ -36,15 +37,29 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
     } catch (cause) { setError(resultMessage(cause)); }
     finally { setBusy(false); }
   }
-  async function setActive(item: ResourceCatalogItem, active: boolean) {
-    if (!active && !await confirm({ title: "Desativar recurso", message: `O recurso ${item.name} deixará de aparecer em novos cadastros. Inventários e requisitos existentes serão preservados.`, confirmLabel: "Desativar", danger: true })) return;
+  async function reactivate(item: ResourceCatalogItem) {
     setBusy(true); setError(""); setSuccess("");
     try {
-      await put(`/resource-catalog/${item.id}`, { name: item.name, category: item.category, description: item.description, active });
+      await put(`/resource-catalog/${item.id}`, { name: item.name, category: item.category, description: item.description, active: true });
       await onChanged();
-      setSuccess(active ? "Recurso reativado." : "Recurso desativado; vínculos existentes preservados.");
+      setSuccess("Recurso reativado.");
     } catch (cause) { setError(resultMessage(cause)); }
     finally { setBusy(false); }
+  }
+  async function deleteResource() {
+    if (editingId === null || busy || deleting.current) return;
+    const item = catalog.find(item => item.id === editingId);
+    if (!item) return;
+    deleting.current = true;
+    setBusy(true); setError(""); setSuccess("");
+    try {
+      if (!await confirm({ title: "Excluir recurso", message: `Excluir “${item.name}” do catálogo? Esta ação não pode ser desfeita. Recursos em uso não podem ser excluídos.`, confirmLabel: "Excluir recurso", danger: true })) return;
+      await remove(`/resource-catalog/${item.id}`);
+      setEditingId(null); setDraft(empty); setEditorOpen(false);
+      await onChanged();
+      setSuccess("Recurso excluído do catálogo.");
+    } catch (cause) { setError(resultMessage(cause)); }
+    finally { deleting.current = false; setBusy(false); }
   }
   return <Card className="p-5 mt-6 space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -56,9 +71,8 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
       {catalog.map((item) => <li key={item.id} className="rounded-control border border-line p-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0"><strong className="text-ink">{item.name}</strong><p className="text-sm text-muted-ink">{item.category} · {item.active ? "Ativo" : "Inativo"}</p>{item.description && <p className="text-sm text-muted-ink">{item.description}</p>}</div>
         <div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" aria-label={`Editar recurso ${item.name}`} disabled={busy} onClick={() => edit(item)}><Pencil size={16} aria-hidden="true" />Editar</button>
-          <button type="button" aria-label={`${item.active ? "Desativar" : "Reativar"} recurso ${item.name}`}
-            className={item.active ? "btn border border-[var(--color-remove-line)] bg-[var(--color-remove-soft)] text-[var(--color-remove-ink)] hover:bg-[var(--color-remove-ink)] hover:text-surface disabled:opacity-50" : "btn-secondary"}
-            disabled={busy} onClick={() => void setActive(item, !item.active)}>{item.active ? <Power size={16} aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}{item.active ? "Desativar" : "Reativar"}</button></div>
+          {!item.active && <button type="button" aria-label={`Reativar recurso ${item.name}`} className="btn-secondary"
+            disabled={busy} onClick={() => void reactivate(item)}><RotateCcw size={16} aria-hidden="true" />Reativar</button>}</div>
       </li>)}
     </ul> : <p className="muted">Nenhum tipo cadastrado. Cadastre o primeiro recurso para associá-lo a um ambiente.</p>}
     {editorOpen && <Modal title={editingId ? "Editar tipo de recurso" : "Novo tipo de recurso"} width="max-w-xl" onClose={() => { if (!busy) { setEditorOpen(false); setError(""); } }}>
@@ -69,7 +83,11 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
         <Field label="Categoria"><input className="field" required maxLength={80} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} /></Field>
         <Field label="Descrição"><input className="field" maxLength={500} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></Field>
       </div>
-      <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setEditorOpen(false); setError(""); }}>Cancelar</button>
+      <div className="flex flex-wrap justify-end gap-2">
+        {editingId !== null && <button type="button" disabled={busy}
+          className="btn-secondary mr-auto min-h-11 border-[var(--color-remove-line)] text-[var(--color-remove-ink)] hover:bg-[var(--color-remove-soft)] hover:border-[var(--color-remove-line)] focus-visible:outline-[var(--color-remove-ink)]"
+          onClick={() => void deleteResource()}><Trash2 size={18} aria-hidden="true" />Excluir recurso</button>}
+        <button type="button" className="btn-secondary" onClick={() => { setEditorOpen(false); setError(""); }}>Cancelar</button>
         <SubmitButton busy={busy}>{editingId ? "Salvar alterações" : "Adicionar recurso"}</SubmitButton>
       </div>
     </fieldset></form>

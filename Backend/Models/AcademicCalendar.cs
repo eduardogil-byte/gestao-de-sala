@@ -13,6 +13,7 @@ public enum AcademicDayKind
 public sealed class AcademicCalendarEvent
 {
     public int Id { get; set; }
+    public Guid? GroupId { get; set; }
     public int SemesterId { get; set; }
     public Semester Semester { get; set; } = null!;
     public DateOnly StartDate { get; set; }
