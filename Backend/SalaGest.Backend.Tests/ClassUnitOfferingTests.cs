@@ -771,12 +771,17 @@ public sealed class ClassUnitOfferingTests
         Assert.Equal(2, await db.AuditEntries.CountAsync(x => x.EntityType == "ClassUnitOffering"));
         host.As("Professor");
         var teacherView = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/classes/{id}/units");
-        Assert.All(teacherView.GetProperty("units").EnumerateArray(), x =>
-            Assert.Equal(System.Text.Json.JsonValueKind.Null, x.GetProperty("teacherId").ValueKind));
+        Assert.Equal(host.TeacherId, teacherView.GetProperty("units").EnumerateArray().Single(x =>
+            x.GetProperty("curricularUnitId").GetInt32() == host.EadUnitId).GetProperty("teacherId").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, teacherView.GetProperty("units").EnumerateArray().Single(x =>
+            x.GetProperty("curricularUnitId").GetInt32() == host.PresentialUnitId).GetProperty("teacherId").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, teacherView.GetProperty("links").ValueKind);
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync(
             $"/api/classes/{id}/units/{host.EadUnitId}/eligible-teachers")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(path,
             new ClassUnitTeacherInput(host.TeacherId))).StatusCode);
+        host.Client.DefaultRequestHeaders.Remove("X-Test-Role");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync($"/api/classes/{id}/units")).StatusCode);
     }
 
     [Fact]

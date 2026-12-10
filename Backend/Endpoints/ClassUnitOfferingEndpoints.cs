@@ -48,7 +48,7 @@ public static partial class ApiEndpoints
                 {
                     x.CurricularUnitId, x.Code, x.Name, x.PlannedHours, x.DeliveryMode,
                     x.EadScheduleMode, x.Resources, x.QualificationWarning,
-                    TeacherId = current.IsInRole("Admin") || x.TeacherId == UserId(current) ? x.TeacherId : null
+                    x.TeacherId
                 }),
                 PresentialHours = currentUnits.Where(x => x.DeliveryMode == UnitDeliveryMode.Presencial)
                     .Sum(x => x.PlannedHours ?? 0),

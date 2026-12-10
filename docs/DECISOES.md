@@ -1,5 +1,10 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Consulta do responsável pelas UCs da turma (2026-12-10)
+
+- Confirmado pelo responsável pelo projeto: instrutores que consultam a turma podem visualizar o instrutor responsável por cada UC, inclusive quando é outro instrutor. O vínculo deixa de ser ocultado na consulta de UCs; o frontend usa o diretório de nomes já existente.
+- Definir ou alterar o responsável continua exclusivo de Admin. E-mail e matrícula permanecem restritos, e a consulta exige autenticação. Sem mudança no banco.
+
 ## Seleção de datas no Calendário letivo (2026-12-10)
 
 - Após revisão do responsável, Editar ocorrência e Editar mantêm a edição diretamente na página, usando o calendário existente, com datas selecionadas, tipo, descrição opcional e Excluir ocorrência. O modal de edição foi retirado; agrupamento de datas, confirmação de descarte e demais funcionalidades permanecem.
