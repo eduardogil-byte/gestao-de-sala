@@ -201,7 +201,16 @@ public static partial class ApiEndpoints
             var shift = await db.Shifts.FirstOrDefaultAsync(s => s.StartsAt == TimeOnly.FromDateTime(input.StartsAt)
                 && s.EndsAt == TimeOnly.FromDateTime(input.EndsAt));
             if (shift is null) return Error("A reserva deve ocupar um turno cadastrado");
-            if (input.TeacherId is not null && input.TeacherId != booking.TeacherId) return Results.Forbid();
+            var responsibleId = input.TeacherId ?? booking.TeacherId;
+            if (responsibleId != booking.TeacherId)
+            {
+                if (!current.IsInRole("Admin")) return Results.Forbid();
+                var hasTeacherRole = await db.UserRoles.Join(db.Roles,
+                    link => link.RoleId, role => role.Id, (link, role) => new { link.UserId, role.Name })
+                    .AnyAsync(x => x.UserId == responsibleId && x.Name == "Professor");
+                if (string.IsNullOrWhiteSpace(responsibleId) || !hasTeacherRole)
+                    return Error("Instrutor responsável não encontrado.");
+            }
             if (input.Students is < 1 or > 500 || input.StudentsPerComputer is < 1 or > 20 ||
                 !Enum.IsDefined(input.MinTier) || input.MinRamGb is < 0 or > 512 ||
                 input.SoftwareIds is null ||
@@ -217,20 +226,21 @@ public static partial class ApiEndpoints
             if (!await db.CurricularUnits.AnyAsync(u => u.Id == input.CurricularUnitId && u.CourseModule.CourseId == group.CourseId) ||
                 (input.CurricularCapabilityId is not null && !await db.CurricularCapabilities.AnyAsync(c => c.Id == input.CurricularCapabilityId && c.CurricularUnitId == input.CurricularUnitId)))
                 return Error("UC ou capacidade não pertence à turma");
-            if (!await HasBookingTeachingLink(db, booking.TeacherId, input.ClassGroupId, input.CurricularUnitId)) return Results.Forbid();
+            if (!await HasBookingTeachingLink(db, responsibleId, input.ClassGroupId, input.CurricularUnitId)) return Results.Forbid();
             if (await BookingResourcesError(db, input.Resources, booking.Resources.Select(r => r.ResourceCatalogItemId).ToArray()) is string resourceError) return Error(resourceError);
-            var candidate = new BookingRequest { TeacherId = booking.TeacherId, ClassGroupId = input.ClassGroupId,
+            var candidate = new BookingRequest { TeacherId = responsibleId, ClassGroupId = input.ClassGroupId,
                 CurricularUnitId = input.CurricularUnitId, StartsAt = input.StartsAt, EndsAt = input.EndsAt,
                 Recurrence = input.Recurrence, RepeatUntil = input.RepeatUntil, WeekdaysMask = input.WeekdaysMask,
                 TurnExceptionConfirmed = input.TurnExceptionConfirmed };
             if (!await PedagogicalAssignmentValid(db, candidate, shift.Id))
                 return Error("Dia e turno não correspondem à atribuição ativa");
-            var before = new { booking.ClassGroupId, booking.Students, booking.StartsAt, booking.EndsAt, booking.Recurrence,
+            var before = new { booking.TeacherId, booking.ClassGroupId, booking.Students, booking.StartsAt, booking.EndsAt, booking.Recurrence,
                 booking.RepeatUntil, booking.TurnExceptionConfirmed, booking.NoSpecialRequirements,
                 Resources = booking.Resources.Select(r => new { r.ResourceCatalogItemId, r.Quantity }).ToArray() };
-            var sameActivity = booking.ClassGroupId == input.ClassGroupId &&
+            var sameActivity = booking.TeacherId == responsibleId && booking.ClassGroupId == input.ClassGroupId &&
                 booking.CurricularUnitId == input.CurricularUnitId &&
                 booking.CurricularCapabilityId == input.CurricularCapabilityId;
+            booking.TeacherId = responsibleId;
             booking.ClassGroupId = input.ClassGroupId;
             booking.CurricularUnitId = input.CurricularUnitId;
             booking.CurricularCapabilityId = input.CurricularCapabilityId;
@@ -263,7 +273,7 @@ public static partial class ApiEndpoints
                 booking.Software.All(s => s.SoftwareId != softwareId)))
                 booking.Software.Add(new BookingSoftware { SoftwareId = softwareId });
             AuditTrail.Add(db, "Booking", id.ToString(), "Alterada", UserId(current), before,
-                new { booking.ClassGroupId, booking.Students, booking.StartsAt, booking.EndsAt, booking.Recurrence,
+                new { booking.TeacherId, booking.ClassGroupId, booking.Students, booking.StartsAt, booking.EndsAt, booking.Recurrence,
                     booking.RepeatUntil, booking.TurnExceptionConfirmed, booking.NoSpecialRequirements,
                     Resources = booking.Resources.Select(r => new { r.ResourceCatalogItemId, r.Quantity }).ToArray() });
             await ApplyAssignmentNeeds(db, booking);

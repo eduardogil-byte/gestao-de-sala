@@ -236,11 +236,11 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     setSelectedDates(current => current.some(date => occupied.has(date)) ? current.filter(date => !occupied.has(date)) : current);
   }, [classCheck, checkKey, recurring]);
   useEffect(() => {
-    if (editing && data.shifts.length && !shiftId) {
+    if (editing && teacherId === editing.teacherId && data.shifts.length && !shiftId) {
       const found = data.shifts.find((s) => s.startsAt.slice(0, 5) === editing.startsAt.slice(11, 16) && s.endsAt.slice(0, 5) === editing.endsAt.slice(11, 16));
       if (found) setShiftId(String(found.id));
     }
-  }, [editing, data.shifts, shiftId]);
+  }, [editing, teacherId, data.shifts, shiftId]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -333,8 +333,9 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <h3 className="font-semibold text-ink">Aula</h3>
       {admin && <InstructorSearch label="Buscar instrutor responsável" value={teacherId} showAllOnFocus
         teachers={data.teachers}
-        disabled={!!editing}
         onChange={(value) => {
+          if (value === teacherId) return;
+          setDirty(true); filledActivity.current = "";
           setTeacherId(value); setOptions([]); setClassGroupId(""); setUnitId(""); setCapabilityId(""); setExceptionConfirmed(false); setShiftId("");
         }} />}
       {pedagogical && optionsBusy && <p className="text-sm text-muted-ink">Carregando atribuições...</p>}
@@ -472,7 +473,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <div className="space-y-3">
       {resourceSummary && <p className="break-words text-sm text-muted-ink">Nesta reserva: {resourceSummary}</p>}
       <div className="space-y-3">
-        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker showEquipmentRequirements={!!editing}
+        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker showEquipmentRequirements={false}
           computerFields={(need.needsStudentComputers || need.softwareIds.length > 0) && (
             <Field label="Alunos por computador (1, dupla ou grupo)">
               <input type="number" className="field" min="1" max="20" value={perComputer}

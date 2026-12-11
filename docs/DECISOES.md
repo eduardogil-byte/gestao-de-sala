@@ -1,5 +1,10 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Edição de reservas — instrutor e recursos (2026-12-11)
+
+- Confirmado pelo responsável: Admin pode trocar o instrutor de uma solicitação pendente durante a edição. O novo responsável deve ter papel Professor e vínculo válido com a turma e a UC; datas e turno continuam sujeitos às validações existentes. A troca é registrada na auditoria, sem alterar reservas confirmadas, atribuições ou empréstimos.
+- Criação e edição seguem as opções originais de Nova reserva: somente o checkbox Computador para alunos, com as configurações condicionais de computadores, softwares e recursos do catálogo já existentes. Os checkboxes de projetor, computador do instrutor e GPU dedicada não aparecem em nenhum dos dois modos; valores anteriores continuam preservados. A edição mantém os valores salvos e o botão Salvar alterações. Sem mudança no banco.
+
 ## Consulta do responsável pelas UCs da turma (2026-12-10)
 
 - Confirmado pelo responsável pelo projeto: instrutores que consultam a turma podem visualizar o instrutor responsável por cada UC, inclusive quando é outro instrutor. O vínculo deixa de ser ocultado na consulta de UCs; o frontend usa o diretório de nomes já existente.
