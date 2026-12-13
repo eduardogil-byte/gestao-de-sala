@@ -1,5 +1,11 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Aviso de conflito da turma antes de escolher sala (2026-12-11)
+
+- Confirmado pelo responsável: ao clicar Escolher sala em uma nova reserva ou Salvar alterações na edição de uma solicitação pendente com conflitos da turma, mostrar um modal com turma, datas, horários, UC e instrutor das aulas existentes. O usuário pode voltar e ajustar ou continuar quando houver datas presenciais sem conflito da turma; se todas estiverem ocupadas, oferecer somente o retorno. Na edição, a ação de continuidade se chama Continuar e salvar e salva somente a solicitação, sem confirmar ocupações.
+- O aviso considera as datas presenciais solicitadas, excluindo o dia EAD configurado. A consulta autorizada de conflitos passa a incluir o nome da UC, respeitando o responsável efetivo dos empréstimos aprovados. Dados legados sem UC recebem indicação de não informada.
+- Continuar mantém a solicitação e as verificações atuais: não confirma sala, não remove datas silenciosamente e não substitui aulas. Os avisos na escolha da sala e as validações finais do backend permanecem. Sem mudança no banco.
+
 ## Edição de reservas — instrutor e recursos (2026-12-11)
 
 - Confirmado pelo responsável: Admin pode trocar o instrutor de uma solicitação pendente durante a edição. O novo responsável deve ter papel Professor e vínculo válido com a turma e a UC; datas e turno continuam sujeitos às validações existentes. A troca é registrada na auditoria, sem alterar reservas confirmadas, atribuições ou empréstimos.

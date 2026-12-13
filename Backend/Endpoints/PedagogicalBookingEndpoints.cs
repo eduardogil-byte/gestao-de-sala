@@ -82,11 +82,20 @@ public static partial class ApiEndpoints
                     (o.ClassGroupId == classGroupId || db.Loans.Any(l => l.RoomOccupationId == o.Id &&
                         l.Status == LoanStatus.Aprovado && l.BookingRequest.ClassGroupId == classGroupId)))
                 .Select(o => new { o.Id, o.StartsAt, o.EndsAt, o.ClassGroupId, o.TeacherId,
-                    o.Kind, RoomName = o.Room.Name }).ToListAsync();
+                    o.Kind, RoomName = o.Room.Name,
+                    CurricularUnitName = db.Bookings.Where(b => b.Id == o.BookingRequestId)
+                        .Select(b => b.CurricularUnit == null ? null : b.CurricularUnit.Name).FirstOrDefault()
+                        ?? db.PlanProposals.Where(p => p.Id == o.PlanProposalId)
+                            .Select(p => p.Assignment.CurricularUnit == null ? null : p.Assignment.CurricularUnit.Name).FirstOrDefault()
+                        ?? db.WeeklyClasses.Where(w => w.Id == o.WeeklyClassId)
+                            .Select(w => w.Assignment.CurricularUnit == null ? null : w.Assignment.CurricularUnit.Name).FirstOrDefault()
+                        ?? (o.ScheduleUnitMeeting == null ? null : o.ScheduleUnitMeeting.Plan.Offering.CurricularUnit.Name)
+                }).ToListAsync();
             var ids = occupations.Select(o => o.Id).ToArray();
             var loans = await db.Loans.AsNoTracking().Where(l => ids.Contains(l.RoomOccupationId) &&
                 l.Status != LoanStatus.Rejeitado)
-                .Select(l => new { l.RoomOccupationId, l.Status, l.BorrowerId, l.BookingRequest.ClassGroupId })
+                .Select(l => new { l.RoomOccupationId, l.Status, l.BorrowerId, l.BookingRequest.ClassGroupId,
+                    CurricularUnitName = l.BookingRequest.CurricularUnit == null ? null : l.BookingRequest.CurricularUnit.Name })
                 .ToListAsync();
             var teacherIds = occupations.Select(o => o.TeacherId).Concat(loans.Select(l => l.BorrowerId)).Distinct().ToArray();
             var teachers = await db.Users.AsNoTracking().Where(u => teacherIds.Contains(u.Id))
@@ -99,6 +108,7 @@ public static partial class ApiEndpoints
                 var date = DateOnly.FromDateTime(o.StartsAt);
                 var overlaps = o.StartsAt < date.ToDateTime(shift.EndsAt) && date.ToDateTime(shift.StartsAt) < o.EndsAt;
                 return new { Date = date, o.StartsAt, o.EndsAt, o.RoomName,
+                    CurricularUnitName = loan is null ? o.CurricularUnitName : loan.CurricularUnitName,
                     TeacherName = actualTeacher is null ? "Instrutor não identificado" : teachers.GetValueOrDefault(actualTeacher),
                     CanReplace = o.TeacherId == teacherId && o.ClassGroupId == classGroupId &&
                         o.Kind != OccupationKind.Bloqueio && !loans.Any(l => l.RoomOccupationId == o.Id),
