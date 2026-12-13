@@ -34,6 +34,7 @@ type UnitOffer = { curricularUnitId: number; deliveryMode: "Presencial" | "Ead";
 type ClassUnits = { legacyWithoutModule: boolean; presentialHours: number; eadHours: number;
   links?: { assignments: number; bookings: number; occupations: number; plans: number } | null;
   previousUnits?: { curricularUnitId: number; code: string; name: string }[];
+  availableUnits?: { curricularUnitId: number; code: string; name: string }[] | null;
   unitsWithoutHours: number; units: (UnitOffer & { code: string; name: string; plannedHours: number | null;
     resources: UnitResource[]; teacherId: string | null; qualificationWarning?: boolean })[] };
 type EligibleTeacher = { teacherId: string; displayName: string; qualificationWarning?: boolean };
@@ -186,6 +187,18 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .finally(() => { if (active) setEligibleLoading(false); });
     return () => { active = false; };
   }, [assignmentClassId, assignmentUnitId, admin]);
+  async function addUnitToClass(classId: number, unit: NonNullable<ClassUnits["availableUnits"]>[number]) {
+    if (action) return;
+    setAction("add-unit"); setClassUnitsError(""); setSuccess("");
+    try {
+      await post(`/classes/${classId}/units/${unit.curricularUnitId}`);
+      const updated = await read<ClassUnits>(`/classes/${classId}/units`);
+      setClassUnits(updated);
+      if (Number(assignmentClassId) === classId) setOfferedUnits(updated);
+      setSuccess(`${unit.name} incluída na turma.`);
+    } catch (cause) { setClassUnitsError(resultMessage(cause)); }
+    finally { setAction(""); }
+  }
   async function assignOfferedUnit() {
     if (!assignmentClassId || !assignmentUnitId || !assignmentTeacherId || action) return;
     setAction("offered-unit"); setOfferingError(""); setSuccess("");
@@ -656,6 +669,18 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
           </p>}
         </div>
         {classUnitsError && <Notice message={classUnitsError} />}
+        {admin && !!classUnits?.availableUnits?.length && <details className="rounded-panel border border-line bg-canvas px-3">
+          <summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
+            UCs disponíveis no módulo ({classUnits.availableUnits.length})
+          </summary>
+          <ul className="divide-y divide-line border-t border-line">
+            {classUnits.availableUnits.map(unit => <li key={unit.curricularUnitId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-ink">
+              <span className="min-w-0 break-words">{unit.name}</span>
+              <button type="button" className="btn-secondary min-h-11" disabled={!!action} aria-label={`Adicionar ${unit.name} à turma`}
+                onClick={() => void addUnitToClass(selectedClass.id, unit)}>Adicionar à turma</button>
+            </li>)}
+          </ul>
+        </details>}
                           {!classUnits && !classUnitsError && <p className="muted">Carregando UCs da turma…</p>}
                           {classUnits?.legacyWithoutModule && <p className="muted">Turma anterior sem módulo vinculado. Atribuições e reservas existentes permanecem válidas.</p>}
                           {classUnits && !classUnits.legacyWithoutModule && <>

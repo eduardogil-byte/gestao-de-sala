@@ -120,6 +120,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 
 - Pedido explícito do responsável: permitir a troca por Admin com aviso no formulário e confirmação antes de salvar, inclusive se houver reservas ou atribuições.
 - As UCs atuais passam a ser as do módulo escolhido; as capacidades continuam vinculadas às respectivas UCs do catálogo. Novas ofertas usam o padrão presencial já existente.
+- O Admin pode incluir na turma uma UC ativa do módulo atual que ainda não tenha oferta. A unidade entra como presencial e sem instrutor responsável. As outras ofertas da turma são preservadas.
 - Ofertas anteriores, seus instrutores, atribuições, reservas, ocupações e planejamentos são preservados. A alteração não remaneja nem cancela registros existentes. Novos planejamentos usam o módulo atual.
 - O backend valida curso/módulo e confirmação e registra a alteração em auditoria. Nenhuma migration é necessária.
 
