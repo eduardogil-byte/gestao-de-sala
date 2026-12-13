@@ -181,6 +181,12 @@ export function Bookings({
     availabilityRequest.current++;
     setSelectedRoom(""); setAvailability(null); setReplace(false); setBusy(false); setError("");
   }
+  function editFromRoomChoice(item: Booking) {
+    closeChoice();
+    formState.current = { dirty: false, busy: false };
+    setReturnToRoomChoice(true);
+    setEditing(item);
+  }
   const acceptedDates =
     availability?.days
       .filter(
@@ -567,11 +573,16 @@ export function Bookings({
       </Modal>}
       {booking && <Modal title="Escolher sala" width="max-w-4xl" onClose={closeChoice}>
         <div className="space-y-5">
-          <div className="space-y-1 rounded-panel border border-line bg-canvas p-4 text-sm">
-            <h3 className="break-words font-semibold text-ink">{turma(booking.classGroupId)}</h3>
-            {booking.curricularUnitName && <p className="break-words text-ink">{booking.curricularUnitName}</p>}
-            <p className="text-muted-ink">{dateBR(booking.startsAt)}{booking.repeatUntil && ` a ${dateBR(booking.repeatUntil)}`} · {booking.startsAt.slice(11, 16)}–{booking.endsAt.slice(11, 16)} · {booking.students} alunos</p>
-            {admin && <p className="text-muted-ink">Instrutor: {teacher(booking.teacherId)}</p>}
+          <div className="flex items-center justify-between gap-3 rounded-panel border border-line bg-canvas p-4 text-sm">
+            <div className="min-w-0 space-y-1 break-words">
+              <h3 className="font-semibold text-ink">{turma(booking.classGroupId)}</h3>
+              {booking.curricularUnitName && <p className="text-ink">{booking.curricularUnitName}</p>}
+              <p className="text-muted-ink">{dateBR(booking.startsAt)}{booking.repeatUntil && ` a ${dateBR(booking.repeatUntil)}`} · {booking.startsAt.slice(11, 16)}–{booking.endsAt.slice(11, 16)} · {booking.students} alunos</p>
+              {admin && <p className="text-muted-ink">Instrutor: {teacher(booking.teacherId)}</p>}
+            </div>
+            {(admin || booking.teacherId === user.id) && <button type="button" aria-haspopup="dialog" className="btn-secondary min-h-11 shrink-0" disabled={busy || confirming} onClick={() => editFromRoomChoice(booking)}>
+              <Pencil size={15} aria-hidden="true" />Editar
+            </button>}
           </div>
           {suggestions.length > 0 && <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
             <Field label="Buscar sala"><input type="search" className="field" placeholder="Nome, código ou localização" value={roomSearch} onChange={event => setRoomSearch(event.target.value)} /></Field>
@@ -628,7 +639,7 @@ export function Bookings({
             {error && <div className="space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() => void selectRoom(selectedRoom)}>Tentar novamente</button></div>}
             {busy && <p role="status" className="text-sm text-muted-ink">Verificando as datas desta sala…</p>}
             {technicalBlocked && <Notice type="info" message="Consulte os detalhes, escolha outro ambiente ou peça ao Admin para atualizar o inventário." />}
-            {technicalBlocked && <button type="button" className="btn-secondary" onClick={() => { closeChoice(); setReturnToRoomChoice(true); setEditing(booking); }}>Editar solicitação</button>}
+            {technicalBlocked && <button type="button" className="btn-secondary" onClick={() => editFromRoomChoice(booking)}>Editar solicitação</button>}
             {availability && <div className="space-y-3 rounded-panel border border-line p-4">
               <p role="status" className={`room-choice-status ${acceptedDates.length === availability.total ? "is-free" : acceptedDates.length > 0 ? "is-partial" : "is-unavailable"}`}>
                 {acceptedDates.length === availability.total ? <Check size={19} aria-hidden="true" /> : <AlertTriangle size={19} aria-hidden="true" />}
