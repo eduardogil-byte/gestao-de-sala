@@ -147,6 +147,12 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   const hoursPerMeeting = option?.pedagogicalHours ?? 4;
   const requiredMeetings = (line: Line) => option?.flexibleEad ? 0 : Math.ceil(line.hours / hoursPerMeeting);
   const datesFor = (line: Line) => line.dates ?? datePreview?.lines.find(item => item.capabilityId === line.capabilityId)?.dates.map(day => day.date) ?? [];
+  const meetingPeriod = (line: Line) => {
+    const dates = datesFor(line);
+    if (!dates.length) return "Sem datas definidas";
+    const first = dateLabel(dates[0]);
+    return dates.length === 1 ? first : `${first} a ${dateLabel(dates[dates.length - 1])}`;
+  };
   const capabilityName = (line: Line) => line.localCapabilityDescription || option?.capabilities.find(c => c.id === line.capabilityId)?.description || "Nova capacidade";
   const capabilityDays = (line: Line) => {
     if (option?.flexibleEad) return "Sem horário fixo";
@@ -296,7 +302,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
               setCapabilityError(""); setCapabilityDraft({ ...line, resources: line.resources.map(r => ({ ...r })) });
             }}>
               <strong>{capabilityName(line)}</strong><span>{formatNumber(line.hours)} h</span>
-              <small>{option.flexibleEad ? "Sem horário fixo" : `${capabilityDays(line)} · A partir de ${dateLabel(line.startDate)}`}</small>
+              <small>{option.flexibleEad ? "Sem horário fixo" : `${capabilityDays(line)} · ${meetingPeriod(line)}`}</small>
             </button>
             {line.capabilityId < 0 && <button type="button" className="planning-icon-button" aria-label={`Excluir capacidade: ${line.localCapabilityDescription}`} onClick={() => { invalidate(); setLines(old => old.filter(l => l.capabilityId !== line.capabilityId)); addCapabilityButton.current?.focus(); }}><Trash2 size={18} aria-hidden="true" /></button>}
           </div>)}
