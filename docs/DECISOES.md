@@ -201,6 +201,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - Cada capacidade pode usar datas avulsas escolhidas no calendário, com quantidade de encontros calculada pela CH e pelas horas pedagógicas do turno. A recorrência por dias da semana permanece disponível.
 - Complemento solicitado: cada capacidade possui seu próprio início. Os dias da semana ficam sempre visíveis; a prévia leve do backend mostra as datas sugeridas durante o preenchimento e abre o calendário com elas marcadas, permitindo substituí-las.
 - As datas devem ser letivas, pertencer ao semestre e respeitar o dia fixo da atribuição e a sequência entre capacidades. O último encontro pode ter CH parcial. EAD sem horário fixo continua sem datas e sem sala.
+- Ao alterar a CH, se a quantidade de encontros mudar, o sistema recalcula as datas automaticamente. Se a quantidade continuar igual, as datas selecionadas são preservadas.
 - Datas explícitas ficam em `PlanProposalMeeting` desde o rascunho, sem criar ocupações. Envio, aprovação e publicação revalidam o calendário e a distribuição de horas; a publicação ocupa exatamente essas datas, sem duplicar encontros. Propostas antigas sem encontros salvos mantêm o cálculo recorrente existente.
 - A escolha de sala usa cartões com disponibilidade e compatibilidade, preservando conflitos bloqueantes e aceite explícito dos avisos técnicos. Reservas cotidianas e o catálogo não mudam. Sem migration ou alteração de esquema.
 

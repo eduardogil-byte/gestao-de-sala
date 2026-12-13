@@ -174,6 +174,10 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   const hoursPerMeeting = option?.pedagogicalHours ?? 4;
   const requiredMeetings = (line: Line) => option?.flexibleEad ? 0 : Math.ceil(line.hours / hoursPerMeeting);
   const datesFor = (line: Line) => line.dates ?? datePreview?.lines.find(item => item.capabilityId === line.capabilityId)?.dates.map(day => day.date) ?? [];
+  function changeHours(line: Line, hours: number) {
+    const next = { ...line, hours };
+    update(line.capabilityId, requiredMeetings(line) === requiredMeetings(next) ? { hours } : { hours, dates: undefined });
+  }
   const meetingPeriod = (line: Line) => {
     const dates = datesFor(line);
     if (!dates.length) return "Sem datas definidas";
@@ -408,7 +412,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
         <div className="planning-capability-modal planning-resource-form min-w-0 w-full">
           {((line: Line) => <>              <label>Descrição da capacidade<input type="text" autoFocus maxLength={300} value={line.localCapabilityDescription ?? option.capabilities.find(c => c.id === line.capabilityId)?.description ?? ""} onChange={e => update(line.capabilityId, { localCapabilityDescription: e.target.value })} /></label>
             <div className="planning-capability-main">
-              <div className="planning-capability-hours"><label>Horas planejadas<input type="number" min="0" max="10000" step="4" value={line.hours} onChange={e => update(line.capabilityId, { hours: Number(e.target.value) })} /></label>
+              <div className="planning-capability-hours"><label>Horas planejadas<input type="number" min="0" max="10000" step="4" value={line.hours} onChange={e => changeHours(line, Number(e.target.value))} /></label>
                 {!option.flexibleEad && <label>A partir de<input type="date" value={line.startDate} min={semester.startDate} max={semester.endDate} onChange={e => update(line.capabilityId, { startDate: e.target.value })} /></label>}
                 <p className="planning-days-summary planning-meeting-count">{option.flexibleEad ? "Sem horário fixo" : line.dates ? `${line.dates.length} de ${requiredMeetings(line)} encontros` : `${requiredMeetings(line)} ${requiredMeetings(line) === 1 ? "encontro estimado" : "encontros estimados"}`}</p>
                 {!option.flexibleEad && line.hours > 0 && <><p className="planning-days-summary planning-selected-days" aria-live="polite">{datesLoading ? "Calculando datas…" :
