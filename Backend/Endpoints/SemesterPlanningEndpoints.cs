@@ -88,6 +88,7 @@ public static partial class ApiEndpoints
                         p.ShiftId, ShiftName = p.Shift.Name, p.StartDate, p.EndDate,
                         p.Status, p.DecidedById, p.DecidedAtUtc, p.RejectionReason,
                         p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers, p.UseResourceOverrides,
+                        p.StudentsPerComputer, p.MinTier, p.MinRamGb, SoftwareIds = p.Software.Select(s => s.SoftwareId),
                         SelectedDates = p.WorkloadHours != null && p.Meetings.Count > 0 && !p.FlexibleEad
                             ? p.Meetings.Where(m => m.Date != null).OrderBy(m => m.Date).Select(m => m.Date).ToArray() : null,
                         Resources = p.Resources.Select(r => new { r.ResourceCatalogItemId, r.ResourceCatalogItem.Name, r.Quantity }) }) });
@@ -345,6 +346,7 @@ public static partial class ApiEndpoints
         .Include(p => p.Proposals).ThenInclude(p => p.Shift)
         .Include(p => p.Proposals).ThenInclude(p => p.CurricularCapability)
         .Include(p => p.Proposals).ThenInclude(p => p.Resources).ThenInclude(r => r.ResourceCatalogItem)
+        .Include(p => p.Proposals).ThenInclude(p => p.Software)
         .Include(p => p.Proposals).ThenInclude(p => p.Meetings).AsSplitQuery();
 
     private static async Task<string?> ProposalInputError(AppDbContext db, SemesterPlan plan,
@@ -446,7 +448,9 @@ public static partial class ApiEndpoints
                     .Where(r => r.CurricularUnitId == assignment.CurricularUnitId).ToListAsync();
                 var booking = await PlanningBooking(db, assignment, new PlanningLine(proposal.CurricularCapabilityId ?? 0,
                     proposal.WorkloadHours ?? 0, proposal.RoomId, proposal.NeedsStudentComputers,
-                    proposal.Resources.Select(r => new BookingResourceInput(r.ResourceCatalogItemId, r.Quantity)).ToList()));
+                    proposal.Resources.Select(r => new BookingResourceInput(r.ResourceCatalogItemId, r.Quantity)).ToList(),
+                    StudentsPerComputer: proposal.StudentsPerComputer, MinTier: proposal.MinTier, MinRamGb: proposal.MinRamGb,
+                    SoftwareIds: proposal.Software.Select(s => s.SoftwareId).ToList()));
                 var need = Need(booking);
                 var result = PlanningEnvironment(booking, requirement, room, proposal.EndDate, need, unitResources,
                     await BookingSoftwareNames(db, need), proposal.UseResourceOverrides);

@@ -295,6 +295,7 @@ public static partial class ApiEndpoints
             if (item is null) return Results.NotFound();
             if (await db.GroupSoftware.AnyAsync(s => s.SoftwareId == id) ||
                 await db.AssignmentSoftware.AnyAsync(s => s.SoftwareId == id) ||
+                await db.Set<PlanProposalSoftware>().AnyAsync(s => s.SoftwareId == id) ||
                 await db.BookingSoftware.AnyAsync(s => s.SoftwareId == id) ||
                 await db.Set<CapabilitySoftwareRequirement>().AnyAsync(s => s.SoftwareId == id))
                 return Results.Conflict(new ApiError("Este software está em uso e não pode ser excluído do catálogo."));

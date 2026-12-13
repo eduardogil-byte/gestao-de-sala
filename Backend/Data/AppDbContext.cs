@@ -218,6 +218,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<PlanProposal>().Property(x => x.RejectionReason).HasMaxLength(500);
         b.Entity<PlanProposal>().HasIndex(x => new { x.SemesterPlanId, x.Status });
         b.Entity<PlanProposal>().Property(x => x.WorkloadHours).HasPrecision(9, 2);
+        b.Entity<PlanProposal>().Property(x => x.StudentsPerComputer).HasDefaultValue(1);
+        b.Entity<PlanProposal>().Property(x => x.MinTier).HasDefaultValue(HardwareTier.Basico);
+        b.Entity<PlanProposalSoftware>().ToTable("PlanProposalSoftware");
+        b.Entity<PlanProposalSoftware>().HasKey(x => new { x.PlanProposalId, x.SoftwareId });
+        b.Entity<PlanProposalSoftware>().HasOne<PlanProposal>().WithMany(x => x.Software)
+            .HasForeignKey(x => x.PlanProposalId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanProposalSoftware>().HasOne(x => x.Software).WithMany()
+            .HasForeignKey(x => x.SoftwareId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<PlanProposal>().Property(x => x.LocalCapabilityDescription).HasMaxLength(300);
         b.Entity<PlanProposal>().HasOne<CurricularCapability>().WithMany()
             .HasForeignKey(x => x.RegisteredCapabilityId).OnDelete(DeleteBehavior.Restrict);

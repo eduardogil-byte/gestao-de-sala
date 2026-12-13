@@ -1,5 +1,10 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Requisitos de informática por capacidade no planejamento
+
+- Em capacidades presenciais, o instrutor pode informar alunos por computador, potência mínima, RAM mínima e softwares. A proposta guarda esses dados e usa os requisitos na escolha da sala e na publicação.
+- Os requisitos herdados da UC, da capacidade e da atribuição aparecem no formulário. Requisitos técnicos herdados continuam aplicáveis. Propostas anteriores mantêm o padrão de um aluno por computador, sem requisitos adicionais de informática.
+
 ## Aviso de conflito da turma antes de escolher sala (2026-12-11)
 
 - Confirmado pelo responsável: ao clicar Escolher sala em uma nova reserva ou Salvar alterações na edição de uma solicitação pendente com conflitos da turma, mostrar um modal com turma, datas, horários, UC e instrutor das aulas existentes. O usuário pode voltar e ajustar ou continuar quando houver datas presenciais sem conflito da turma; se todas estiverem ocupadas, oferecer somente o retorno. Na edição, a ação de continuidade se chama Continuar e salvar e salva somente a solicitação, sem confirmar ocupações.
