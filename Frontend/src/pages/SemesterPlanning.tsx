@@ -3,11 +3,11 @@ import { Check, ChevronDown, ListChecks, SlidersHorizontal, X } from "lucide-rea
 import { post, put, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { dateBR, localDate, resultMessage } from "../lib/utils";
-import { preparationIssues, useClassUnits, useSemesterAgenda, type PlanningTab, type PlanningTarget } from "../components/planning/data";
+import { dateLabel, formatNumber, preparationIssues, useClassUnits, useSemesterAgenda, type PlanningTab, type PlanningTarget } from "../components/planning/data";
 import { PreparationTab } from "../components/planning/PreparationTab";
 import { ReservationsTab } from "../components/planning/ReservationsTab";
 import { PlanningComposer, type PlanningEdit } from "../components/planning/PlanningComposer";
-import { Modal, useConfirmation } from "../components/UI";
+import { Badge, Modal, useConfirmation } from "../components/UI";
 import type { Semester, User } from "../types";
 import "../components/planning/origin.css";
 import "../components/planning/planning.css";
@@ -37,6 +37,60 @@ const statusLabel: Record<string, string> = {
   Retirada: "Proposta retirada",
 };
 const proposalGroupKey = (item: Proposal) => `${item.classGroupId}:${item.curricularUnitId}:${item.teacherId}`;
+const proposalDisclosureClass = "flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded py-3 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500";
+
+function ProposalDetailsSummary({ item, unitName, className }: { item: Proposal; unitName: string; className: string }) {
+  const { data } = useData();
+  const shift = data.shifts.find(shift => shift.id === item.shiftId);
+  const teacher = data.teachers.find(teacher => teacher.id === item.teacherId);
+  const dates = item.selectedDates ?? [];
+  const software = (item.softwareIds ?? []).map(id => data.software.find(program => program.id === id)?.name ?? `Software #${id}`);
+  const hasComputers = item.needsStudentComputers || software.length > 0;
+  const resources = [
+    ...(item.resources ?? []).map(resource => `${resource.quantity} × ${resource.name}`),
+    hasComputers && `${item.studentsPerComputer ?? 1} aluno(s) por computador`,
+    hasComputers && `Potência mínima ${item.minTier === "Alto" ? "alta" : item.minTier === "Intermediario" ? "intermediária" : "básica"}`,
+    !!item.minRamGb && `${item.minRamGb} GB de RAM mínima`,
+  ].filter(Boolean);
+  const facts = [
+    ["Turma", className],
+    ["Instrutor", teacher?.displayName ?? "Não informado"],
+    ["Sala", item.isEad ? "EAD sem sala" : item.roomName],
+    ["Turno", item.flexibleEad ? "Sem horário fixo" : shift ? `${item.shiftName} · ${shift.startsAt.slice(0, 5)}–${shift.endsAt.slice(0, 5)}` : item.shiftName],
+    ...(!item.flexibleEad ? [["Período", dateBR(item.startDate) + (item.startDate !== item.endDate ? ` a ${dateBR(item.endDate)}` : "")]] : []),
+    ...(!item.flexibleEad && !dates.length && item.weekdaysMask != null
+      ? [["Dias", ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => item.weekdaysMask! & (1 << day)).join(", ")]]
+      : []),
+  ];
+  return <>
+    <div className="space-y-2">
+      <Badge status={item.status} label={statusLabel[item.status] ?? item.status} />
+      <p className="break-words font-semibold text-ink">{unitName}</p>
+      {(item.workloadHours != null || (!item.flexibleEad && dates.length > 0)) && <p className="text-sm font-medium tabular-nums text-ink">
+        {[item.workloadHours != null && `${formatNumber(item.workloadHours)} h`,
+          !item.flexibleEad && dates.length > 0 && `${dates.length} ${dates.length === 1 ? "encontro" : "encontros"}`].filter(Boolean).join(" · ")}
+      </p>}
+    </div>
+    <dl className="grid gap-4 rounded-panel border border-line bg-canvas p-4 text-sm sm:grid-cols-2">
+      {facts.map(([label, value]) => <div key={label} className="min-w-0">
+        <dt className="text-muted-ink">{label}</dt><dd className="break-words font-medium text-ink">{value}</dd>
+      </div>)}
+    </dl>
+    {!item.flexibleEad && dates.length > 0 && <details className="group border-t border-line">
+      <summary className={proposalDisclosureClass}>Ver todas as datas ({dates.length}) <ChevronDown size={16} aria-hidden="true" className="shrink-0 group-open:rotate-180" /></summary>
+      <ul className="flex flex-wrap gap-2 text-sm">
+        {dates.map(date => <li className="planning-date-chip" key={date}>{dateLabel(date)}</li>)}
+      </ul>
+    </details>}
+    {(resources.length > 0 || software.length > 0) && <details className="group border-t border-line">
+      <summary className={proposalDisclosureClass}>Recursos e softwares <ChevronDown size={16} aria-hidden="true" className="shrink-0 group-open:rotate-180" /></summary>
+      <ul className="space-y-2 break-words text-sm text-ink">
+        {resources.map((resource, index) => <li key={index}>{resource}</li>)}
+        {software.length > 0 && <li><span className="font-medium">Softwares</span> · {software.join(", ")}</li>}
+      </ul>
+    </details>}
+  </>;
+}
 
 type PageProps = { user: User; reloadAgenda: () => Promise<void>; onOpen?: (target: PlanningTarget) => void };
 
@@ -398,12 +452,10 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
               {item.status === "Rascunho" && <><button type="button" className="course-secondary" disabled={busy} onClick={() => editProposal(item)}>Editar</button><button type="button" className="course-primary" disabled={busy} onClick={() => void submitProposal(item)}>Enviar</button></>}
               <button type="button" className="course-secondary" disabled={busy} onClick={() => setDetailId(item.id)}>Ver detalhes</button>
             </div></header>
-            {detailId === item.id && <Modal title={item.capabilityName ?? "Detalhes do planejamento"} onClose={() => setDetailId(null)}
-              footer={<button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>Ver histórico</button>}><div className="planning-proposal-details">
-              <p>UC: <strong>{assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "não informada")}</strong>{item.workloadHours != null && <> · {item.workloadHours} h</>}{item.isEad && <> · EAD sem sala</>}</p>
-              {item.status === "Aprovada" && <p className="reservation-env-note">Aguarda publicação para entrar na agenda.</p>}
-              {item.weekdaysMask != null && <p>Dias: {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => item.weekdaysMask! & (1 << day)).join(", ")}</p>}
-              {!!item.resources?.length && <details><summary>Recursos planejados</summary><ul>{item.resources.map(resource => <li key={resource.resourceCatalogItemId}>{resource.name} — {resource.quantity}</li>)}</ul></details>}
+            {detailId === item.id && <Modal title={item.capabilityName ?? "Detalhes do planejamento"} onClose={() => setDetailId(null)} width="max-w-2xl"
+              footer={<button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>Ver histórico</button>}><div className="planning-proposal-details space-y-4">
+              <ProposalDetailsSummary item={item} className={className(item.classGroupId)}
+                unitName={assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "UC não informada")} />
               {item.localCapabilityDescription && item.curricularCapabilityId == null && item.status !== "Retirada" && <aside className="planning-catalog-request" aria-label="Cadastro da capacidade na UC">
                 <p>{item.catalogRequestStatus === "Approved" ? "Capacidade cadastrada na UC." : item.catalogRequestStatus === "Requested" ? "Cadastro na UC solicitado. Aguardando o Admin." : item.catalogRequestStatus === "Rejected" ? "Cadastro na UC não aprovado. A capacidade continua neste planejamento." : "Capacidade somente deste planejamento. Você pode solicitar sua inclusão no catálogo da UC."}</p>
                 {(!item.catalogRequestStatus || item.catalogRequestStatus === "None" || item.catalogRequestStatus === "Rejected") && <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
