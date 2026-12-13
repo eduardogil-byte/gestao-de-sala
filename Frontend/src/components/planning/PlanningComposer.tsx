@@ -32,7 +32,7 @@ type Preview = { allowed: boolean; blocks: string[]; warnings: string[]; lines: 
 export type PlanningEdit = Partial<ComputerRequirements> & { id: number; assignmentId: number; curricularCapabilityId: number | null;
   workloadHours?: number | null; startDate: string; weekdaysMask?: number | null; roomId: number | null;
   resources?: Resource[]; useResourceOverrides?: boolean; localCapabilityDescription?: string | null; selectedDates?: string[] | null;
-  openCapabilityOnEdit?: boolean; rejectionReason?: string | null };
+  rejectionReason?: string | null };
 
 export function ProposalRejectionReason({ reason }: { reason?: string | null }) {
   return reason ? <section className="space-y-1 rounded-panel border border-line bg-canvas p-4 text-ink">
@@ -105,20 +105,15 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
         ...resource, quantity: Math.max(resource.quantity, inherited.get(resource.resourceCatalogItemId)?.quantity ?? 0)
       });
       const resources = editing.useResourceOverrides ? editing.resources ?? [] : [...inherited.values()];
-      const line: Line = { capabilityId: editing.curricularCapabilityId ?? -editing.id, hours: editing.workloadHours!, roomId: editing.roomId,
+      setLines([{ capabilityId: editing.curricularCapabilityId ?? -editing.id, hours: editing.workloadHours!, roomId: editing.roomId,
         startDate: editing.startDate,
         localCapabilityDescription: editing.localCapabilityDescription ?? undefined,
         needsStudentComputers: editing.needsStudentComputers ?? false, resources,
         studentsPerComputer: editing.studentsPerComputer ?? 1, minTier: editing.minTier ?? "Basico",
         minRamGb: editing.minRamGb ?? 0, softwareIds: editing.softwareIds ?? [],
         dates: editing.selectedDates ?? undefined,
-        weekdaysMask: editing.weekdaysMask ?? 2, useResourceOverrides: true };
-      setLines([line]);
+        weekdaysMask: editing.weekdaysMask ?? 2, useResourceOverrides: true }]);
       setPreview(null); setError(""); goToStep(1);
-      if (editing.openCapabilityOnEdit) {
-        stepFocusPending.current = false;
-        setCapabilityDraft(line);
-      }
     } else if (!editing && options.length === 1) chooseUnit(String(options[0].id));
   }, [editing?.id, options]);
   useEffect(() => {

@@ -303,9 +303,9 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
     return [...history].reverse().find(entry => entry.entityType === "PlanProposal" &&
       entry.entityId === String(item.id) && entry.action === "Rejeitada")?.reason ?? null;
   }
-  function editProposal(item: Proposal, openCapabilityOnEdit = false) {
+  function editProposal(item: Proposal) {
     setDetailId(null);
-    if (item.workloadHours != null) setStructuredEdit({ ...item, openCapabilityOnEdit, rejectionReason: proposalRejectionReason(item) });
+    if (item.workloadHours != null) setStructuredEdit({ ...item, rejectionReason: proposalRejectionReason(item) });
     else edit(item);
   }
   const submitProposal = (item: Proposal) => run(() => post(`/semester-plans/${plan!.id}/proposals/${item.id}/submit`), "Proposta enviada para análise.");
@@ -487,7 +487,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
               </aside>}
               {!admin && item.status === "Rejeitada" && <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => void run(async () => {
                 await post(`/semester-plans/${plan.id}/proposals/${item.id}/revise`);
-                if (mounted.current) editProposal(item, true);
+                if (mounted.current) editProposal(item);
               }, "Proposta reaberta como rascunho.")}>Corrigir proposta</button></div>}
               {(item.status === "Rejeitada" || item.status === "Rascunho") && <button type="button" className="course-secondary" aria-haspopup="dialog" disabled={busy} onClick={() => {
                 setWithdrawalError(""); setWithdrawal({ proposalId: item.id, reason: "" });
