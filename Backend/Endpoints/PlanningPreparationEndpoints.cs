@@ -126,8 +126,17 @@ public static partial class ApiEndpoints
             if (currentReasons.Length > 0 && (input.AcceptedTechnicalReasons is null ||
                 !currentReasons.SequenceEqual(input.AcceptedTechnicalReasons)))
                 return Results.Conflict(new { Error = "Confira e aceite os avisos dos ambientes selecionados", TechnicalReasons = currentReasons });
+            string? previousRejectionReason = null;
             if (replacing is not null)
             {
+                if (!input.Submit && replacing.AssignmentId == input.AssignmentId)
+                {
+                    var replacedId = replacing.Id.ToString();
+                    previousRejectionReason = replacing.RejectionReason ?? await db.AuditEntries.AsNoTracking()
+                        .Where(entry => entry.EntityType == "PlanProposal" && entry.EntityId == replacedId && entry.Action == "Rejeitada")
+                        .OrderByDescending(entry => entry.CreatedAtUtc).ThenByDescending(entry => entry.Id)
+                        .Select(entry => entry.Reason).FirstOrDefaultAsync();
+                }
                 replacing.Status = PlanProposalStatus.Retirada;
                 AuditTrail.Add(db, "PlanProposal", replacing.Id.ToString(), "Substituída", UserId(current),
                     new { Status = PlanProposalStatus.Rascunho }, new { replacing.Status });
@@ -146,6 +155,8 @@ public static partial class ApiEndpoints
                     UseResourceOverrides = line.Input.UseResourceOverrides,
                     StartDate = line.StartDate, EndDate = line.EndDate, CreatedById = UserId(current),
                     Status = input.Submit ? PlanProposalStatus.Enviada : PlanProposalStatus.Rascunho,
+                    RejectionReason = replacing is not null && line.Input.CapabilityId == (replacing.CurricularCapabilityId ?? -replacing.Id)
+                        ? previousRejectionReason : null,
                     Resources = (line.Input.Resources ?? []).Select(r => new PlanProposalResource {
                         ResourceCatalogItemId = r.ResourceCatalogItemId, Quantity = r.Quantity }).ToList() };
                 // Datas escolhidas ficam na proposta; ocupações continuam exclusivas da publicação.
@@ -168,8 +179,11 @@ public static partial class ApiEndpoints
             await db.SaveChangesAsync(); await tx.CommitAsync();
             return Results.Ok(new { Ids = created.Select(p => p.Id) });
         });
-        api.MapPost("/{id:int}/proposals/{proposalId:int}/withdraw", async (int id, int proposalId, ClaimsPrincipal current, AppDbContext db) =>
+        api.MapPost("/{id:int}/proposals/{proposalId:int}/withdraw", async (int id, int proposalId, ProposalDecision? input,
+            ClaimsPrincipal current, AppDbContext db) =>
         {
+            var reason = input?.Reason?.Trim();
+            if (reason?.Length > 500) return Error("Motivo deve ter até 500 caracteres.");
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var proposal = await db.PlanProposals.Include(p => p.SemesterPlan).Include(p => p.Assignment)
                 .FirstOrDefaultAsync(p => p.Id == proposalId && p.SemesterPlanId == id);
@@ -180,7 +194,7 @@ public static partial class ApiEndpoints
             var before = proposal.Status;
             proposal.Status = PlanProposalStatus.Retirada; proposal.SemesterPlan.Revision++;
             AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Retirada", UserId(current),
-                new { Status = before }, new { proposal.Status }, proposal.RejectionReason);
+                new { Status = before }, new { proposal.Status }, string.IsNullOrEmpty(reason) ? null : reason);
             await db.SaveChangesAsync(); await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });
         });

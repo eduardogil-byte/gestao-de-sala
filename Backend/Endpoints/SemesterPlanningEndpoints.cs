@@ -167,6 +167,7 @@ public static partial class ApiEndpoints
             var error = await SavedProposalError(db, proposal.SemesterPlan, proposal, current);
             if (error is not null) return Error(error);
             proposal.Status = PlanProposalStatus.Enviada;
+            proposal.RejectionReason = null;
             proposal.SemesterPlan.Revision++;
             AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Enviada", UserId(current),
                 new { Status = PlanProposalStatus.Rascunho }, new { proposal.Status });
@@ -177,15 +178,15 @@ public static partial class ApiEndpoints
         api.MapPost("/{id:int}/proposals/{proposalId:int}/revise", async
             (int id, int proposalId, ClaimsPrincipal current, AppDbContext db) =>
         {
+            if (current.IsInRole("Admin")) return Results.Forbid();
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var proposal = await db.PlanProposals.Include(p => p.SemesterPlan).ThenInclude(p => p.Semester)
                 .Include(p => p.Assignment).FirstOrDefaultAsync(p => p.Id == proposalId && p.SemesterPlanId == id);
             if (proposal is null) return Results.NotFound();
-            if (!current.IsInRole("Admin") && proposal.Assignment.TeacherId != UserId(current)) return Results.Forbid();
+            if (proposal.Assignment.TeacherId != UserId(current)) return Results.Forbid();
             if (proposal.Status != PlanProposalStatus.Rejeitada)
                 return Results.Conflict(new ApiError("Somente propostas rejeitadas podem voltar ao rascunho"));
             proposal.Status = PlanProposalStatus.Rascunho;
-            proposal.RejectionReason = null;
             proposal.DecidedById = null;
             proposal.DecidedAtUtc = null;
             proposal.SemesterPlan.Revision++;

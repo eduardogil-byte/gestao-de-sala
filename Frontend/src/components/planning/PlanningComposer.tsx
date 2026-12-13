@@ -31,7 +31,15 @@ type Prepared = { capabilityId: number; capabilityName: string; hours: number; s
 type Preview = { allowed: boolean; blocks: string[]; warnings: string[]; lines: Prepared[] };
 export type PlanningEdit = Partial<ComputerRequirements> & { id: number; assignmentId: number; curricularCapabilityId: number | null;
   workloadHours?: number | null; startDate: string; weekdaysMask?: number | null; roomId: number | null;
-  resources?: Resource[]; useResourceOverrides?: boolean; localCapabilityDescription?: string | null; selectedDates?: string[] | null };
+  resources?: Resource[]; useResourceOverrides?: boolean; localCapabilityDescription?: string | null; selectedDates?: string[] | null;
+  openCapabilityOnEdit?: boolean; rejectionReason?: string | null };
+
+export function ProposalRejectionReason({ reason }: { reason?: string | null }) {
+  return reason ? <section className="space-y-1 rounded-panel border border-line bg-canvas p-4 text-ink">
+    <h3 className="text-sm font-semibold">Motivo da devolução</h3>
+    <p className="whitespace-pre-wrap text-base leading-relaxed [overflow-wrap:anywhere]">{reason}</p>
+  </section> : null;
+}
 
 export function PlanningComposer({ planId, semester, editing, onSaved, onCancel }: {
   planId: number; semester: Semester; editing?: PlanningEdit | null; onSaved: (submitted: boolean) => Promise<void>; onCancel: () => void;
@@ -97,15 +105,20 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
         ...resource, quantity: Math.max(resource.quantity, inherited.get(resource.resourceCatalogItemId)?.quantity ?? 0)
       });
       const resources = editing.useResourceOverrides ? editing.resources ?? [] : [...inherited.values()];
-      setLines([{ capabilityId: editing.curricularCapabilityId ?? -editing.id, hours: editing.workloadHours!, roomId: editing.roomId,
+      const line: Line = { capabilityId: editing.curricularCapabilityId ?? -editing.id, hours: editing.workloadHours!, roomId: editing.roomId,
         startDate: editing.startDate,
         localCapabilityDescription: editing.localCapabilityDescription ?? undefined,
         needsStudentComputers: editing.needsStudentComputers ?? false, resources,
         studentsPerComputer: editing.studentsPerComputer ?? 1, minTier: editing.minTier ?? "Basico",
         minRamGb: editing.minRamGb ?? 0, softwareIds: editing.softwareIds ?? [],
         dates: editing.selectedDates ?? undefined,
-        weekdaysMask: editing.weekdaysMask ?? 2, useResourceOverrides: true }]);
+        weekdaysMask: editing.weekdaysMask ?? 2, useResourceOverrides: true };
+      setLines([line]);
       setPreview(null); setError(""); goToStep(1);
+      if (editing.openCapabilityOnEdit) {
+        stepFocusPending.current = false;
+        setCapabilityDraft(line);
+      }
     } else if (!editing && options.length === 1) chooseUnit(String(options[0].id));
   }, [editing?.id, options]);
   useEffect(() => {
@@ -410,6 +423,9 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
       </Modal>}
       {capabilityDraft && option && <Modal title={lines.some(l => l.capabilityId === capabilityDraft.capabilityId) ? "Editar capacidade" : "Nova capacidade"} onClose={() => setCapabilityDraft(null)} width="max-w-2xl">
         <div className="planning-capability-modal planning-resource-form min-w-0 w-full">
+          {editing && capabilityDraft.capabilityId === (editing.curricularCapabilityId ?? -editing.id) && (
+            <ProposalRejectionReason reason={editing.rejectionReason} />
+          )}
           {((line: Line) => <>              <label>Descrição da capacidade<input type="text" autoFocus maxLength={300} value={line.localCapabilityDescription ?? option.capabilities.find(c => c.id === line.capabilityId)?.description ?? ""} onChange={e => update(line.capabilityId, { localCapabilityDescription: e.target.value })} /></label>
             <div className="planning-capability-main">
               <div className="planning-capability-hours"><label>Horas planejadas<input type="number" min="0" max="10000" step="4" value={line.hours} onChange={e => changeHours(line, Number(e.target.value))} /></label>

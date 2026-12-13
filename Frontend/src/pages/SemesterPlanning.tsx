@@ -6,8 +6,8 @@ import { dateBR, localDate, resultMessage } from "../lib/utils";
 import { dateLabel, formatNumber, preparationIssues, useClassUnits, useSemesterAgenda, type PlanningTab, type PlanningTarget } from "../components/planning/data";
 import { PreparationTab } from "../components/planning/PreparationTab";
 import { ReservationsTab } from "../components/planning/ReservationsTab";
-import { PlanningComposer, type PlanningEdit } from "../components/planning/PlanningComposer";
-import { Badge, Modal, useConfirmation } from "../components/UI";
+import { PlanningComposer, ProposalRejectionReason, type PlanningEdit } from "../components/planning/PlanningComposer";
+import { Badge, Field, Modal, useConfirmation } from "../components/UI";
 import type { Semester, User } from "../types";
 import "../components/planning/origin.css";
 import "../components/planning/planning.css";
@@ -39,7 +39,7 @@ const statusLabel: Record<string, string> = {
 const proposalGroupKey = (item: Proposal) => `${item.classGroupId}:${item.curricularUnitId}:${item.teacherId}`;
 const proposalDisclosureClass = "flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded py-3 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500";
 
-function ProposalDetailsSummary({ item, context }: { item: Proposal; context?: { unitName: string; className: string } }) {
+function ProposalDetailsSummary({ item, context }: { item: Proposal; context?: { unitName: string; className: string; rejectionReason: string | null } }) {
   const { data } = useData();
   const shift = data.shifts.find(shift => shift.id === item.shiftId);
   const teacher = data.teachers.find(teacher => teacher.id === item.teacherId);
@@ -69,6 +69,7 @@ function ProposalDetailsSummary({ item, context }: { item: Proposal; context?: {
     {(context || workloadSummary) && <div className="space-y-2">
       {context && <>
         <Badge status={item.status} label={statusLabel[item.status] ?? item.status} />
+        <ProposalRejectionReason reason={context.rejectionReason} />
         <p className="break-words font-semibold text-ink">{context.unitName}</p>
       </>}
       {workloadSummary && <p className="text-sm font-medium tabular-nums text-ink">{workloadSummary}</p>}
@@ -192,6 +193,8 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("focusin", outside); document.removeEventListener("keydown", escape); };
   }, [filtersOpen]);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [withdrawal, setWithdrawal] = useState<{ proposalId: number; reason: string } | null>(null);
+  const [withdrawalError, setWithdrawalError] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [reviewGroup, setReviewGroup] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState("");
@@ -275,7 +278,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
       .catch((cause) => { if (active) setError(resultMessage(cause)); });
     return () => { active = false; };
   }, [plan?.id, assignmentId, ready]);
-  async function run(operation: () => Promise<unknown>, message: string) {
+  async function run(operation: () => Promise<unknown>, message: string, onError: (message: string) => void = setError) {
     if (!mounted.current || !ready || operationPending.current) return;
     operationPending.current = true;
     setBusy(true); setError(""); setSuccess("");
@@ -283,7 +286,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
       await operation();
       if (mounted.current && await load(semesterId) && mounted.current) setSuccess(message);
     }
-    catch (cause) { if (mounted.current) setError(resultMessage(cause)); }
+    catch (cause) { if (mounted.current) onError(resultMessage(cause)); }
     finally { operationPending.current = false; if (mounted.current) setBusy(false); }
   }
   function clearForm() {
@@ -295,9 +298,14 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
     setCapabilityId(String(p.curricularCapabilityId ?? "")); setRoomId(String(p.roomId));
     setShiftId(String(p.shiftId)); setStartDate(p.startDate); setEndDate(p.endDate);
   }
-  function editProposal(item: Proposal) {
+  function proposalRejectionReason(item: Proposal) {
+    if (item.rejectionReason || item.status !== "Rascunho") return item.rejectionReason;
+    return [...history].reverse().find(entry => entry.entityType === "PlanProposal" &&
+      entry.entityId === String(item.id) && entry.action === "Rejeitada")?.reason ?? null;
+  }
+  function editProposal(item: Proposal, openCapabilityOnEdit = false) {
     setDetailId(null);
-    if (item.workloadHours != null) setStructuredEdit(item);
+    if (item.workloadHours != null) setStructuredEdit({ ...item, openCapabilityOnEdit, rejectionReason: proposalRejectionReason(item) });
     else edit(item);
   }
   const submitProposal = (item: Proposal) => run(() => post(`/semester-plans/${plan!.id}/proposals/${item.id}/submit`), "Proposta enviada para análise.");
@@ -425,6 +433,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
       </div>}
       {editingId && assignments.length > 0 && <section className="courses-panel planning-section">
         <div className="curriculum-section-head"><div><h3>{editingId ? `Editar proposta #${editingId}` : "Nova proposta"}</h3><p>Selecione a atribuição, o ambiente e o período. Salvar mantém a proposta em rascunho.</p></div></div>
+        {plan.proposals.filter(item => item.id === editingId).map(item => <ProposalRejectionReason key={item.id} reason={proposalRejectionReason(item)} />)}
         <div className="grade-filters sgp-form">
           {choose("Turma e UC", assignmentId, (value) => { setAssignmentId(value); setCapabilityId(""); const item = assignments.find(row => String(row.id) === value); setShiftId(item?.preferredShiftId ? String(item.preferredShiftId) : ""); }, "Selecione", assignments.map((item) => [item.id, `${className(item.classGroupId)} · ${item.disciplineName} · ${teacherName(item.teacherId)}`]))}
           {choose("Capacidade (opcional)", capabilityId, setCapabilityId, "Sem capacidade específica", capabilities.map((item) => [item.id, item.description]), busy || !assignmentId)}
@@ -457,7 +466,8 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
             {detailId === item.id && <Modal title={item.capabilityName ?? "Detalhes do planejamento"} onClose={() => setDetailId(null)} width="max-w-2xl"
               footer={<button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>Ver histórico</button>}><div className="planning-proposal-details space-y-4">
               <ProposalDetailsSummary item={item} context={{ className: className(item.classGroupId),
-                unitName: assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "UC não informada") }} />
+                unitName: assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "UC não informada"),
+                rejectionReason: proposalRejectionReason(item) }} />
               {item.localCapabilityDescription && item.curricularCapabilityId == null && item.status !== "Retirada" && <aside className="planning-catalog-request" aria-label="Cadastro da capacidade na UC">
                 <p>{item.catalogRequestStatus === "Approved" ? "Capacidade cadastrada na UC." : item.catalogRequestStatus === "Requested" ? "Cadastro na UC solicitado. Aguardando o Admin." : item.catalogRequestStatus === "Rejected" ? "Cadastro na UC não aprovado. A capacidade continua neste planejamento." : "Capacidade somente deste planejamento. Você pode solicitar sua inclusão no catálogo da UC."}</p>
                 {(!item.catalogRequestStatus || item.catalogRequestStatus === "None" || item.catalogRequestStatus === "Rejected") && <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
@@ -475,9 +485,13 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
                   }}>Não adicionar</button>
                 </div>}
               </aside>}
-              {item.rejectionReason && <p className="course-error">Motivo: {item.rejectionReason}</p>}
-              {item.status === "Rejeitada" && <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/revise`), "Proposta reaberta como rascunho; a decisão anterior permanece no histórico.")}>Corrigir proposta</button></div>}
-              {(item.status === "Rejeitada" || item.status === "Rascunho") && <button type="button" className="course-secondary" disabled={busy} onClick={async () => { if (await ask({ title: "Retirar proposta da publicação", message: "A proposta deixará de bloquear a publicação. Seus dados e decisões continuarão no histórico.", confirmLabel: "Retirar proposta" })) void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/withdraw`), "Proposta retirada. O histórico foi preservado."); }}>Retirar da publicação</button>}
+              {!admin && item.status === "Rejeitada" && <div className="sgp-actions"><button type="button" className="course-secondary" disabled={busy} onClick={() => void run(async () => {
+                await post(`/semester-plans/${plan.id}/proposals/${item.id}/revise`);
+                if (mounted.current) editProposal(item, true);
+              }, "Proposta reaberta como rascunho.")}>Corrigir proposta</button></div>}
+              {(item.status === "Rejeitada" || item.status === "Rascunho") && <button type="button" className="course-secondary" aria-haspopup="dialog" disabled={busy} onClick={() => {
+                setWithdrawalError(""); setWithdrawal({ proposalId: item.id, reason: "" });
+              }}>Retirar da publicação</button>}
               {item.status === "Rascunho" && <div className="sgp-actions">
                 <button type="button" className="course-secondary" disabled={busy} onClick={() => editProposal(item)}>Editar</button>
                 <button type="button" className="course-primary" disabled={busy} onClick={() => void submitProposal(item)}>Enviar</button>
@@ -597,5 +611,26 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
     </ReservationsTab>{planHistory}</>)}
     {publicationPreview}
     {selectionReview}
+    {ready && plan && withdrawal && <Modal title="Retirar da publicação" width="max-w-lg"
+      descriptionId="planning-withdrawal-description" onClose={() => { if (!busy) setWithdrawal(null); }}
+      footer={<div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => setWithdrawal(null)}>Cancelar</button>
+        <button type="button" className="btn-danger" disabled={busy} onClick={() => {
+          setWithdrawalError("");
+          void run(async () => {
+            await post(`/semester-plans/${plan.id}/proposals/${withdrawal.proposalId}/withdraw`, { reason: withdrawal.reason.trim() });
+            if (mounted.current) setWithdrawal(null);
+          }, "Proposta retirada da publicação.", setWithdrawalError);
+        }}>{busy ? "Retirando…" : "Confirmar retirada"}</button>
+      </div>}>
+      <div className="space-y-4">
+        <p id="planning-withdrawal-description" className="text-sm text-muted-ink">A proposta sai da publicação e permanece no histórico.</p>
+        <Field label="Motivo da retirada (opcional)">
+          <textarea className="field" rows={3} maxLength={500} disabled={busy} value={withdrawal.reason}
+            onChange={event => setWithdrawal({ ...withdrawal, reason: event.target.value })} />
+        </Field>
+        {withdrawalError && <p role="alert" className="course-error">{withdrawalError}</p>}
+      </div>
+    </Modal>}
   </>;
 }
