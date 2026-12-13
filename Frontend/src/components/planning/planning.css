@@ -208,8 +208,6 @@
 .sgp .planning-review-item h3 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; }
 .sgp .planning-page :is(.planning-review-item, .planning-bulk-review-actions) button { min-height: 44px; }
 .sgp .planning-page .planning-review-deselect { display: grid; place-items: center; flex-shrink: 0; width: 44px; min-width: 44px; height: 44px; padding: 0; }
-.sgp .planning-review-item summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
-.sgp .planning-review-dates { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .sgp .planning-bulk-review .course-error { font-size: 14px; line-height: 1.5; }
 .sgp .planning-bulk-review-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
 @media (max-width: 639px) {
