@@ -356,7 +356,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
         <div hidden={step !== 1}>
         {option && <>
           <div className="planning-workload-summary"><p><strong>{formatNumber(lines.reduce((sum, l) => sum + (Number(l.hours) || 0), 0))} h</strong> de {option.plannedHours ?? "—"} h · {option.alreadyPlannedHours ?? 0} h já planejadas{option.isEad && " · EAD sem sala"}</p>
-            <InfoTooltip label="Sobre a distribuição da CH">As capacidades seguem a ordem da lista. Use 0 h para planejar depois. Cada encontro usa {formatNumber(hoursPerMeeting)} h do turno; o último pode ter CH parcial.</InfoTooltip></div>
+            <InfoTooltip label="Sobre a distribuição da CH">A ordem da lista orienta as sugestões de datas. Use 0 h para planejar uma capacidade depois. A duração dos encontros segue o turno, e o último pode ser mais curto.</InfoTooltip></div>
           {datesError && <p role="alert" className="course-error">{datesError}</p>}
           {!lines.length && <p className="academic-note">Esta UC ainda não tem capacidades. Adicione uma para começar.</p>}
           <div className="planning-capability-list" role="region" aria-label="Capacidades planejadas" tabIndex={0}>

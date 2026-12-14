@@ -17,7 +17,8 @@ public static partial class ApiEndpoints
         int RoomId, int ShiftId, DateOnly StartDate, DateOnly EndDate);
     private sealed record ProposalDecision(string? Reason);
     private sealed record PublishPlanInput(bool Confirm, int ExpectedRevision, string ExpectedSignature,
-        List<string>? AcceptedTechnicalReasons = null);
+        List<string>? AcceptedTechnicalReasons = null, int[]? ProposalIds = null);
+    private sealed record PublicationSelection(int[] ProposalIds);
     private sealed record PlanCheck(int ProposalId, DateTime StartsAt, DateTime EndsAt,
         int? ExistingOccupationId, IReadOnlyList<string> Blocks, IReadOnlyList<string> Warnings,
         bool IsOnline = false, decimal? Hours = null);
@@ -234,12 +235,12 @@ public static partial class ApiEndpoints
             await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });
         }).RequireAuthorization("Admin");
-        api.MapGet("/{id:int}/publish-preview", async (int id, AppDbContext db) =>
-        {
-            var plan = await PlanQuery(db).AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
-            if (plan is null) return Results.NotFound();
-            return Results.Ok(await AssessPlan(db, plan));
-        }).RequireAuthorization("Admin");
+        api.MapGet("/{id:int}/publish-preview", (int id, AppDbContext db) =>
+            PreviewPublication(db, id, null)).RequireAuthorization("Admin");
+        api.MapPost("/{id:int}/publish-preview", (int id, PublicationSelection input, AppDbContext db) =>
+            input.ProposalIds is { Length: > 0 }
+                ? PreviewPublication(db, id, input.ProposalIds)
+                : Task.FromResult(Error("Selecione ao menos uma proposta aprovada"))).RequireAuthorization("Admin");
         api.MapPost("/{id:int}/publish", async (int id, PublishPlanInput input,
             ClaimsPrincipal current, AppDbContext db) =>
         {
@@ -251,7 +252,9 @@ public static partial class ApiEndpoints
                 if (plan is null) return Results.NotFound();
                 if (plan.Revision != input.ExpectedRevision)
                     return Results.Conflict(new ApiError("O planejamento mudou desde a prévia"));
-                var preview = await AssessPlan(db, plan);
+                var approved = ApprovedForPublication(plan, input.ProposalIds);
+                if (approved is null) return Results.Conflict(new ApiError("A seleção deve conter apenas propostas aprovadas deste planejamento"));
+                var preview = await AssessPlan(db, plan, approved);
                 if (preview.Signature != input.ExpectedSignature)
                     return Results.Conflict(new ApiError("As ocupações mudaram desde a prévia"));
                 if (!preview.Allowed) return Results.Conflict(new { Error = "Publicação bloqueada", preview.Blocks, preview.Checks });
@@ -272,7 +275,7 @@ public static partial class ApiEndpoints
                     var existing = await db.Occupations.SingleAsync(o => o.Id == check.ExistingOccupationId);
                     existing.PlanProposalId = check.ProposalId;
                 }
-                foreach (var proposal in plan.Proposals.Where(p => p.Status == PlanProposalStatus.Aprovada))
+                foreach (var proposal in approved)
                 {
                     if (proposal.WorkloadHours != null && proposal.Meetings.Count == 0)
                     {
@@ -289,11 +292,11 @@ public static partial class ApiEndpoints
                     new { Published = false }, new { plan.Published, plan.PublishedAtUtc,
                         OccupationsCreated = preview.ToCreate, ExistingOccupations = preview.Existing,
                         AcceptedTechnicalReasons = preview.TechnicalReasons,
-                        Distribution = plan.Proposals.Select(p => new { p.Id, p.AssignmentId,
+                        Distribution = approved.Select(p => new { p.Id, p.AssignmentId,
                             p.Assignment.TeacherId, p.Assignment.ClassGroupId,
                             p.Assignment.CurricularUnitId, p.CurricularCapabilityId,
                             p.RoomId, p.ShiftId, p.StartDate, p.EndDate }).ToArray() });
-                foreach (var teacher in plan.Proposals.Select(p => p.Assignment.TeacherId).Distinct())
+                foreach (var teacher in approved.Select(p => p.Assignment.TeacherId).Distinct())
                     AuditTrail.Notify(db, teacher, UserId(current), "Planejamento publicado",
                         $"O planejamento do semestre {plan.Semester.Name} foi publicado.", "SemesterPlan", id);
                 await db.SaveChangesAsync();
@@ -386,24 +389,38 @@ public static partial class ApiEndpoints
         return null;
     }
 
-    private static async Task<PlanPreview> AssessPlan(
-        AppDbContext db, SemesterPlan plan)
+    private static async Task<IResult> PreviewPublication(AppDbContext db, int id, int[]? proposalIds)
+    {
+        var plan = await PlanQuery(db).AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
+        if (plan is null) return Results.NotFound();
+        var approved = ApprovedForPublication(plan, proposalIds);
+        if (approved is null) return Results.Conflict(new ApiError("A seleção deve conter apenas propostas aprovadas deste planejamento"));
+        return Results.Ok(await AssessPlan(db, plan, approved));
+    }
+
+    private static PlanProposal[]? ApprovedForPublication(SemesterPlan plan, int[]? proposalIds)
+    {
+        var ids = proposalIds?.ToHashSet();
+        var approved = plan.Proposals.Where(p => p.Status == PlanProposalStatus.Aprovada &&
+            (ids is null || ids.Contains(p.Id))).OrderBy(p => p.Id).ToArray();
+        return proposalIds is null || (approved.Length > 0 && approved.Length == proposalIds.Length) ? approved : null;
+    }
+
+    private static async Task<PlanPreview> AssessPlan(AppDbContext db, SemesterPlan plan, PlanProposal[] approved)
     {
         var blocks = new List<string>();
         var warnings = new List<string>();
         var checks = new List<PlanCheck>();
         var technicalReasons = new List<string>();
-        if (!plan.Proposals.Any(p => p.Status == PlanProposalStatus.Aprovada)) blocks.Add("Planejamento sem novas propostas aprovadas");
-        if (plan.Proposals.Any(p => p.Status is not (PlanProposalStatus.Aprovada or PlanProposalStatus.Publicada or PlanProposalStatus.Retirada)))
-            blocks.Add("Aprove ou retire as propostas pendentes antes de publicar o complemento");
-        var unitIds = plan.Proposals.Select(p => p.Assignment.CurricularUnitId)
+        if (approved.Length == 0) blocks.Add("Planejamento sem novas propostas aprovadas");
+        var unitIds = approved.Select(p => p.Assignment.CurricularUnitId)
             .Where(x => x is not null).Select(x => x!.Value).Distinct().ToArray();
         var units = await db.CurricularUnits.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToListAsync();
         var capabilities = await db.CurricularCapabilities.AsNoTracking()
             .Where(c => unitIds.Contains(c.CurricularUnitId)).ToListAsync();
         foreach (var unit in units)
         {
-            var shift = plan.Proposals.Where(p => p.Assignment.CurricularUnitId == unit.Id)
+            var shift = approved.Where(p => p.Assignment.CurricularUnitId == unit.Id)
                 .Select(p => p.Shift).FirstOrDefault();
             if (shift is null || shift.EndsAt <= shift.StartsAt) continue;
             var hoursPerShift = (decimal)(shift.EndsAt.ToTimeSpan() - shift.StartsAt.ToTimeSpan()).TotalHours;
@@ -418,16 +435,17 @@ public static partial class ApiEndpoints
                 warnings.Add($"UC {unit.Name}: {catalogSummary} Capacidades criadas diretamente no planejamento não entram nessa comparação. Este aviso não bloqueia a publicação.");
             }
         }
-        foreach (var group in plan.Proposals.Where(p => p.WorkloadHours != null &&
-            p.Status is not (PlanProposalStatus.Retirada or PlanProposalStatus.Rejeitada))
-            .GroupBy(p => new { p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId }))
+        foreach (var group in approved.Concat(plan.Proposals.Where(p => p.Status == PlanProposalStatus.Publicada))
+            .Where(p => p.WorkloadHours != null)
+            .GroupBy(p => new { p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId })
+            .Where(group => group.Any(p => p.Status == PlanProposalStatus.Aprovada)))
         {
             var unit = units.FirstOrDefault(u => u.Id == group.Key.CurricularUnitId);
             var total = group.Sum(p => p.WorkloadHours!.Value);
             if (unit?.PlannedHours is decimal expected && total != expected)
-                warnings.Add($"Turma {group.Key.ClassGroupId}, UC {unit.Name}: o planejamento distribui {total:0.##} h, mas a UC prevê {expected:0.##} h. Confira as horas planejadas. Este aviso não bloqueia a publicação.");
+                warnings.Add($"Turma {group.Key.ClassGroupId}, UC {unit.Name}: após esta publicação, o total será de {total:0.##} h. A UC prevê {expected:0.##} h. Este aviso não bloqueia a publicação.");
         }
-        foreach (var proposal in plan.Proposals.Where(p => p.Status == PlanProposalStatus.Aprovada))
+        foreach (var proposal in approved)
         {
             var proposalBlocks = new List<string>();
             var error = await SavedProposalError(db, plan, proposal,
@@ -513,7 +531,7 @@ public static partial class ApiEndpoints
                     if (conflict is not null) currentBlocks.Add(conflict);
                 }
                 if (checks.Any(c => c.StartsAt < end && start < c.EndsAt &&
-                    plan.Proposals.Any(other => other.Id == c.ProposalId &&
+                    approved.Any(other => other.Id == c.ProposalId &&
                         (proposal.RoomId != null && other.RoomId == proposal.RoomId || other.Assignment.TeacherId == assignment.TeacherId ||
                             other.Assignment.ClassGroupId == assignment.ClassGroupId))))
                     currentBlocks.Add("Conflito entre propostas do planejamento");
@@ -521,15 +539,15 @@ public static partial class ApiEndpoints
                 blocks.AddRange(currentBlocks.Select(x => $"Proposta {proposal.Id}, {date:dd/MM/yyyy}: {x}"));
             }
         }
-        var signatureText = string.Join("|", checks.Select(c =>
+        var signatureText = $"{string.Join(",", approved.Select(p => p.Id))}|" + string.Join("|", checks.Select(c =>
             $"{c.ProposalId}:{c.StartsAt.Ticks}:{c.EndsAt.Ticks}:{c.ExistingOccupationId}:{c.IsOnline}:{c.Hours}")) +
-            string.Join("|", plan.Proposals.Where(p => p.Status == PlanProposalStatus.Aprovada && p.FlexibleEad).Select(p => $"EAD:{p.Id}:{p.WorkloadHours}"));
+            string.Join("|", approved.Where(p => p.FlexibleEad).Select(p => $"EAD:{p.Id}:{p.WorkloadHours}"));
         var signature = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signatureText)));
         return new PlanPreview(blocks.Count == 0, plan.Revision, plan.Proposals.Count,
-            plan.Proposals.Count(p => p.Status == PlanProposalStatus.Aprovada),
+            approved.Length,
             checks.Count(c => c.ExistingOccupationId is null && !c.IsOnline),
             checks.Count(c => c.ExistingOccupationId is not null), blocks, warnings.Distinct().ToArray(), checks, signature,
-            checks.Count(c => c.IsOnline) + plan.Proposals.Count(p => p.Status == PlanProposalStatus.Aprovada && p.FlexibleEad),
+            checks.Count(c => c.IsOnline) + approved.Count(p => p.FlexibleEad),
             technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray());
     }
 }
