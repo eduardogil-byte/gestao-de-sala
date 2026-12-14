@@ -530,19 +530,12 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                     <p className="muted text-sm">Recursos: {(unitResources[unit.id] ?? []).length
                       ? unitResources[unit.id].map((resource) => `${resource.name} (${resource.quantity})`).join(", ") : "nenhum requisito cadastrado"}</p>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <Field label={`Oferta de ${unit.name}`}><select className="field" value={offer?.deliveryMode ?? "Presencial"}
+                      <Field label={`Modalidade de ${unit.name}`}><select className="field" value={offer?.deliveryMode ?? "Presencial"}
                         onChange={(event) => setUnitOfferings((current) => current.map((item) => item.curricularUnitId === unit.id
                           ? { ...item, deliveryMode: event.target.value as UnitOffer["deliveryMode"],
                             eadScheduleMode: event.target.value === "Ead" ? "SemHorarioFixo" : null } : item))}>
                         <option value="Presencial">Presencial</option><option value="Ead">EAD</option>
                       </select></Field>
-                      {offer?.deliveryMode === "Ead" && <Field label={`Horário on-line de ${unit.name}`}><select className="field"
-                        value={offer.eadScheduleMode ?? "SemHorarioFixo"}
-                        onChange={(event) => setUnitOfferings((current) => current.map((item) => item.curricularUnitId === unit.id
-                          ? { ...item, eadScheduleMode: event.target.value as UnitOffer["eadScheduleMode"] } : item))}>
-                        <option value="SemHorarioFixo">Sem horário fixo</option>
-                        <option value="HorarioDefinido">Encontros on-line com horário definido</option>
-                      </select></Field>}
                     </div>
                   </details>;
                 })}
@@ -691,8 +684,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
                               <div className="min-w-0 space-y-1"><div className="flex items-center gap-2"><h4 className="min-w-0 break-words font-semibold text-ink">{unit.name}</h4>
                               {unit.qualificationWarning && <InfoTooltip variant="warning" label={`Alerta de habilitação de ${unit.name}`}>Habilitação desta UC não cadastrada no perfil do instrutor.</InfoTooltip>}</div>
-                              <p className="break-words text-sm text-muted-ink">{unit.code} · {unit.deliveryMode === "Ead" ?
-                                `EAD ${unit.eadScheduleMode === "HorarioDefinido" ? "com horário" : "sem horário fixo"}` : "Presencial"}
+                              <p className="break-words text-sm text-muted-ink">{unit.code} · {unit.deliveryMode === "Ead" ? "EAD" : "Presencial"}
                               · {unit.plannedHours == null ? "CH" : `${unit.plannedHours} h`}
                             </p></div>
                               <div className="min-w-0"><p className="text-sm text-muted-ink">Instrutor responsável</p><p className="break-words font-medium text-ink">{unit.teacherId
@@ -702,15 +694,16 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                             </div>
                             {admin && <label className="flex min-w-0 items-center justify-between gap-3">
                               <span className="min-w-0 break-words text-sm font-semibold text-muted-ink">Modalidade de {unit.name}</span>
-                              <select className="field w-auto min-w-0 max-w-[55%] shrink-0 border-0" value={unit.deliveryMode === "Presencial" ? "Presencial" : unit.eadScheduleMode ?? "SemHorarioFixo"} disabled={!!action}
+                              <select className="field w-auto min-w-0 max-w-[55%] shrink-0 border-0" value={unit.deliveryMode} disabled={!!action}
                               onChange={async event => {
-                                const value = event.target.value;
-                                if (value !== "Presencial" && !await confirm({ title: "Definir UC em EAD?", message: "Novas reservas e publicações não ocuparão ambientes físicos para esta UC. As ocupações existentes serão preservadas.", confirmLabel: "Definir EAD" })) return;
+                                const deliveryMode = event.target.value as UnitOffer["deliveryMode"];
+                                if (deliveryMode === unit.deliveryMode) return;
+                                if (deliveryMode === "Ead" && !await confirm({ title: "Definir UC em EAD?", message: "Novas reservas e publicações não ocuparão ambientes físicos para esta UC. As ocupações existentes serão preservadas.", confirmLabel: "Definir EAD" })) return;
                                 setAction("modality"); setClassUnitsError("");
-                                try { await put(`/classes/${selectedClass.id}/units/${unit.curricularUnitId}/delivery-mode`, { curricularUnitId: unit.curricularUnitId, deliveryMode: value === "Presencial" ? "Presencial" : "Ead", eadScheduleMode: value === "Presencial" ? null : value });
+                                try { await put(`/classes/${selectedClass.id}/units/${unit.curricularUnitId}/delivery-mode`, { curricularUnitId: unit.curricularUnitId, deliveryMode, eadScheduleMode: deliveryMode === "Ead" ? "SemHorarioFixo" : null });
                                   setClassUnits(await read<ClassUnits>(`/classes/${selectedClass.id}/units`)); await reload();
                                 } catch (cause) { setClassUnitsError(resultMessage(cause)); } finally { setAction(""); }
-                              }}><option value="Presencial">Presencial</option><option value="SemHorarioFixo">EAD sem horário fixo</option><option value="HorarioDefinido">EAD com horário definido</option></select></label>}
+                              }}><option value="Presencial">Presencial</option><option value="Ead">EAD</option></select></label>}
                             {unit.resources.length > 0 && <details className="text-sm">
                               <summary className="min-h-11 cursor-pointer rounded py-3 font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">Ver recursos ({unit.resources.length})</summary>
                               <ul className="space-y-2 pt-2 text-muted-ink">{unit.resources.map((resource) => <li key={resource.resourceCatalogItemId} className="break-words">{resource.name} · Quantidade: {resource.quantity}</li>)}</ul>

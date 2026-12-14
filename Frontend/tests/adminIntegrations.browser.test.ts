@@ -174,12 +174,12 @@ test("integrações administrativas usam contratos existentes e preservam estado
         assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
       }
       await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-      await evaluate("adminTest.select('Turno da turma', '1'); adminTest.input('Turma', 'Turma EAD'); adminTest.select('Oferta de UC sintética', 'Ead')");
-      await evaluate("adminTest.select('Horário on-line de UC sintética', 'HorarioDefinido'); adminTest.click('Adicionar turma')");
+      await evaluate("adminTest.select('Turno da turma', '1'); adminTest.input('Turma', 'Turma EAD'); adminTest.select('Modalidade de UC sintética', 'Ead')");
+      await evaluate("adminTest.click('Adicionar turma')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/classes')");
       const body = await evaluate<any>("adminTest.pending.find(r => r.path === '/api/classes').body");
       assert.equal(body.courseId, 1); assert.equal(body.courseModuleId, 2);
-      assert.deepEqual(body.unitOfferings, [{ curricularUnitId: 3, deliveryMode: "Ead", eadScheduleMode: "HorarioDefinido" }]);
+      assert.deepEqual(body.unitOfferings, [{ curricularUnitId: 3, deliveryMode: "Ead", eadScheduleMode: "SemHorarioFixo" }]);
       assert.equal(Object.hasOwn(body.unitOfferings[0], "plannedHours"), false);
       await reply("/api/classes", { id: 42, name: "Turma EAD" }, 201);
       await reset("academic", "Professor");
