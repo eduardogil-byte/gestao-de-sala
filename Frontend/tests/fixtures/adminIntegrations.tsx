@@ -43,7 +43,7 @@ function Content({ mode, role }: { mode: string; role: string }) {
       mode === "academic" ? <Academic user={user} /> :
       mode === "schedules" ? <Schedules user={user} reloadAgenda={async () => {}} /> :
       mode === "teachers" ? <Teachers user={user} /> :
-      mode === "timeline" ? <RoomTimeline user={user} openBookings={() => {}} initialFilter={{ semesterId: 1, roomId: 10, anchor: "2027-03-01" }} /> :
+      mode === "timeline" ? <RoomTimeline user={user} initialFilter={{ semesterId: 1, roomId: 10, anchor: "2027-03-01" }} /> :
       mode === "opportunities" ? <RoomOpportunities initial={{ semesterId: 1, roomId: 10 }} onTimeline={() => {}} /> :
       mode === "instructor" ? <InstructorAgenda user={user} /> : mode === "import" ? <InstitutionalImport /> :
         mode === "import-docentes" ? <InstitutionalImport initialKind="Docentes" /> : <ExportData />}

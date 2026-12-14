@@ -411,7 +411,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await evaluate("window.scrollTo(0, document.body.scrollHeight)");
       await capture("cronograma-desktop-grade");
       await evaluate("window.scrollTo(0, 0)");
-      assert.equal(await evaluate("document.querySelector('h1')?.textContent"), "Cronograma de ambientes");
+      assert.equal(await evaluate("document.querySelector('h1')?.textContent"), "Agenda dos ambientes");
       assert.equal(await evaluate("[...document.querySelectorAll('[role=status]')].some(item => item.textContent.includes('1 ocupação'))"), true);
       await evaluate("adminTest.select('Tipo de ambiente', 'Laboratorio')");
       assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === 'Tipo de ambiente').querySelector('select').value"), "Laboratorio");

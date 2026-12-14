@@ -178,7 +178,7 @@ test("seletor de semestre usa o mesmo campo dos filtros e cards pequenos omitem 
   } finally { await close(); }
 });
 
-test("mês legível em ambos os temas, seleção por teclado, filtros preservados e escopo do Excel", { skip: !chromePath, timeout: 60000 }, async () => {
+test("mês legível em ambos os temas, seleção por teclado e filtros preservados", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   const selected = (label: string) => `[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === '${label}').querySelector('select').value`;
   try {
@@ -205,27 +205,23 @@ test("mês legível em ambos os temas, seleção por teclado, filtros preservado
     assert.equal(await evaluate(`${day}.getAttribute('aria-pressed')`), "true");
     await evaluate("document.querySelector('[aria-label^=\"16/03/2027:\"]').click()");
     await waitFor("document.querySelector('#timeline-day-details')?.textContent.includes('Disponibilidade não confirmada')");
-    await evaluate("document.querySelector('[aria-controls=timeline-filters]').click(); adminTest.select('Instrutor', 't0'); adminTest.select('Turno', '1')");
+    await evaluate("document.querySelector('[aria-controls=timeline-filters]').click(); adminTest.select('Turno', '1')");
+    await evaluate("document.querySelector('[placeholder=\"Buscar instrutor\"]').focus()");
+    await waitFor("!!document.querySelector('[aria-label=\"Instrutores encontrados\"] [role=option]')");
+    await evaluate("[...document.querySelectorAll('[aria-label=\"Instrutores encontrados\"] [role=option]')].find(option => option.textContent === 'Docente 0').click()");
     await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').click()");
     await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Selecionar mês')");
     await evaluate("adminTest.click('março')");
     await waitFor(`${selected("Semestre")} === '1'`);
-    assert.equal(await evaluate(selected("Instrutor")), "t0");
+    assert.equal(await evaluate("document.querySelector('[placeholder=\"Buscar instrutor\"]').value"), "Docente 0");
     await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').click()");
     await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Selecionar mês')");
     await evaluate("adminTest.click('abril')");
     await waitFor(`${selected("Semestre")} === ''`);
-    assert.equal(await evaluate(selected("Instrutor")), "t0");
+    assert.equal(await evaluate("document.querySelector('[placeholder=\"Buscar instrutor\"]').value"), "Docente 0");
     assert.equal(await evaluate(selected("Ambiente")), "10");
     assert.equal(await evaluate(selected("Turno")), "1");
     assert.equal(await evaluate("document.body.innerText.includes('Os demais filtros foram mantidos')"), true);
-    await evaluate("adminTest.click('Exportar')");
-    await waitFor("!!document.querySelector('[role=dialog]')");
-    const scope = await evaluate<string>("document.querySelector('[role=dialog]').innerText");
-    for (const text of ["01/04/2027 a 30/04/2027", "Laboratório sintético", "Manhã", "não são aplicados ao arquivo"])
-      assert.ok(scope.includes(text), text);
-    await evaluate("adminTest.click('Cancelar')");
-    assert.equal(await evaluate("adminTest.calls.some(c => c.path.startsWith('/api/exports/'))"), false);
     assert.equal(await evaluate("adminTest.calls.some(c => c.method !== 'GET')"), false);
     await evaluate("adminTest.reset('timeline', 'Professor')");
     await waitFor("document.body.innerText.includes('Ver mês')");
@@ -322,7 +318,8 @@ test("retornar ao cronograma restaura data, modo, filtros, dia selecionado e rol
     const day = await evaluate<string>("document.querySelector('[aria-label=\"Calendário mensal\"] [aria-pressed=true]').getAttribute('aria-label')");
     const scroll = await evaluate<number>("window.scrollY");
     assert.ok(scroll > 0);
-    await evaluate("[...document.querySelectorAll('main button')].find(b => b.textContent.trim() === 'Reservas').click()");
+    await evaluate("document.querySelector('nav section[aria-label=Reservas] button[aria-expanded=false]')?.click()");
+    await evaluate("document.querySelector('nav section[aria-label=Reservas] button:not([aria-expanded])').click()");
     await waitFor("!document.querySelector('[aria-label=\"Calendário mensal\"]')");
     await evaluate(navigate("Agenda dos ambientes"));
     await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal\"]')");

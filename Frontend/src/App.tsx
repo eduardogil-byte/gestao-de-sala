@@ -520,7 +520,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
               focus={agendaFocus}
             />
           ) : page === "room-timeline" ? (
-            <RoomTimeline user={user} openBookings={() => open("bookings")} initialFilter={timelineFilter} contextRef={timelineContext} />
+            <RoomTimeline user={user} initialFilter={timelineFilter} contextRef={timelineContext} />
           ) : page === "opportunities" && admin && opportunitiesEnabled ? (
             <RoomOpportunities initial={opportunityFilter} onTimeline={openTimeline} />
           ) : page === "imports" && admin ? (

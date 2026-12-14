@@ -1,14 +1,16 @@
+import { SearchCombobox } from "../components/SearchCombobox";
 import { WeeklyOccupations } from "../components/WeeklyOccupations";
 import { TimelinePeriodPicker } from "../components/TimelinePeriodPicker";
 import { TimelineOccupancySummary } from "../components/TimelineOccupancySummary";
 import { Children, isValidElement, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
-import { ApiError, downloadFile, post, read } from "../lib/api";
+import { ApiError, post, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { agendaPath, datesBetween, indexOccupations, isAgendaOccupation, movePeriod, period, summarize, weekStart, type TimelineView } from "../lib/roomTimeline";
 import { dateBR, localDate, nextDate, resultMessage } from "../lib/utils";
 import { Busy, Card, Field, Modal, Notice, Title } from "../components/UI";
 import { AuditHistory } from "../components/AuditHistory";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { isSemesterIndicators, type SemesterIndicators } from "../lib/occupancyIndicators";
 import type { AgendaOccupation, OccupationBlockMovePreview, OccupationMovePreview, User } from "../types";
 
@@ -68,7 +70,7 @@ function OccupationButton({ item, onSelect, onDragStart, onDragEnd, dragging, cl
   </button>;
 }
 
-export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: { user: User; openBookings: () => void; initialFilter?: { semesterId: number; roomId: number; anchor: string; shiftId?: number } | null; contextRef?: React.MutableRefObject<TimelineContext | null> }) {
+export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; initialFilter?: { semesterId: number; roomId: number; anchor: string; shiftId?: number } | null; contextRef?: React.MutableRefObject<TimelineContext | null> }) {
   const { data, error: catalogError } = useData();
   const admin = user.roles.includes("Admin");
   const [savedContext] = useState(() => contextRef?.current);
@@ -82,7 +84,6 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
   const [shiftId, setShiftId] = useState(savedContext?.shiftId ?? (initialFilter?.shiftId ? String(initialFilter.shiftId) : ""));
   const [kind, setKind] = useState(savedContext?.kind ?? "");
   const [filterNotice, setFilterNotice] = useState("");
-  const [exportOpen, setExportOpen] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
@@ -104,8 +105,6 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
   const [loadedQuery, setLoadedQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [exportBusy, setExportBusy] = useState(false);
-  const [exportError, setExportError] = useState("");
   const [selected, setSelected] = useState<AgendaOccupation | null>(null);
   const [selectedDay, setSelectedDay] = useState(savedContext?.selectedDay ?? "");
   const restoredScroll = useRef(false);
@@ -273,7 +272,7 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
     { label: "Instrutor", value: admin ? teacherId : "", text: data.teachers.find(t => t.id === teacherId)?.displayName, clear: () => setTeacherId("") },
     { label: "Turma", value: classGroupId, text: classOptions.find(c => String(c.id) === classGroupId)?.name, clear: () => setClassGroupId("") },
     { label: "Turno", value: shiftId, text: data.shifts.find(s => String(s.id) === shiftId)?.name, clear: () => setShiftId("") },
-    { label: "Tipo de ocupação", value: kind, text: kind, clear: () => setKind("") },
+    { label: "Tipo de ocupação", value: kind, text: kind === "Avulsa" ? "Reserva avulsa" : kind, clear: () => setKind("") },
   ].filter(filter => filter.value && filter.label !== "Ambiente" && filter.label !== "Turno");
   function daySummary(date: string) {
     const rows = byDay.get(date) ?? [];
@@ -433,27 +432,19 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
     setDragTarget("");
     if (item) beginMove(item, { roomId, date, shiftId });
   }
-  async function exportCurrentPeriod() {
-    if (!admin || !range || exportBusy) return;
-    const params = new URLSearchParams();
-    if (view === "semester" && semesterId) params.set("semesterId", semesterId);
-    else {
-      params.set("from", range.from);
-      params.set("to", nextDate(range.to, -1));
-    }
-    if (roomId) params.set("roomId", roomId);
-    if (shiftId) params.set("shiftId", shiftId);
-    setExportBusy(true); setExportError("");
-    try { await downloadFile(`/exports/Ocupacoes?${params.toString()}`); }
-    catch (reason) { setExportError(resultMessage(reason)); }
-    finally { setExportBusy(false); }
-  }
+  const semesterFilter = (
+    <TimelineFilterField label="Semestre"><select className="field" value={semesterId} onChange={e => selectSemester(e.target.value)}>
+      <option value="" disabled={view === "semester"}>{view === "semester" ? "Selecione um semestre" : "Todos"}</option>{data.semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+    </select></TimelineFilterField>
+  );
+  const instructorFilter = admin && (
+    <SearchCombobox label="Instrutor" placeholder="Buscar instrutor" options={data.teachers}
+      value={teacherId} onChange={setTeacherId} showAllOnFocus floatingResults clearOnEmpty={false}
+      clearLabel="Limpar instrutor" resultsLabel="Instrutores encontrados" emptyMessage="Nenhum instrutor encontrado." />
+  );
 
   return <>
-    <Title title="Cronograma de ambientes"
-      action={<div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" onClick={openBookings}>Reservas</button>
-        {admin && <button type="button" className="btn-secondary" disabled={!range || exportBusy} onClick={() => setExportOpen(true)}>{exportBusy ? "Gerando Excel..." : "Exportar"}</button>}</div>} />
-    {exportError && <div className="mb-4"><Notice type="error" message={exportError} onClose={() => setExportError("")} /></div>}
+    <Title title="Agenda dos ambientes" />
     {moveSuccess && <div className="mb-4"><Notice type="success" message={moveSuccess} onClose={() => setMoveSuccess("")} /></div>}
     {operationError && <div className="mb-4"><Notice message={operationError} onClose={() => setOperationError("")} /></div>}
     <Card className="relative p-3 sm:p-4 mb-4 space-y-3">
@@ -486,9 +477,7 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
           </button>
       <div id="timeline-filters" hidden={!filtersExpanded} role="region" aria-label="Opções de filtro" className="absolute right-3 z-20 mt-2 max-h-[70dvh] w-[calc(100%-1.5rem)] min-w-0 space-y-3 overflow-y-auto rounded-panel border border-line bg-surface p-3 shadow-soft sm:w-[30rem] sm:max-w-[calc(100%-1.5rem)]">
         <div className="grid gap-3 sm:grid-cols-2 [&>label]:min-w-0">
-        <TimelineFilterField label="Semestre"><select className="field" value={semesterId} onChange={e => selectSemester(e.target.value)}>
-          <option value="" disabled={view === "semester"}>{view === "semester" ? "Selecione um semestre" : "Todos"}</option>{data.semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select></TimelineFilterField>
+        {view !== "week" && semesterFilter}
         <TimelineFilterField label="Tipo de ambiente"><select className="field" value={roomKind} onChange={e => {
           const value = e.target.value;
           setRoomKind(value);
@@ -500,17 +489,19 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
         }}>
           <option value="">Todos</option>{roomKinds.map((value) => <option key={value} value={value}>{value}</option>)}
         </select></TimelineFilterField>
-        {admin && <TimelineFilterField label="Instrutor"><select className="field" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-          <option value="">Todos</option>{data.teachers.map((t) => <option key={t.id} value={t.id}>{t.displayName}</option>)}
-        </select></TimelineFilterField>}
-        <TimelineFilterField label="Turma"><select className="field" value={classGroupId} onChange={(e) => setClassGroupId(e.target.value)}>
-          <option value="">Todas</option>{classOptions.filter((c) => !semesterId || String(c.semesterId) === semesterId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select></TimelineFilterField>
+        {view !== "week" && instructorFilter}
+        <SearchCombobox label="Turma" placeholder="Buscar turma" value={classGroupId} onChange={setClassGroupId}
+          options={classOptions.filter(group => !semesterId || String(group.semesterId) === semesterId)
+            .map(group => ({ id: String(group.id), displayName: group.name }))}
+          showAllOnFocus floatingResults clearOnEmpty={false}
+          clearLabel="Limpar turma" resultsLabel="Turmas encontradas" emptyMessage="Nenhuma turma encontrada." />
+        {view === "week" && instructorFilter}
         <TimelineFilterField label="Tipo de ocupação"><select className="field" value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="">Todos</option><option value="Aula">Aula</option><option value="Avulsa">Avulsa</option><option value="Bloqueio">Bloqueio</option>
+          <option value="">Todos</option><option value="Aula">Aula</option><option value="Avulsa">Reserva avulsa</option><option value="Bloqueio">Bloqueio</option>
         </select></TimelineFilterField>
+        {view === "week" && semesterFilter}
         </div>
-        <button type="button" className="btn-quiet" onClick={clearFilters}>Limpar filtros</button>
+        <button type="button" className="btn-quiet" onClick={clearFilters}>{view === "week" ? "Limpar todos os filtros" : "Limpar filtros"}</button>
       </div>
       </div>
       </div>
@@ -527,18 +518,12 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
     />}
     <div className="mb-3 space-y-2 px-1">
       <p className="text-sm text-ink" role="status">{items && loadedQuery === queryKey ? `${countLabel(summary.count, "ocupação", "ocupações")} · ${countLabel(rooms.length, "ambiente", "ambientes")}${summary.conflicts ? ` · ${countLabel(summary.conflicts, "ocupação com conflito", "ocupações com conflito")}` : ""}` : loading ? "Consultando ocupações…" : "Ocupações não consultadas"}</p>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-ink" aria-label="Legenda do cronograma"><span className="border-l-4 border-sky-300 pl-2">Ocupado</span><span className="border-l-4 border-rose-300 pl-2">Conflito</span><span className="border-l-4 border-amber-300 pl-2">Bloqueio / dia especial</span><span>— Sem registro; disponibilidade não confirmada.</span></div>
-      {admin && (teacherId || classGroupId || kind) && <p className="text-xs text-muted-ink">Os indicadores mostram a ocupação total dos ambientes exibidos no período e turno; os filtros de instrutor, turma e tipo de ocupação se aplicam aos registros da agenda.</p>}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-ink" aria-label="Legenda do cronograma"><span className="border-l-4 border-sky-300 pl-2">Ocupado</span><span className="border-l-4 border-rose-300 pl-2">Conflito</span><span className="border-l-4 border-amber-300 pl-2">Bloqueio / dia especial</span><span className="inline-flex items-center gap-1">
+          — Sem registro
+          <InfoTooltip label="O que significa sem registro?">Um horário sem registro ainda precisa ser verificado antes de reservar.</InfoTooltip>
+        </span></div>
       {admin && indicatorState.key === indicatorKey && indicatorState.error && <button type="button" className="btn-quiet" onClick={() => setRevision(value => value + 1)}>Recalcular indicadores</button>}
     </div>
-    {exportOpen && admin && <Modal title="Exportar ocupações" onClose={() => setExportOpen(false)}>
-      <div className="space-y-4 text-sm text-ink">
-        <p>O Excel inclui o período consultado, o ambiente e o turno selecionados.</p>
-        <dl className="space-y-2"><div><dt className="text-muted-ink">Período</dt><dd>{range ? `${dateBR(range.from)} a ${dateBR(nextDate(range.to, -1))}` : periodName}</dd></div><div><dt className="text-muted-ink">Ambiente</dt><dd>{data.rooms.find(r => String(r.id) === roomId)?.name ?? "Todos"}</dd></div><div><dt className="text-muted-ink">Turno</dt><dd>{data.shifts.find(s => String(s.id) === shiftId)?.name ?? "Todos"}</dd></div></dl>
-        {(teacherId || classGroupId || kind || roomKind) && <Notice type="info" message="Os filtros de instrutor, turma, tipo de ambiente e tipo de ocupação não são aplicados ao arquivo." />}
-        <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setExportOpen(false)}>Cancelar</button><button type="button" className="btn-primary" disabled={!range || exportBusy} onClick={() => { setExportOpen(false); void exportCurrentPeriod(); }}>Gerar Excel</button></div>
-      </div>
-    </Modal>}
     {catalogError && <div className="mb-4"><Notice message={`Não foi possível carregar os cadastros: ${catalogError}. A grade não pode identificar períodos sem registro.`} /></div>}
     {!rangeValid && <Notice message={view === "semester" && semester && datesBetween(semester.startDate, nextDate(semester.endDate, 1)).length > 371
       ? "Este semestre excede 371 dias; consulte semanas ou meses. Nenhum resultado parcial é exibido."
@@ -546,7 +531,6 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
     {error && <div className="mb-4 space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" onClick={() => setRevision(current => current + 1)}>Tentar novamente</button></div>}
     {loading && <Busy />}
     {!loading && !error && items && loadedQuery === queryKey && !catalogError && <>
-      {visibleItems.length === 0 && <div className="mb-4"><Notice type="info" message="Nenhuma ocupação registrada no período e filtros selecionados. Isso não confirma disponibilidade para novas reservas." /></div>}
       {(view === "week" || view === "month") && <WeeklyOccupations key={view} monthly={view === "month"} onSelectDate={setSelectedDay} selectedDate={detailDate} adaptive occupations={visibleItems} dates={visibleDates} rooms={rooms} shifts={shifts} range={range} onOpen={setSelected} onDropSlot={admin ? (roomId, date, shiftId, event) => dropOn(roomId, date, shiftId, event) : undefined}
         renderActivity={(item, continuous) => <OccupationButton continuous={continuous} classLabel={data.classes.find(group => group.id === item.actualClassGroupId)?.code ?? undefined} item={item} onSelect={setSelected} onDragStart={admin && item.kind !== "Bloqueio" ? startDrag : undefined} onDragEnd={() => { setDraggingId(null); setDragTarget(""); }} dragging={draggingId === item.id} />} />}
       {view === "week" && visibleItems.some((item) => !rooms.some((room) => room.id === item.roomId)) && <Card className="p-4 mb-5 space-y-2"><h2 className="font-semibold">Ocupações fora da grade visível</h2>
