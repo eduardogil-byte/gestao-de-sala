@@ -8,7 +8,6 @@ import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 test("períodos e filtros preservam navegação, seleção e temas em desktop e celular", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   const navigation = "document.querySelector('[aria-label=\"Navegação entre períodos\"]')";
-  const weekLabel = "Fevereiro · Semana 5/5 / Março · Semana 1/5";
   const screenshots = await mkdtemp(join(tmpdir(), "salagest-period-filters-"));
   try {
     await evaluate("adminTest.reset('timeline')");
@@ -69,9 +68,9 @@ test("períodos e filtros preservam navegação, seleção e temas em desktop e 
     await waitFor(`${values}.every(value => value === '')`);
 
     await evaluate("adminTest.reset('instructor')");
-    await waitFor(`${navigation}?.previousElementSibling.textContent === ${JSON.stringify(weekLabel)}`);
+    await waitFor(`${navigation}?.textContent.includes('28/02/2027 a 06/03/2027')`);
     await evaluate("document.querySelector('[aria-label=\"Próximo período\"]').click()");
-    await waitFor(`${navigation}.previousElementSibling.textContent === 'Março · Semana 2/5'`);
+    await waitFor(`${navigation}.textContent.includes('07/03/2027 a 13/03/2027')`);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
     console.log(`Capturas dos períodos e filtros: ${screenshots}`);
   } finally { await close(); }

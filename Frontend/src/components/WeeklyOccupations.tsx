@@ -4,6 +4,7 @@ import { consecutiveSlots, indexOccupations } from "../lib/roomTimeline";
 import { dateBR, hour, localDate, statusText } from "../lib/utils";
 import { weekDates } from "./BookingCalendars";
 import { Busy, Card, Empty, Notice, SectionHeading } from "./UI";
+import { todayHeading, useAgendaToday } from "./AgendaToday";
 import type { AgendaOccupation, Room, Shift } from "../types";
 
 function Activity({ item, data, onOpen }: {
@@ -32,7 +33,7 @@ function Activity({ item, data, onOpen }: {
 }
 
 export function WeeklyOccupations({ occupations, loading = false, error = "", onOpen, today = localDate(new Date()),
-  dates = weekDates(today), rooms: filteredRooms, shifts: filteredShifts, renderActivity, range, onDropSlot, adaptive = false, monthly = false, onSelectDate, selectedDate }: {
+  dates = weekDates(today), rooms: filteredRooms, shifts: filteredShifts, renderActivity, range, onDropSlot, adaptive = false, monthly = false, onSelectDate, selectedDate, openAtToday = false }: {
   occupations: AgendaOccupation[]; loading?: boolean; error?: string;
   onOpen: (item: AgendaOccupation) => void; today?: string; dates?: string[];
   rooms?: Room[]; shifts?: Shift[]; renderActivity?: (item: AgendaOccupation, continuous?: boolean) => React.ReactNode;
@@ -40,6 +41,7 @@ export function WeeklyOccupations({ occupations, loading = false, error = "", on
   range?: { from: string; to: string } | null;
   adaptive?: boolean;
   monthly?: boolean; onSelectDate?: (date: string) => void; selectedDate?: string;
+  openAtToday?: boolean;
 }) {
   const [mobileGrid, setMobileGrid] = useState(monthly);
   const [onlyRecordedDays, setOnlyRecordedDays] = useState(false);
@@ -52,22 +54,24 @@ export function WeeklyOccupations({ occupations, loading = false, error = "", on
   }
   const shifts = [...(filteredShifts ?? data.shifts)].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const failure = error || catalogError;
+  const agendaRef = useAgendaToday(openAtToday && !loading && !failure, mobileGrid);
   const listedDates = dates.filter(date => (!range || (date >= range.from && date < range.to)) &&
-    (!onlyRecordedDays || occupations.some(item => item.date === date && rooms.some(room => room.id === item.roomId))));
+    (!onlyRecordedDays || date === today || occupations.some(item => item.date === date && rooms.some(room => room.id === item.roomId))));
   return <Card className="mb-5 min-w-0 overflow-hidden">
-    <div aria-label={monthly ? "Calendário mensal" : undefined}>
+    <div ref={agendaRef} aria-label={monthly ? "Calendário mensal" : undefined}>
     <div className={adaptive ? "p-3 border-b border-line md:sr-only" : "p-4 border-b border-line"}>
       <div className={adaptive ? "sr-only" : ""}><SectionHeading title={monthly ? "Ocupações do mês" : "Ocupações da Semana"} subtitle={adaptive ? undefined : `${dateBR(dates[0])} a ${dateBR(dates[6])}`} /></div>
       {adaptive && <><div className="flex gap-2 md:hidden" role="group" aria-label={monthly ? "Formato do mês" : "Formato da semana"}>
         <button type="button" className={mobileGrid ? "btn-secondary" : "btn-primary"} aria-pressed={!mobileGrid} onClick={() => setMobileGrid(false)}>Lista por dia</button>
         <button type="button" className={mobileGrid ? "btn-primary" : "btn-secondary"} aria-pressed={mobileGrid} onClick={() => setMobileGrid(true)}>Grade</button>
-      </div>{!mobileGrid && <label className="mt-2 flex min-h-11 items-center gap-2 text-sm text-ink md:hidden"><input type="checkbox" className="h-4 w-4 accent-skybrand-600" checked={onlyRecordedDays} onChange={event => setOnlyRecordedDays(event.target.checked)} />Mostrar apenas dias com registros</label>}</>}
+      </div>{!mobileGrid && <label className="mt-2 flex min-h-11 items-center gap-2 text-sm text-ink md:hidden"><input type="checkbox" className="h-4 w-4 accent-skybrand-600" checked={onlyRecordedDays} onChange={event => setOnlyRecordedDays(event.target.checked)} />{listedDates.includes(today) ? "Ocultar outros dias sem registros" : "Mostrar apenas dias com registros"}</label>}</>}
     </div>
     {loading ? <Busy /> : failure ? <div className="p-4"><Notice message={failure} /></div> : <div className="p-4 space-y-5">
       {adaptive && !mobileGrid && <div className="space-y-4 md:hidden" aria-label={monthly ? "Lista mensal por dia" : "Lista semanal por dia"}>
         {!listedDates.length && <Empty text={onlyRecordedDays ? "Nenhum dia com registros neste período e filtros." : "Nenhum dia no período consultado."} />}
         {listedDates.map(date => <section key={date} className="border-b border-line pb-3 last:border-b-0 space-y-3">
-        <h3 className="font-semibold text-ink">{dateBR(date)}{date === today ? " · Hoje" : ""}</h3>
+        <h3 aria-current={date === today ? "date" : undefined} data-agenda-today-list={date === today ? "" : undefined}
+          className={`scroll-mt-24 font-semibold text-ink ${date === today ? "rounded-control bg-skybrand-500/10 p-2" : ""}`}>{dateBR(date)}</h3>
         {range && (date < range.from || date >= range.to) ? <p className="muted">Fora do período consultado</p> : !rooms.length ? <Empty text="Nenhum ambiente para os filtros selecionados." /> : rooms.map(room => <div key={room.id} className="space-y-2">
           <h4 className="font-semibold text-ink">{[room.code, room.name].filter(Boolean).join(" · ")}</h4>
           {shifts.map(shift => { const rows = slots.get(`${room.id}|${date}|${shift.id}`) ?? []; return <div key={shift.id} className="space-y-2 border-l-2 border-line pl-3">
@@ -84,16 +88,16 @@ export function WeeklyOccupations({ occupations, loading = false, error = "", on
           <span className="min-w-0 [overflow-wrap:anywhere]">{[room.code, room.name].filter(Boolean).join(" · ")}</span><span className="shrink-0 text-sm font-normal">{occupations.filter(item => item.roomId === room.id && dates.includes(item.date)).length} {occupations.filter(item => item.roomId === room.id && dates.includes(item.date)).length === 1 ? "ocupação" : "ocupações"} · {collapsedRooms.includes(room.id) ? "Expandir" : "Recolher"}</span>
         </button> : <span className="block p-3">{[room.code, room.name].filter(Boolean).join(" · ")}</span>}</h3>
         <div id={adaptive ? `weekly-room-${room.id}` : undefined} hidden={adaptive && collapsedRooms.includes(room.id)}>
-        <div className="overflow-x-auto" role="region" aria-label={`Grade ${monthly ? "mensal" : "semanal"} de ${room.name}`} tabIndex={0}>
+        <div className="overflow-x-auto" data-agenda-grid role="region" aria-label={`Grade ${monthly ? "mensal" : "semanal"} de ${room.name}`} tabIndex={0}>
           <table className="w-full min-w-[1150px] table-fixed text-sm" style={monthly ? { minWidth: Math.max(1150, dates.length * 144 + 96) } : undefined}>
             <caption className="sr-only">Turnos e ocupações de {room.name}</caption>
             <thead><tr><th scope="col" className="sticky left-0 z-10 bg-surface w-24 p-3 text-left text-ink">Turno</th>{dates.map(date => {
               const weekend = [0, 6].includes(new Date(`${date}T12:00:00`).getDay());
               const inside = !range || (date >= range.from && date < range.to);
-              return <th key={date} scope="col" aria-label={`${dateBR(date)}${weekend ? ", fim de semana" : ""}`} aria-current={date === today ? "date" : undefined} className={`text-left text-ink ${monthly ? "p-1" : "p-3"} ${weekend ? "bg-skybrand-500/10" : ""} ${date === today ? "ring-2 ring-inset ring-skybrand-500" : ""}`}>
+              return <th key={date} scope="col" aria-label={`${dateBR(date)}${weekend ? ", fim de semana" : ""}`} aria-current={date === today ? "date" : undefined} className={`text-left text-ink ${monthly ? "p-1" : "p-3"} ${date === today ? todayHeading : weekend ? "bg-skybrand-500/10" : ""}`}>
                 {monthly ? <button type="button" disabled={!inside} onClick={() => onSelectDate?.(date)} aria-label={`${dateBR(date)}: ver ocupações do dia${weekend ? ", fim de semana" : ""}`} aria-controls="timeline-day-details" aria-pressed={selectedDate === date}
                   className={`min-h-11 w-full rounded-control px-2 text-left font-semibold tabular-nums hover:bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 disabled:opacity-50 ${selectedDate === date ? "ring-2 ring-inset ring-skybrand-500" : ""}`}>{date.slice(8)}</button>
-                  : <>{new Date(`${date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}{date === today && <span className="block text-xs">Hoje</span>}</>}
+                  : new Date(`${date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}
               </th>;
             })}</tr></thead>
             <tbody>{shifts.map(shift => <tr key={shift.id} className="border-t border-line"><th scope="row" className="sticky left-0 z-10 bg-surface p-3 align-top text-left text-ink">{shift.name}</th>{(adaptive ? consecutiveSlots(dates, slots, room.id, shift.id, range) : dates.map(date => ({ dates: [date], items: slots.get(`${room.id}|${date}|${shift.id}`) ?? [] }))).map(group => {

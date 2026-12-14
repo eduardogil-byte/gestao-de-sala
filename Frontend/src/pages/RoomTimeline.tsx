@@ -228,7 +228,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
   useEffect(() => {
     if (!items || loading || restoredScroll.current) return;
     const frame = requestAnimationFrame(() => {
-      if (savedContext) window.scrollTo({ top: savedContext.scrollY, behavior: "instant" });
+      if (savedContext?.scrollY) window.scrollTo({ top: savedContext.scrollY, behavior: "instant" });
       restoredScroll.current = true;
     });
     return () => cancelAnimationFrame(frame);
@@ -274,10 +274,12 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
     } else goToDate(movePeriod(view, anchor, direction));
   }
   function changeView(next: TimelineView) {
+    if (next === view) return;
     if (next === "semester" && !semesterId) {
       const matching = data.semesters.find((s) => s.startDate <= anchor && s.endDate >= anchor);
       selectSemester(String((matching ?? data.semesters[0])?.id ?? ""));
     }
+    if (next !== "semester") goToDate(localDate(new Date()));
     setView(next);
   }
   function clearFilters() {
@@ -665,7 +667,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
     {error && <div className="mb-4 space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" onClick={() => setRevision(current => current + 1)}>Tentar novamente</button></div>}
     {loading && <Busy />}
     {!loading && !error && items && loadedQuery === queryKey && !catalogError && <>
-      {(view === "week" || view === "month") && <WeeklyOccupations key={view} monthly={view === "month"} onSelectDate={setSelectedDay} selectedDate={detailDate} adaptive occupations={visibleItems} dates={visibleDates} rooms={rooms} shifts={shifts} range={range} onOpen={setSelected} onDropSlot={admin ? (roomId, date, shiftId, event) => dropOn(roomId, date, shiftId, event) : undefined}
+      {(view === "week" || view === "month") && <WeeklyOccupations key={view} monthly={view === "month"} openAtToday={anchor === localDate(new Date())} onSelectDate={setSelectedDay} selectedDate={detailDate} adaptive occupations={visibleItems} dates={visibleDates} rooms={rooms} shifts={shifts} range={range} onOpen={setSelected} onDropSlot={admin ? (roomId, date, shiftId, event) => dropOn(roomId, date, shiftId, event) : undefined}
         renderActivity={(item, continuous) => <OccupationButton continuous={continuous} classLabel={data.classes.find(group => group.id === item.actualClassGroupId)?.code ?? undefined} item={item} onSelect={setSelected} onDragStart={admin && item.kind !== "Bloqueio" ? startDrag : undefined} onDragEnd={() => { setDraggingId(null); setDragTarget(""); }} dragging={draggingId === item.id} />} />}
       {view === "week" && visibleItems.some((item) => !rooms.some((room) => room.id === item.roomId)) && <Card className="p-4 mb-5 space-y-2"><h2 className="font-semibold">Ocupações fora da grade visível</h2>
         {visibleItems.filter((item) => !rooms.some((room) => room.id === item.roomId)).map((item) => <div key={item.id}><span className="text-xs text-slate-500">{dateBR(item.date)} · {item.roomName || "Ambiente não identificado"} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span><OccupationButton item={item} onSelect={setSelected} /></div>)}
