@@ -58,6 +58,15 @@ public static class ReservationRules
         DateTime start, DateTime end, string? teacherId, int? classId,
         int? exceptOccupationId = null, IReadOnlyCollection<int>? exceptOccupationIds = null)
     {
+        var conflicts = await ConflictsAsync(db, [roomId], start, end, teacherId, classId,
+            exceptOccupationId, exceptOccupationIds);
+        return conflicts.GetValueOrDefault(roomId);
+    }
+
+    internal static async Task<IReadOnlyDictionary<int, string>> ConflictsAsync(AppDbContext db,
+        IReadOnlyCollection<int> roomIds, DateTime start, DateTime end, string? teacherId, int? classId,
+        int? exceptOccupationId = null, IReadOnlyCollection<int>? exceptOccupationIds = null)
+    {
         var excludedIds = exceptOccupationIds?.ToArray();
         var occupied = await db.Occupations.Where(o => o.StartsAt < end && start < o.EndsAt
             && o.CancelledAtUtc == null && (exceptOccupationId == null || o.Id != exceptOccupationId) &&
@@ -66,17 +75,34 @@ public static class ReservationRules
         var loans = await db.Loans.Include(l => l.BookingRequest)
             .Where(l => l.Status == LoanStatus.Aprovado && ids.Contains(l.RoomOccupationId)).ToListAsync();
 
-        foreach (var item in occupied)
+        var effectiveOccupations = occupied.Select(item =>
         {
-            if (item.RoomId == roomId) return "A sala já está ocupada nesse horário";
             var loan = loans.FirstOrDefault(l => l.RoomOccupationId == item.Id);
-            var actualTeacherId = loan?.BorrowerId ?? item.TeacherId;
-            var actualClassId = loan is null ? item.ClassGroupId : loan.BookingRequest.ClassGroupId;
-            if (teacherId is not null && actualTeacherId == teacherId)
-                return "O instrutor já possui uma aula ou reserva nesse horário";
-            if (classId is not null && actualClassId == classId)
-                return "A turma já possui uma aula ou reserva nesse horário";
+            return new { item.RoomId, TeacherId = loan?.BorrowerId ?? item.TeacherId,
+                ClassId = loan is null ? item.ClassGroupId : loan.BookingRequest.ClassGroupId };
+        }).ToArray();
+        var conflicts = new Dictionary<int, string>();
+        foreach (var roomId in roomIds)
+        {
+            var match = effectiveOccupations.FirstOrDefault(item => item.RoomId == roomId ||
+                (teacherId is not null && item.TeacherId == teacherId) ||
+                (classId is not null && item.ClassId == classId));
+            if (match is not null)
+                conflicts[roomId] = match.RoomId == roomId ? "A sala já está ocupada nesse horário" :
+                    teacherId is not null && match.TeacherId == teacherId ? "O instrutor já possui uma aula ou reserva nesse horário" :
+                    "A turma já possui uma aula ou reserva nesse horário";
         }
+        if (conflicts.Count == roomIds.Count) return conflicts;
+
+        var onlineConflict = await OnlineConflictAsync(db, start, end, teacherId, classId);
+        if (onlineConflict is not null)
+            foreach (var roomId in roomIds) conflicts.TryAdd(roomId, onlineConflict);
+        return conflicts;
+    }
+
+    private static async Task<string?> OnlineConflictAsync(AppDbContext db, DateTime start, DateTime end,
+        string? teacherId, int? classId)
+    {
         if (teacherId is not null || classId is not null)
         {
             var plannedOnline = await db.Set<PlanProposalMeeting>().AsNoTracking()

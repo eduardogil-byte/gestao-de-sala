@@ -430,17 +430,19 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await evaluate("adminTest.click('Semana')");
       await waitFor("document.body.innerText.includes('Ocupações da Semana')");
       await evaluate("document.querySelector('table button[aria-label^=\"Detalhes:\"]').click()");
-      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Remanejar esta ocupação')");
-      await evaluate("adminTest.click('Remanejar esta ocupação')");
+      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Gerenciar alocação')");
+      await evaluate("adminTest.click('Gerenciar alocação')");
+      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Situação deste dia')");
+      await evaluate("adminTest.input('Data', '2027-03-02')");
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Consultar prévia')");
       await evaluate("adminTest.click('Consultar prévia')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/occupations/5/move-preview')");
-      await reply("/api/occupations/5/move-preview", { allowed: false, origin: { roomId: 10 }, destination: { roomId: 10, date: "2027-03-01", shiftId: 1 }, blocks: ["Conflito sintético"], warnings: [], technicalClassification: "Unknown", technicalFindings: [] });
+      await reply("/api/occupations/5/move-preview", { allowed: false, origin: { roomId: 10 }, destination: { roomId: 10, date: "2027-03-02", shiftId: 1 }, blocks: ["Conflito sintético"], warnings: [], technicalClassification: "Unknown", technicalFindings: [] });
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Conflito sintético')");
       assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Confirmar remanejamento').disabled"), true);
       await evaluate("adminTest.click('Consultar prévia')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/occupations/5/move-preview')");
-      await reply("/api/occupations/5/move-preview", { allowed: true, origin: { roomId: 10, startsAt: "2027-03-01T08:00:00", endsAt: "2027-03-01T12:00:00" }, destination: { roomId: 10, roomName: "Laboratório sintético", date: "2027-03-01", shiftId: 1, shiftName: "Manhã" }, blocks: [], warnings: [], technicalClassification: "Unknown", technicalFindings: [] });
+      await reply("/api/occupations/5/move-preview", { allowed: true, origin: { roomId: 10, startsAt: "2027-03-01T08:00:00", endsAt: "2027-03-01T12:00:00" }, destination: { roomId: 10, roomName: "Laboratório sintético", date: "2027-03-02", shiftId: 1, shiftName: "Manhã" }, blocks: [], warnings: [], technicalClassification: "Unknown", technicalFindings: [] });
       await waitFor("!![...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Confirmar remanejamento' && !b.disabled)");
       await evaluate("adminTest.click('Confirmar remanejamento')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/occupations/5/move')");
@@ -452,7 +454,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("document.body.innerText.includes('Ocupações da Semana')");
       await evaluate("document.querySelector('table button[aria-label^=\"Detalhes:\"]').click()");
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Detalhes da ocupação')");
-      assert.equal(await evaluate("document.querySelector('[role=dialog]')?.innerText.includes('Remanejar esta ocupação')"), false);
+      assert.equal(await evaluate("document.querySelector('[role=dialog]')?.innerText.includes('Gerenciar alocação')"), false);
       assert.equal(await evaluate("adminTest.calls.some(r => r.method !== 'GET')"), false);
     });
     await t.test("oportunidades seleciona capacidade com Enter e anuncia seleção por texto", async () => {

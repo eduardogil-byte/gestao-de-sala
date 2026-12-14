@@ -228,6 +228,7 @@ export type OccupationMovePreview = {
   blocks: string[];
   warnings: string[];
   technicalClassification: string;
+  technicalReasons?: string[];
   technicalFindings: { requirement: string; status: string; detail: string }[];
   affectedOccupationIds: number[];
 };

@@ -7,10 +7,13 @@ import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { ApiError, post, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { agendaPath, datesBetween, indexOccupations, isAgendaOccupation, movePeriod, period, summarize, weekStart, type TimelineView } from "../lib/roomTimeline";
-import { dateBR, localDate, nextDate, resultMessage } from "../lib/utils";
-import { Busy, Card, Field, Modal, Notice, Title } from "../components/UI";
+import { dateBR, localDate, nextDate, resultMessage, roomKind as roomKindName } from "../lib/utils";
+import { Busy, Card, Checkbox, ConfirmationDialog, Field, Modal, Notice, Title } from "../components/UI";
 import { AuditHistory } from "../components/AuditHistory";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { OccupationManager, RoomTransferSummary } from "../components/OccupationManager";
+import { matchesRoomSearch, RoomPickerCard, RoomPickerSearch } from "../components/RoomPickerControls";
+import { RoomChoiceFacts } from "../components/RoomChoiceFacts";
 import { isSemesterIndicators, type SemesterIndicators } from "../lib/occupancyIndicators";
 import type { AgendaOccupation, OccupationBlockMovePreview, OccupationMovePreview, User } from "../types";
 
@@ -26,11 +29,23 @@ const sourceLabels: Record<string, string> = {
   Booking: "Reserva", Schedule: "Grade", Planning: "Planejamento publicado", Block: "Bloqueio", Manual: "Registro manual",
 };
 const dayLabels: Record<string, string> = { Letivo: "Letivo", Ead: "EAD", NaoLetivo: "Não letivo" };
+type MoveRoomOption = {
+  id: number; name: string; location: string; kind: string; seats: number; code?: string | null;
+  computers: number | null; available: boolean; preview: OccupationMovePreview;
+};
 type ReversalPreview = OccupationMovePreview & { expectedLastChangeId: number; referenceChangeId: number };
 export type TimelineContext = {
   view: TimelineView; anchor: string; semesterId: string; roomId: string; roomKind: string;
   teacherId: string; classGroupId: string; shiftId: string; kind: string; selectedDay: string; scrollY: number;
 };
+
+function moveTechnicalMessage(message: string) {
+  const seats = /^Lugares: (\d+); alunos: (\d+)$/.exec(message);
+  if (seats) return "A sala tem " + seats[1] + " lugares para " + seats[2] + " alunos.";
+  const computers = /^Computadores adequados comprovados: (\d+); possíveis: \d+; necessários: (\d+);/.exec(message);
+  if (computers) return "Computadores que atendem aos requisitos: " + computers[1] + " de " + computers[2] + " necessários.";
+  return message;
+}
 
 function countLabel(count: number, singular: string, plural: string) {
   return `${count} ${count === 1 ? singular : plural}`;
@@ -106,6 +121,13 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<AgendaOccupation | null>(null);
+  const [managing, setManaging] = useState(false);
+  const managementRef = useRef<HTMLDivElement>(null);
+  const manageButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (managing) managementRef.current?.querySelector("input[type=date]")?.focus();
+    else manageButtonRef.current?.focus();
+  }, [managing]);
   const [selectedDay, setSelectedDay] = useState(savedContext?.selectedDay ?? "");
   const restoredScroll = useRef(false);
   useEffect(() => {
@@ -115,11 +137,25 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
   const [indicatorState, setIndicatorState] = useState<{ key: string; report?: SemesterIndicators; error?: string; loading?: boolean }>({ key: "" });
   const [moveItem, setMoveItem] = useState<AgendaOccupation | null>(null);
   const [moveRoomId, setMoveRoomId] = useState("");
+  const [choosingMoveRoom, setChoosingMoveRoom] = useState(false);
+  const [moveRoomSearch, setMoveRoomSearch] = useState("");
+  const [moveRoomType, setMoveRoomType] = useState("");
+  const [onlyAvailableMoveRooms, setOnlyAvailableMoveRooms] = useState(false);
+  const [moveRoomOptions, setMoveRoomOptions] = useState<MoveRoomOption[] | null>(null);
+  const [moveRoomsError, setMoveRoomsError] = useState("");
+  const [moveRoomsRetry, setMoveRoomsRetry] = useState(0);
   const [moveDate, setMoveDate] = useState("");
   const [moveShiftId, setMoveShiftId] = useState("");
+  const [editingMoveShift, setEditingMoveShift] = useState(false);
+  const moveShiftSelectRef = useRef<HTMLSelectElement>(null);
+  const moveShiftButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (editingMoveShift) moveShiftSelectRef.current?.focus();
+  }, [editingMoveShift]);
   const [moveReason, setMoveReason] = useState("");
   const [movePreview, setMovePreview] = useState<OccupationMovePreview | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
+  const [confirmingMove, setConfirmingMove] = useState(false);
   const [moveError, setMoveError] = useState("");
   const [moveSuccess, setMoveSuccess] = useState("");
   const [blockItem, setBlockItem] = useState<AgendaOccupation | null>(null);
@@ -288,20 +324,27 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
     </div>;
   }
 
-  function beginMove(item: AgendaOccupation, target?: { roomId: number; date: string; shiftId: number }) {
-    if (!admin || item.kind === "Bloqueio") return;
+  function prepareMove(item: AgendaOccupation, target?: { roomId: number; date: string; shiftId: number }) {
     previewRequest.current++;
-    setSelected(null);
-    setMoveItem(item);
     setMoveRoomId(String(target?.roomId ?? item.roomId));
+    setChoosingMoveRoom(false);
     setMoveDate(target?.date ?? item.date);
     setMoveShiftId(String(target?.shiftId ?? item.shiftId ?? ""));
+    setEditingMoveShift(false);
     setMoveReason("");
+    setConfirmingMove(false);
     setMovePreview(null);
     setMoveError("");
     setOperationError("");
     setMoveSuccess("");
-    if (target) void requestMovePreview(item, target.roomId, target.date, target.shiftId);
+  }
+  function beginMove(item: AgendaOccupation, target: { roomId: number; date: string; shiftId: number }) {
+    if (!admin || item.kind === "Bloqueio") return;
+    prepareMove(item, target);
+    setSelected(null);
+    setManaging(false);
+    setMoveItem(item);
+    void requestMovePreview(item, target.roomId, target.date, target.shiftId);
   }
   function updateMove(setter: (value: string) => void, value: string) {
     previewRequest.current++;
@@ -324,25 +367,30 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       if (requestId === previewRequest.current) setMoveBusy(false);
     }
   }
-  async function confirmMove() {
-    if (!moveItem || !movePreview?.allowed || moveBusy) return;
+  async function confirmMove(item: AgendaOccupation, acceptedTechnicalReasons?: string[]) {
+    if (!movePreview?.allowed || !previewMatches || moveBusy) return;
     setMoveBusy(true);
     setMoveError("");
     try {
-      await post(`/occupations/${moveItem.id}/move`, {
+      await post(`/occupations/${item.id}/move`, {
         roomId: Number(moveRoomId), date: moveDate, shiftId: Number(moveShiftId),
         expectedRoomId: movePreview.origin.roomId,
         expectedStartsAt: movePreview.origin.startsAt,
         expectedEndsAt: movePreview.origin.endsAt,
         confirm: true, reason: moveReason.trim() || null,
+        acceptedTechnicalReasons,
       });
       setMoveItem(null);
+      setManaging(false);
+      setSelected(null);
       setOperationError("");
       setMoveSuccess("Ocupação remanejada. O cronograma foi atualizado.");
       setRevision((value) => value + 1);
     } catch (reason) {
       setMoveItem(null);
-      setOperationError(resultMessage(reason));
+      setMovePreview(null);
+      if (managing) setMoveError(resultMessage(reason));
+      else setOperationError(resultMessage(reason));
       setRevision((value) => value + 1);
     } finally {
       setMoveBusy(false);
@@ -432,6 +480,94 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
     setDragTarget("");
     if (item) beginMove(item, { roomId, date, shiftId });
   }
+  function allocationEditor(item: AgendaOccupation) {
+    const preview = previewMatches ? movePreview : null;
+    const findings = preview?.technicalFindings.filter(finding => finding.status !== "Met") ?? [];
+    const hasSeatFinding = findings.some(finding => finding.requirement === "seats");
+    const technicalNotes = [...new Set([
+      ...findings.map(finding => finding.detail),
+      ...(preview?.technicalReasons ?? []).filter(reason => !hasSeatFinding || reason !== "Capacidade de alunos insuficiente"),
+    ].map(moveTechnicalMessage))];
+    const requiresAcceptance = !!preview?.allowed && !!preview.technicalReasons?.length;
+    const destinationRoom = data.rooms.find(room => room.id === Number(moveRoomId));
+    const destinationShift = data.shifts.find(shift => shift.id === Number(moveShiftId));
+    const changed = moveDate !== item.date || moveShiftId !== String(item.shiftId ?? "") || moveRoomId !== String(item.roomId);
+    return <fieldset className="min-w-0 space-y-3 border-b border-line pb-4">
+      <legend className="mb-2 text-sm font-semibold text-ink">Alterar alocação</legend>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Data"><input type="date" className="field" value={moveDate} disabled={moveBusy} onChange={(event) => updateMove(setMoveDate, event.target.value)} /></Field>
+        {editingMoveShift ? <Field label="Turno">
+          <select ref={moveShiftSelectRef} className="field" value={moveShiftId} disabled={moveBusy} onChange={event => {
+            updateMove(setMoveShiftId, event.target.value);
+            setEditingMoveShift(false);
+            requestAnimationFrame(() => moveShiftButtonRef.current?.focus());
+          }}>
+            <option value="" disabled>Selecione um turno</option>
+            {data.shifts.map(shift => <option key={shift.id} value={shift.id}>
+              {shift.name} · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}
+            </option>)}
+          </select>
+        </Field> : <div className="min-w-0">
+          <span className="field-label">Turno</span>
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2">
+            <p className="text-sm text-ink">{destinationShift ? <><strong>{destinationShift.name}</strong> · {destinationShift.startsAt.slice(0, 5)}–{destinationShift.endsAt.slice(0, 5)}</> : "Turno não identificado"}</p>
+            {(destinationShift ? data.shifts.length > 1 : data.shifts.length > 0) &&
+              <button ref={moveShiftButtonRef} type="button" className="btn-quiet" disabled={moveBusy} onClick={() => setEditingMoveShift(true)}>Alterar turno</button>}
+          </div>
+        </div>}
+      </div>
+      <div className="space-y-2">
+        <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={moveBusy || !moveDate || !moveShiftId} onClick={() => { setMoveRoomSearch(""); setMoveRoomType(""); setOnlyAvailableMoveRooms(false); setMoveRoomOptions(null); setMoveRoomsError(""); setChoosingMoveRoom(true); }}>{preview && !preview.allowed ? "Escolher outra sala" : "Escolher sala"}</button>
+        {destinationRoom && destinationRoom.id !== item.roomId && <RoomTransferSummary from={item.roomName} to={destinationRoom.name} />}
+      </div>
+      <Field label="Motivo (opcional)"><input className="field" maxLength={500} value={moveReason} disabled={moveBusy} onChange={(event) => setMoveReason(event.target.value)} /></Field>
+      {moveError && <Notice message={moveError} />}
+      {moveBusy && <p role="status">Processando...</p>}
+      {preview && <div role="status" className="space-y-2 rounded-control border border-line bg-canvas p-4">
+        <p className="font-semibold text-ink">{!preview.allowed ? "Não é possível usar este destino" : requiresAcceptance ? "A sala tem avisos técnicos" : "Destino disponível"}</p>
+        <p>{preview.destination.roomName} · {dateBR(preview.destination.date)} · {preview.destination.shiftName}</p>
+        {(preview.blocks.length > 0 || technicalNotes.length > 0) && <ul className="list-disc space-y-1 pl-5">
+          {preview.blocks.filter(block => !technicalNotes.length || block !== "A sala não atende aos requisitos técnicos da atividade.")
+            .map(block => <li key={block}>{block}</li>)}
+          {technicalNotes.map(note => <li key={note}>{note}</li>)}
+        </ul>}
+        {preview.allowed && preview.technicalClassification === "Unknown" &&
+          <p className="text-muted-ink">A compatibilidade técnica detalhada não pôde ser verificada.</p>}
+      </div>}
+      <div className="flex flex-wrap gap-2 justify-end">
+        {!managing && <button type="button" className="btn-secondary" disabled={moveBusy} onClick={() => { previewRequest.current++; setMoveItem(null); }}>Cancelar</button>}
+        <button type="button" className="btn-secondary" disabled={moveBusy || !moveRoomId || !moveDate || !moveShiftId || !changed} onClick={() => void requestMovePreview(item, Number(moveRoomId), moveDate, Number(moveShiftId))}>Consultar prévia</button>
+        <button type="button" className="btn-primary" disabled={moveBusy || !preview?.allowed} onClick={() => {
+          if (requiresAcceptance) setConfirmingMove(true);
+          else void confirmMove(item);
+        }}>{requiresAcceptance ? "Revisar e aceitar avisos" : "Confirmar remanejamento"}</button>
+      </div>
+    </fieldset>;
+  }
+
+  const roomPickerItem = managing ? selected : moveItem;
+  const roomPickerOccupationId = roomPickerItem?.id;
+  useEffect(() => {
+    if (!choosingMoveRoom || roomPickerOccupationId == null || !moveDate || !moveShiftId) return;
+    let active = true;
+    post<MoveRoomOption[]>("/occupations/" + roomPickerOccupationId + "/move-room-options", {
+      date: moveDate, shiftId: Number(moveShiftId),
+    }).then(options => {
+      if (active) setMoveRoomOptions(options);
+    }).catch(error => {
+      if (active) setMoveRoomsError(resultMessage(error));
+    });
+    return () => { active = false; };
+  }, [choosingMoveRoom, roomPickerOccupationId, moveDate, moveShiftId, moveRoomsRetry]);
+  const moveRooms = moveRoomOptions ?? [];
+  const recommendedRoom = moveRooms.find(room => room.preview.allowed && !room.preview.technicalReasons?.length && room.preview.technicalClassification === "Compatible")
+    ?? moveRooms.find(room => room.preview.allowed && !room.preview.technicalReasons?.length);
+  const moveRoomKinds = [...new Set(moveRooms.map(room => room.kind).filter(Boolean))];
+  const filteredMoveRooms = moveRooms.filter(room => (!moveRoomType || room.kind === moveRoomType) &&
+    (!onlyAvailableMoveRooms || room.available) &&
+    matchesRoomSearch([room.code, room.name, room.location].filter(Boolean).join(" "), moveRoomSearch))
+    .sort((a, b) => Number(b.preview.allowed) - Number(a.preview.allowed) ||
+      Number(b.id === recommendedRoom?.id) - Number(a.id === recommendedRoom?.id) || Number(b.available) - Number(a.available));
   const semesterFilter = (
     <TimelineFilterField label="Semestre"><select className="field" value={semesterId} onChange={e => selectSemester(e.target.value)}>
       <option value="" disabled={view === "semester"}>{view === "semester" ? "Selecione um semestre" : "Todos"}</option>{data.semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -551,7 +687,31 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
         })}
       </div>}
     </>}
-    {selected && <Modal title="Detalhes da ocupação" onClose={() => setSelected(null)}>
+    {selected && <Modal title={managing ? "Gerenciar alocação" : "Detalhes da ocupação"} onClose={() => { if (!moveBusy) { setManaging(false); setSelected(null); } }}>
+      {managing ? <>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          {[
+            ["Turma", selected.actualClassGroupName],
+            ["Ambiente", selected.roomName],
+            ["Data", dateBR(selected.date)],
+            ["Turno", selected.shiftName ? selected.shiftName + " · " + selected.startsAt.slice(11, 16) + "–" + selected.endsAt.slice(11, 16) : "Não identificado"],
+          ].map(([label, value]) => <div key={label} className="min-w-0">
+            <dt className="font-semibold text-ink">{label}</dt>
+            <dd className="[overflow-wrap:anywhere]">{value || "Não informada"}</dd>
+          </div>)}
+        </dl>
+        <div ref={managementRef} className="mt-5 border-t border-line pt-5">
+          <OccupationManager key={selected.id} occ={selected} allocationEditor={allocationEditor(selected)} allocationBusy={moveBusy} actions={
+            <button type="button" className="btn-secondary" disabled={moveBusy} onClick={() => setManaging(false)}>Voltar aos detalhes</button>
+          } onSaved={async () => {
+            setManaging(false);
+            setSelected(null);
+            setMoveSuccess("Alocação atualizada.");
+            setOperationError("");
+            setRevision(value => value + 1);
+          }} />
+        </div>
+      </> : <>
       <dl className="grid gap-3 rounded-lg border border-line bg-canvas p-4 text-sm sm:grid-cols-2">
         {([
           ["Ambiente", selected.roomName], ["Data", dateBR(selected.date)],
@@ -572,9 +732,10 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       ] as [string, string][]).map(([label, value]) => <div key={label} className="min-w-0"><dt className="font-semibold text-muted-ink">{label}</dt><dd className="text-ink [overflow-wrap:anywhere]">{value}</dd></div>)}</dl></details>
       {(admin || selected.originalTeacherId === user.id) && <details className="mt-4 border-t border-line pt-2"><summary className="cursor-pointer py-3 font-semibold text-ink">Histórico de alterações</summary><AuditHistory type="Occupation" id={selected.id} onReverse={admin ? (changeId, action) => void beginReversal(selected, changeId, action) : undefined} /></details>}
       {admin && selected.kind !== "Bloqueio" && <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" className="btn-primary" onClick={() => beginMove(selected)}>Remanejar esta ocupação</button>
+        <button ref={manageButtonRef} type="button" className="btn-primary" onClick={() => { prepareMove(selected); setManaging(true); }}>Gerenciar alocação</button>
         {selected.planProposalId != null && <button type="button" className="btn-secondary" onClick={() => beginBlockMove(selected)}>Remanejar bloco completo</button>}
       </div>}
+      </>}
     </Modal>}
     {reversal && <Modal title={reversal.action === "undo" ? "Desfazer movimentação" : "Refazer movimentação"} onClose={() => { if (!reversalBusy) setReversal(null); }}>
       <div className="space-y-3 text-sm">
@@ -637,37 +798,61 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
           </button>
         </div>
       </div>
-    </Modal>}    {moveItem && <Modal title="Remanejar ocupação" onClose={() => { if (!moveBusy) { previewRequest.current++; setMoveItem(null); } }}>
+    </Modal>}
+    {moveItem && <Modal title="Alterar ambiente, data ou turno" onClose={() => { if (!moveBusy) { previewRequest.current++; setMoveItem(null); } }}>
       <div className="space-y-4 text-sm">
         <p><strong>{moveItem.actualTeacherName ?? "Instrutor não informado"}</strong>{moveItem.actualClassGroupName ? ` · ${moveItem.actualClassGroupName}` : ""}</p>
         <p><strong>Origem:</strong> {moveItem.roomName} · {dateBR(moveItem.date)} · {moveItem.shiftName ?? "Turno não identificado"}</p>
-        <div className="grid sm:grid-cols-3 gap-3">
-          <Field label="Novo ambiente"><select className="field" value={moveRoomId} disabled={moveBusy} onChange={(event) => updateMove(setMoveRoomId, event.target.value)}>
-            {data.rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
-          </select></Field>
-          <Field label="Nova data"><input type="date" className="field" value={moveDate} disabled={moveBusy} onChange={(event) => updateMove(setMoveDate, event.target.value)} /></Field>
-          <Field label="Novo turno"><select className="field" value={moveShiftId} disabled={moveBusy} onChange={(event) => updateMove(setMoveShiftId, event.target.value)}>
-            <option value="">Selecione</option>{data.shifts.map((shift) => <option key={shift.id} value={shift.id}>{shift.name}</option>)}
-          </select></Field>
+        {allocationEditor(moveItem)}
+      </div>
+    </Modal>}
+    {confirmingMove && roomPickerItem && movePreview?.technicalReasons?.length ? <ConfirmationDialog options={{
+      title: "Confira os avisos da sala",
+      message: ["Confira os avisos antes de confirmar a mudança desta ocupação.", "",
+        ...[...new Set(movePreview.technicalReasons.map(reason =>
+          moveTechnicalMessage(reason === "Capacidade de alunos insuficiente"
+            ? movePreview.technicalFindings.find(finding => finding.requirement === "seats")?.detail ?? reason
+            : reason)))].map(reason => "• " + reason),
+      ].join("\n"),
+      confirmLabel: "Aceitar avisos e confirmar",
+    }} onAnswer={accepted => {
+      setConfirmingMove(false);
+      if (accepted) void confirmMove(roomPickerItem, movePreview.technicalReasons);
+    }} /> : null}
+    {choosingMoveRoom && roomPickerItem && <Modal title="Escolher sala" width="max-w-4xl" onClose={() => setChoosingMoveRoom(false)}>
+      <div className="space-y-5">
+        <div className="space-y-1 rounded-panel border border-line bg-canvas p-4 text-sm">
+          <h3 className="break-words font-semibold text-ink">{roomPickerItem.actualClassGroupName || roomPickerItem.description}</h3>
+          <p className="text-muted-ink">{moveDate ? dateBR(moveDate) : "Data não selecionada"} · {data.shifts.find(shift => String(shift.id) === moveShiftId)?.name ?? "Turno não selecionado"}</p>
         </div>
-        <Field label="Motivo (opcional)"><input className="field" maxLength={500} value={moveReason} disabled={moveBusy} onChange={(event) => setMoveReason(event.target.value)} /></Field>
-        {moveError && <Notice message={moveError} />}
-        {moveBusy && <p role="status">Processando...</p>}
-        {movePreview && previewMatches && <div className="rounded-xl border border-slate-200 p-4 space-y-2">
-          <p className="font-semibold">Prévia · {movePreview.allowed ? "Movimentação permitida" : "Movimentação impedida"}</p>
-          <p>Destino: {movePreview.destination.roomName} · {dateBR(movePreview.destination.date)} · {movePreview.destination.shiftName}</p>
-          <p>Registros afetados: somente esta ocupação.</p>
-          {movePreview.technicalClassification === "Compatible" && <p>Compatibilidade técnica comprovada.</p>}
-          {movePreview.technicalClassification === "Unknown" && <p>Compatibilidade técnica detalhada não comprovada.</p>}
-          {movePreview.blocks.map((block) => <p key={block} className="text-rose-700">Impedimento: {block}</p>)}
-          {movePreview.warnings.map((warning) => <p key={warning} className="text-amber-800">Atenção: {warning}</p>)}
-          {movePreview.technicalFindings.filter((finding) => finding.status !== "Met").map((finding) => <p key={finding.requirement} className="text-slate-600">{finding.detail}</p>)}
+        {moveRooms.length > 0 && <RoomPickerSearch search={moveRoomSearch} onSearch={setMoveRoomSearch}
+          type={moveRoomType} onType={setMoveRoomType} kinds={moveRoomKinds} extraFilterCount={Number(onlyAvailableMoveRooms)}
+          extraFilters={<Checkbox label="Com disponibilidade neste horário" checked={onlyAvailableMoveRooms} onChange={setOnlyAvailableMoveRooms} />} />}
+        {moveRoomsError ? <div className="space-y-2">
+          <Notice message={moveRoomsError} />
+          <button type="button" className="btn-secondary" onClick={() => { setMoveRoomsError(""); setMoveRoomsRetry(value => value + 1); }}>Tentar novamente</button>
+        </div> : moveRoomOptions === null && <p role="status" className="text-sm text-muted-ink">Consultando disponibilidade…</p>}
+        <div className="grid gap-3 sm:grid-cols-2" aria-label="Ambientes para remanejamento">
+          {filteredMoveRooms.map(room => <RoomPickerCard key={room.id} name={room.name} code={room.code}
+            selected={room.id === Number(moveRoomId)} recommended={room.id === recommendedRoom?.id} onSelect={() => {
+              setChoosingMoveRoom(false);
+              updateMove(setMoveRoomId, String(room.id));
+              if (room.id !== roomPickerItem.roomId || moveDate !== roomPickerItem.date || Number(moveShiftId) !== roomPickerItem.shiftId)
+                void requestMovePreview(roomPickerItem, room.id, moveDate, Number(moveShiftId));
+              else setMovePreview(room.preview);
+            }}>
+            <RoomChoiceFacts location={[roomKindName(room.kind), room.location].filter(Boolean).join(" · ")} seats={room.seats}
+              computers={room.computers} free={room.available}
+              availability={room.available ? "Livre na data e no turno" : "Indisponível para este remanejamento"}
+              warning={moveTechnicalMessage(room.preview.blocks[0] ?? room.preview.technicalFindings.find(finding => finding.status !== "Met")?.detail
+                ?? room.preview.technicalReasons?.[0] ?? (room.preview.technicalClassification === "Unknown" ? "Compatibilidade técnica detalhada não comprovada" : "")) || undefined} />
+          </RoomPickerCard>)}
+        </div>
+        {moveRoomOptions?.length === 0 && <p role="status" className="text-sm text-muted-ink">Nenhuma sala cadastrada.</p>}
+        {moveRooms.length > 0 && !filteredMoveRooms.length && <div className="space-y-2">
+          <p role="status" className="text-sm text-muted-ink">Nenhum ambiente corresponde aos filtros.</p>
+          <button type="button" className="btn-secondary min-h-11" onClick={() => { setMoveRoomSearch(""); setMoveRoomType(""); setOnlyAvailableMoveRooms(false); }}>Limpar filtros</button>
         </div>}
-        <div className="flex flex-wrap gap-2 justify-end">
-          <button type="button" className="btn-secondary" disabled={moveBusy} onClick={() => { previewRequest.current++; setMoveItem(null); }}>Cancelar</button>
-          <button type="button" className="btn-secondary" disabled={moveBusy || !moveRoomId || !moveDate || !moveShiftId} onClick={() => void requestMovePreview(moveItem, Number(moveRoomId), moveDate, Number(moveShiftId))}>Consultar prévia</button>
-          <button type="button" className="btn-primary" disabled={moveBusy || !movePreview?.allowed || !previewMatches} onClick={() => void confirmMove()}>Confirmar remanejamento</button>
-        </div>
       </div>
     </Modal>}
   </>;

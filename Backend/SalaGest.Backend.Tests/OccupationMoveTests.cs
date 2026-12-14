@@ -451,16 +451,67 @@ public sealed class OccupationMoveTests
     }
 
     [Fact]
-    public async Task CalendarAndTechnicalRequirementsBlockPedagogicalMove()
+    public async Task RoomOptionsApplyTheSameAvailabilityAndRequirementsAsThePreview()
+    {
+        await using var host = await Host.CreateAsync();
+        var manualPath = $"/api/occupations/{host.ManualId}/move-room-options";
+        var currentDate = new DateOnly(2027, 3, 2);
+        var input = new OccupationMoveRoomOptionsInput(currentDate, host.MorningId);
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsJsonAsync(manualPath, input)).StatusCode);
+        host.AsAdmin();
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync(manualPath, input with { ShiftId = 0 })).StatusCode);
+
+        async Task<System.Text.Json.JsonElement> Option(string path, OccupationMoveRoomOptionsInput request, int roomId)
+        {
+            var response = await host.Client.PostAsJsonAsync(path, request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var rooms = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            return rooms.EnumerateArray().Single(room => room.GetProperty("id").GetInt32() == roomId);
+        }
+
+        var free = await Option(manualPath, input, host.RoomBId);
+        Assert.True(free.GetProperty("available").GetBoolean());
+        Assert.True(free.GetProperty("preview").GetProperty("allowed").GetBoolean());
+        var busy = await Option(manualPath, input with { Date = new(2027, 3, 3) }, host.RoomBId);
+        Assert.False(busy.GetProperty("available").GetBoolean());
+        Assert.False(busy.GetProperty("preview").GetProperty("allowed").GetBoolean());
+
+        var pedagogicalDate = new DateOnly(2027, 3, 15);
+        var small = await Option($"/api/occupations/{host.PedagogicalId}/move-room-options",
+            new OccupationMoveRoomOptionsInput(pedagogicalDate, host.MorningId), host.SmallRoomId);
+        var preview = await host.Preview(host.PedagogicalId, host.SmallRoomId, pedagogicalDate, host.MorningId);
+        Assert.True(small.GetProperty("available").GetBoolean());
+        Assert.True(small.GetProperty("preview").GetProperty("allowed").GetBoolean());
+        Assert.NotEmpty(small.GetProperty("preview").GetProperty("technicalReasons").EnumerateArray());
+        Assert.Equal(preview.GetProperty("technicalClassification").GetString(),
+            small.GetProperty("preview").GetProperty("technicalClassification").GetString());
+    }
+
+    [Fact]
+    public async Task CalendarBlocksPedagogicalMoveAndTechnicalWarningsRequireCurrentAcceptance()
     {
         await using var host = await Host.CreateAsync();
         var holiday = await host.Preview(host.PedagogicalId, host.RoomBId, new(2027, 3, 19), host.MorningId);
         Assert.Contains("Calendário", holiday.GetProperty("blocks").ToString());
         var incompatible = await host.Preview(host.PedagogicalId, host.SmallRoomId, new(2027, 3, 15), host.MorningId);
         Assert.Equal("Incompatible", incompatible.GetProperty("technicalClassification").GetString());
-        Assert.Contains("Compatibilidade", incompatible.GetProperty("blocks").ToString());
+        Assert.True(incompatible.GetProperty("allowed").GetBoolean());
+        var date = new DateOnly(2027, 3, 15);
+        var reasons = incompatible.GetProperty("technicalReasons").EnumerateArray().Select(reason => reason.GetString()!).ToList();
+        Assert.NotEmpty(reasons);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Confirm(host.PedagogicalId, incompatible,
+            host.SmallRoomId, date, host.MorningId)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Confirm(host.PedagogicalId, incompatible,
+            host.SmallRoomId, date, host.MorningId, acceptedTechnicalReasons: ["Aviso desatualizado"])).StatusCode);
         var wrongAssignment = await host.Preview(host.PedagogicalId, host.RoomBId, new(2027, 3, 16), host.MorningId);
         Assert.Contains("atribuição", wrongAssignment.GetProperty("blocks").ToString());
+        Assert.Equal(HttpStatusCode.OK, (await host.Confirm(host.PedagogicalId, incompatible,
+            host.SmallRoomId, date, host.MorningId, acceptedTechnicalReasons: reasons)).StatusCode);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var change = await db.OccupationChanges.SingleAsync(row => row.RoomOccupationId == host.PedagogicalId);
+        Assert.All(reasons, reason => Assert.Contains(reason, change.Details));
     }
 
     [Fact]
@@ -918,13 +969,13 @@ public sealed class OccupationMoveTests
             return await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         }
         public Task<HttpResponseMessage> Confirm(int id, System.Text.Json.JsonElement preview,
-            int roomId, DateOnly date, int shiftId, string? reason = null, bool confirm = true)
+            int roomId, DateOnly date, int shiftId, string? reason = null, bool confirm = true, List<string>? acceptedTechnicalReasons = null)
         {
             var origin = preview.GetProperty("origin");
             return Client.PostAsJsonAsync($"/api/occupations/{id}/move", new OccupationMoveConfirmInput(
                 roomId, date, shiftId, origin.GetProperty("roomId").GetInt32(),
                 origin.GetProperty("startsAt").GetDateTime(), origin.GetProperty("endsAt").GetDateTime(),
-                confirm, reason));
+                confirm, reason, acceptedTechnicalReasons));
         }
         public async Task<System.Text.Json.JsonElement> BlockPreview(int id, int roomId, DateOnly startDate)
         {

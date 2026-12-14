@@ -1,10 +1,11 @@
 namespace SalaGest.Api.Contracts;
 
 public record OccupationMovePreviewInput(int RoomId, DateOnly Date, int ShiftId);
+public record OccupationMoveRoomOptionsInput(DateOnly Date, int ShiftId);
 
 public record OccupationMoveConfirmInput(int RoomId, DateOnly Date, int ShiftId,
     int ExpectedRoomId, DateTime ExpectedStartsAt, DateTime ExpectedEndsAt,
-    bool Confirm, string? Reason = null);
+    bool Confirm, string? Reason = null, List<string>? AcceptedTechnicalReasons = null);
 
 public record OccupationMoveSlot(int RoomId, string RoomName, DateOnly Date,
     int? ShiftId, string? ShiftName, DateTime StartsAt, DateTime EndsAt);
@@ -12,7 +13,8 @@ public record OccupationMoveSlot(int RoomId, string RoomName, DateOnly Date,
 public record OccupationMovePreview(int OccupationId, OccupationMoveSlot Origin,
     OccupationMoveSlot Destination, bool Allowed, IReadOnlyList<string> Blocks,
     IReadOnlyList<string> Warnings, string TechnicalClassification,
-    IReadOnlyList<RequirementFinding> TechnicalFindings, int[] AffectedOccupationIds);
+    IReadOnlyList<RequirementFinding> TechnicalFindings, int[] AffectedOccupationIds,
+    IReadOnlyList<string> TechnicalReasons);
 
 public record OccupationBlockMoveInput(int RoomId, DateOnly StartDate);
 public record OccupationBlockMoveConfirmInput(int RoomId, DateOnly StartDate,

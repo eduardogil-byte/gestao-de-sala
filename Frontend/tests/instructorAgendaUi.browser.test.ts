@@ -57,7 +57,7 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
     await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     await evaluate("adminTest.click('Aceitar avisos e transferir')");
     await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/room')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:12,notifyTeachers:true,consecutiveOccupationIds:[5,6,7],acceptedTechnicalReasons:['Capacidade de alunos insuficiente']});
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:12,consecutiveOccupationIds:[5,6,7],acceptedTechnicalReasons:['Capacidade de alunos insuficiente']});
     await evaluate("adminTest.reply('/api/occupations/5/room',{error:'A sala ficou ocupada em 05/03/2027. Nenhuma reserva foi alterada.'},409)");
     await waitFor("document.querySelector('[role=alert]')?.textContent.includes('Nenhuma reserva foi alterada')");
     assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Gerenciar alocação')"),true);
@@ -130,7 +130,7 @@ test("gerenciamento na minha agenda transfere sala e preserva data, filtros e pe
     await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     await evaluate("adminTest.click('Transferir sala')");
     await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/room')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:11,notifyTeachers:true});
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:11});
     await evaluate("adminTest.reply('/api/occupations/5/room',{error:'A sala foi ocupada por outra reserva.'},409)");
     await waitFor("document.querySelector('[role=alert]')?.textContent.includes('A sala foi ocupada')");
     assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Gerenciar alocação')"),true);
