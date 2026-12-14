@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Plus, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { ApiError, post, read } from "../../lib/api";
 import { Field, Modal, useConfirmation } from "../UI";
 import { InfoTooltip } from "../InfoTooltip";
@@ -16,7 +16,7 @@ type Resource = { resourceCatalogItemId: number; quantity: number };
 type InheritedCapabilityNeed = { roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null;
   minRamGb: number | null; resources: { name: string; quantity: number }[]; software: { softwareId: number; requiredLicenses: number | null }[] };
 type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[]; inheritedNeeds?: InheritedCapabilityNeed | null };
-type Option = { id: number; classGroupId: number; className: string; unitName: string; plannedHours: number | null;
+type Option = { id: number; classGroupId: number; curricularUnitId: number; className: string; unitName: string; plannedHours: number | null;
   weekday: number | null; isEad: boolean; flexibleEad?: boolean; pedagogicalHours?: number; capabilities: Capability[]; resources?: Resource[];
   assignmentNeeds?: Need; nextStartDate?: string | null; alreadyPlannedHours?: number };
 type ComputerRequirements = Pick<Need, "needsStudentComputers" | "minTier" | "minRamGb" | "softwareIds"> & { studentsPerComputer: number };
@@ -33,6 +33,21 @@ export type PlanningEdit = Partial<ComputerRequirements> & { id: number; assignm
   workloadHours?: number | null; startDate: string; weekdaysMask?: number | null; roomId: number | null;
   resources?: Resource[]; useResourceOverrides?: boolean; localCapabilityDescription?: string | null; selectedDates?: string[] | null;
   rejectionReason?: string | null };
+type SavedCapability = { id: number; classGroupId: number; curricularUnitId: number | null; status: string;
+  curricularCapabilityId: number | null; registeredCapabilityId?: number | null;
+  capabilityName?: string | null; localCapabilityDescription?: string | null; workloadHours?: number | null;
+  roomId: number | null; roomName: string; shiftName: string; startDate: string; endDate: string;
+  selectedDates?: string[] | null; weekdaysMask?: number | null; isEad?: boolean; flexibleEad?: boolean };
+const weekdayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const capabilityDescriptionKey = (description: string) => description.trim().replace(/\s+/g, " ").toUpperCase();
+const savedCapabilityName = (item: SavedCapability) => item.localCapabilityDescription || item.capabilityName || `Capacidade da proposta ${item.id}`;
+const savedRoomName = (item: SavedCapability) => item.isEad ? "EAD · sem sala" : item.roomId == null ? "Sala não informada" : item.roomName;
+const dateRange = (start: string, end: string) => start === end ? dateLabel(start) : `${dateLabel(start)} a ${dateLabel(end)}`;
+const lessonDays = (dates: string[]) => weekdayNames.filter((_, day) =>
+  dates.some(date => new Date(`${date}T12:00:00`).getDay() === day)).join(" · ");
+const confirmedForUnit = (items: SavedCapability[], option: Option) => items.filter(item =>
+  item.classGroupId === option.classGroupId && item.curricularUnitId === option.curricularUnitId &&
+  (item.status === "Aprovada" || item.status === "Publicada"));
 
 export function ProposalRejectionReason({ reason }: { reason?: string | null }) {
   return reason ? <section className="space-y-1 rounded-panel border border-line bg-canvas p-4 text-ink">
@@ -41,8 +56,9 @@ export function ProposalRejectionReason({ reason }: { reason?: string | null }) 
   </section> : null;
 }
 
-export function PlanningComposer({ planId, semester, editing, onSaved, onCancel }: {
-  planId: number; semester: Semester; editing?: PlanningEdit | null; onSaved: (submitted: boolean) => Promise<void>; onCancel: () => void;
+export function PlanningComposer({ planId, semester, editing, savedCapabilities, onSaved, onCancel }: {
+  planId: number; semester: Semester; editing?: PlanningEdit | null; savedCapabilities: SavedCapability[];
+  onSaved: (submitted: boolean) => Promise<void>; onCancel: () => void;
 }) {
   const { data } = useData();
   const confirm = useConfirmation();
@@ -76,13 +92,14 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   const [resourceEditor, setResourceEditor] = useState<{ capabilityId: number; index: number; resourceId: string; quantity: string } | null>(null);
   const [resourceError, setResourceError] = useState("");
   const [capabilityDraft, setCapabilityDraft] = useState<Line | null>(null);
-  const [reviewDetailId, setReviewDetailId] = useState<number | null>(null);
+  const [detailSelection, setDetailSelection] = useState<{ id: number; source: "review" | "saved" } | null>(null);
   const [capabilityError, setCapabilityError] = useState("");
   const errorRef = useRef<HTMLDivElement>(null);
   const addCapabilityButton = useRef<HTMLButtonElement>(null);
   const generation = useRef(0);
   const active = useRef(true);
   const option = options.find(o => String(o.id) === assignmentId);
+  const confirmedCapabilities = option ? confirmedForUnit(savedCapabilities, option) : [];
   const classes = [...new Map(options.map(o => [o.classGroupId, o.className])).entries()];
   useEffect(() => {
     active.current = true;
@@ -135,7 +152,11 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
     if (item) { setClassId(String(item.classGroupId)); setMask(1 << (item.weekday ?? 1));
       if (item.nextStartDate) setStartDate(item.nextStartDate <= semester.endDate ? item.nextStartDate : semester.endDate);
     }
-    setLines(item?.capabilities.map(c => ({ capabilityId: c.id, hours: c.requiredHours, startDate: firstDate, roomId: null,
+    const confirmed = item ? confirmedForUnit(savedCapabilities, item) : [];
+    const confirmedIds = new Set(confirmed.flatMap(capability => [capability.curricularCapabilityId, capability.registeredCapabilityId]));
+    const confirmedNames = new Set(confirmed.map(capability => capabilityDescriptionKey(capability.localCapabilityDescription ?? capability.capabilityName ?? "")));
+    setLines(item?.capabilities.filter(c => !confirmedIds.has(c.id) && !confirmedNames.has(capabilityDescriptionKey(c.description)))
+      .map(c => ({ capabilityId: c.id, hours: c.requiredHours, startDate: firstDate, roomId: null,
       ...defaultComputerRequirements, resources: (c.resources ?? []).map(r => ({ ...r })),
       weekdaysMask: 1 << (item.weekday ?? 1), useResourceOverrides: true })) ?? []);
   }
@@ -220,10 +241,27 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
   };
   const calendarLine = capabilityDraft?.capabilityId === calendarId ? capabilityDraft : lines.find(line => line.capabilityId === calendarId);
   const roomLine = preview?.lines.find(line => line.capabilityId === roomPickerId);
-  const reviewDetail = preview?.lines.find(line => line.capabilityId === reviewDetailId);
+  const reviewDetail = detailSelection?.source === "review" ? preview?.lines.find(line => line.capabilityId === detailSelection.id) : undefined;
+  const savedDetail = detailSelection?.source === "saved" ? confirmedCapabilities.find(item => item.id === detailSelection.id) : undefined;
   const selectedRoom = (line: Prepared) => line.rooms.find(room => room.id === lines.find(row => row.capabilityId === line.capabilityId)?.roomId);
   const preparedDays = (line: Prepared) => line.flexibleEad ? "Sem horário fixo" :
-    ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => line.dates.some(item => new Date(`${item.date}T12:00:00`).getDay() === day)).join(" · ") || "Dias não definidos";
+    lessonDays(line.dates.map(item => item.date)) || "Dias não definidos";
+  const savedDates = savedDetail?.selectedDates ?? [];
+  const reviewRoom = reviewDetail && selectedRoom(reviewDetail);
+  const detail = reviewDetail ? {
+    name: reviewDetail.capabilityName, hours: reviewDetail.hours, meetings: reviewDetail.flexibleEad ? null : reviewDetail.meetings,
+    days: preparedDays(reviewDetail), dates: reviewDetail.flexibleEad ? [] : reviewDetail.dates,
+    period: reviewDetail.flexibleEad ? null : dateRange(reviewDetail.startDate, reviewDetail.endDate),
+    room: reviewDetail.isEad ? "EAD · sem sala" : reviewRoom?.name ?? "Nenhuma sala disponível",
+  } : savedDetail ? {
+    name: savedCapabilityName(savedDetail), hours: savedDetail.workloadHours,
+    meetings: !savedDetail.flexibleEad && savedDates.length > 0 ? savedDates.length : null,
+    days: savedDetail.flexibleEad ? "Sem horário fixo" : lessonDays(savedDates) ||
+      weekdayNames.filter((_, day) => ((savedDetail.weekdaysMask ?? 0) & (1 << day)) !== 0).join(" · "),
+    dates: savedDetail.flexibleEad ? [] : savedDates.map(date => ({ date, hours: null })),
+    period: savedDetail.flexibleEad ? null : dateRange(savedDetail.startDate, savedDetail.endDate),
+    room: savedRoomName(savedDetail),
+  } : null;
   function closeCalendar() { calendarRequest.current++; setCalendarId(null); }
   async function openCalendar(line: Line) {
     if (!option) return;
@@ -357,9 +395,22 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
         {option && <>
           <div className="planning-workload-summary"><p><strong>{formatNumber(lines.reduce((sum, l) => sum + (Number(l.hours) || 0), 0))} h</strong> de {option.plannedHours ?? "—"} h · {option.alreadyPlannedHours ?? 0} h já planejadas{option.isEad && " · EAD sem sala"}</p>
             <InfoTooltip label="Sobre a distribuição da CH">A ordem da lista orienta as sugestões de datas. Use 0 h para planejar uma capacidade depois. A duração dos encontros segue o turno, e o último pode ser mais curto.</InfoTooltip></div>
-          {datesError && <p role="alert" className="course-error">{datesError}</p>}
-          {!lines.length && <p className="academic-note">Esta UC ainda não tem capacidades. Adicione uma para começar.</p>}
           <div className="planning-capability-list" role="region" aria-label="Capacidades planejadas" tabIndex={0}>
+          {datesError && <p role="alert" className="course-error col-span-full">{datesError}</p>}
+          {confirmedCapabilities.length > 0 && <details key={`${option.classGroupId}:${option.curricularUnitId}`} className="group col-start-1 min-w-0 rounded-panel border border-line bg-surface px-3">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-control py-2 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
+              Aprovadas e publicadas ({confirmedCapabilities.length})<ChevronDown size={16} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <ul className="space-y-2 pb-3">
+              {confirmedCapabilities.map(item => <li key={item.id} className="planning-review-capability">
+                <button type="button" className="planning-review-capability-summary" aria-haspopup="dialog" onClick={() => setDetailSelection({ id: item.id, source: "saved" })}>
+                  <span className="planning-review-capability-name"><strong>{savedCapabilityName(item)}</strong>{item.workloadHours != null && <span>{formatNumber(item.workloadHours)} h</span>}</span>
+                  <span className="planning-review-capability-meta">{savedRoomName(item)} · {item.flexibleEad ? "Sem horário fixo" : dateRange(item.startDate, item.endDate)} · {item.status}</span>
+                </button>
+              </li>)}
+            </ul>
+          </details>}
+          {!lines.length && <p className="academic-note col-span-full">{confirmedCapabilities.length > 0 ? "Nenhuma capacidade nova para planejar." : "Esta UC ainda não tem capacidades. Adicione uma para começar."}</p>}
           {lines.map(line => <div className="planning-capability-row" key={line.capabilityId}>
             <button type="button" className="planning-capability-summary planning-capability-edit" aria-label={`Editar capacidade: ${capabilityName(line)}`} onClick={() => {
               setCapabilityError(""); setCapabilityDraft({ ...line, resources: line.resources.map(r => ({ ...r })) });
@@ -367,7 +418,9 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
               <strong>{capabilityName(line)}</strong><span>{formatNumber(line.hours)} h</span>
               <small>{option.flexibleEad ? "Sem horário fixo" : `${capabilityDays(line)} · ${meetingPeriod(line)}`}</small>
             </button>
-            {line.capabilityId < 0 && <button type="button" className="planning-icon-button" aria-label={`Excluir capacidade: ${line.localCapabilityDescription}`} onClick={() => { invalidate(); setLines(old => old.filter(l => l.capabilityId !== line.capabilityId)); addCapabilityButton.current?.focus(); }}><Trash2 size={18} aria-hidden="true" /></button>}
+            <div className="flex items-center justify-self-start">
+              {line.capabilityId < 0 && <button type="button" className="planning-icon-button" aria-label={`Excluir capacidade: ${line.localCapabilityDescription}`} onClick={() => { invalidate(); setLines(old => old.filter(l => l.capabilityId !== line.capabilityId)); addCapabilityButton.current?.focus(); }}><Trash2 size={18} aria-hidden="true" /></button>}
+            </div>
           </div>)}
           </div>
         </>}
@@ -384,7 +437,7 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
       </footer>}
       {preview && <div className="planning-conference" role="region" aria-label="Capacidades para conferir e enviar" tabIndex={0}>
         {preview.lines.map(line => <article key={line.capabilityId} className="planning-review-capability">
-          <button type="button" className="planning-review-capability-summary" aria-label={`Detalhes da capacidade: ${line.capabilityName}`} onClick={() => setReviewDetailId(line.capabilityId)}>
+          <button type="button" className="planning-review-capability-summary" aria-label={`Detalhes da capacidade: ${line.capabilityName}`} onClick={() => setDetailSelection({ id: line.capabilityId, source: "review" })}>
             <span className="planning-review-capability-name"><strong>{line.capabilityName}</strong><span>{formatNumber(line.hours)} h</span></span>
             <span className="planning-review-capability-meta">{line.flexibleEad ? "Sem horário fixo" : `${line.meetings} ${line.meetings === 1 ? "encontro" : "encontros"} · ${preparedDays(line)}`}</span>
             {!line.flexibleEad && line.dates.length > 0 && <span className="planning-review-capability-dates text-sm" aria-label="Período dos encontros">
@@ -399,20 +452,25 @@ export function PlanningComposer({ planId, semester, editing, onSaved, onCancel 
         <div className="planning-secondary-actions">{editing && <button type="button" className="course-secondary planning-cancel-correction" disabled={busy} onClick={onCancel}><X size={16} aria-hidden="true" />Cancelar correção</button>}<button type="button" className="course-secondary" disabled={busy} onClick={() => { setPreview(null); goToStep(1); }}>Voltar</button><button type="button" className="course-secondary" disabled={busy || !canSave} onClick={() => void save(false)}>Salvar rascunho</button></div>
         <button type="button" className="course-primary" disabled={busy || !canSave} onClick={() => void save(true)}>{busy ? "Salvando…" : "Enviar para revisão"}</button>
       </div></footer>}
-      {reviewDetail && <Modal title="Detalhes da capacidade" onClose={() => setReviewDetailId(null)} width="max-w-2xl"
-        footer={<div className="flex flex-wrap justify-end gap-3"><button type="button" className="course-secondary" onClick={() => setReviewDetailId(null)}>Fechar</button>
-          {!reviewDetail.isEad && <button type="button" className="course-primary" disabled={busy} onClick={() => { setRoomPickerId(reviewDetail.capabilityId); setReviewDetailId(null); }}>Escolher sala</button>}</div>}>
+      {detail && <Modal title="Detalhes da capacidade" onClose={() => setDetailSelection(null)} width="max-w-2xl"
+        footer={<div className="flex flex-wrap justify-end gap-3"><button type="button" className="course-secondary" onClick={() => setDetailSelection(null)}>Fechar</button>
+          {reviewDetail && !reviewDetail.isEad && <button type="button" className="course-primary" disabled={busy} onClick={() => { setRoomPickerId(reviewDetail.capabilityId); setDetailSelection(null); }}>Escolher sala</button>}</div>}>
         <div className="planning-capability-detail">
-          <p className="planning-capability-description">{reviewDetail.capabilityName}</p>
-          <dl className="planning-capability-facts"><div><dt>Horas planejadas</dt><dd>{formatNumber(reviewDetail.hours)} h</dd></div>
-            {!reviewDetail.flexibleEad && <div><dt>Encontros</dt><dd>{reviewDetail.meetings}</dd></div>}</dl>
-          <section className="planning-capability-detail-section"><h3>Dias das aulas</h3><p>{preparedDays(reviewDetail)}</p>
-            {!reviewDetail.flexibleEad && <><p>{dateLabel(reviewDetail.startDate)} a {dateLabel(reviewDetail.endDate)}</p>
-              <details className="planning-capability-dates"><summary>Ver todas as datas ({reviewDetail.dates.length})</summary><ul>{reviewDetail.dates.map(day => <li key={day.date}>{dateLabel(day.date)} · {formatNumber(day.hours)} h</li>)}</ul></details></>}
+          <div className="planning-capability-detail-intro">
+            <p className="planning-capability-description">{detail.name}</p>
+            {savedDetail && <p className="planning-capability-context">{savedDetail.status}{!savedDetail.flexibleEad && ` · ${savedDetail.shiftName}`}</p>}
+          </div>
+          {(detail.hours != null || detail.meetings != null) && <dl className="planning-capability-facts">
+            {detail.hours != null && <div><dt>Horas planejadas</dt><dd>{formatNumber(detail.hours)} h</dd></div>}
+            {detail.meetings != null && <div><dt>Encontros</dt><dd>{detail.meetings}</dd></div>}
+          </dl>}
+          <section className="planning-capability-detail-section"><h3>Dias das aulas</h3>{detail.days && <p>{detail.days}</p>}
+            {detail.period && <p>{detail.period}</p>}
+            {detail.dates.length > 0 && <details className="planning-capability-dates"><summary>Ver todas as datas ({detail.dates.length})</summary><ul>{detail.dates.map(day => <li key={day.date}>{dateLabel(day.date)}{day.hours != null && ` · ${formatNumber(day.hours)} h`}</li>)}</ul></details>}
           </section>
-          <section className="planning-capability-detail-section"><h3>Sala sugerida</h3><p>{reviewDetail.isEad ? "EAD · sem sala" : selectedRoom(reviewDetail)?.name ?? "Nenhuma sala disponível"}</p>
-            {selectedRoom(reviewDetail) && <><p className="planning-capability-note">{roomCompatibility(selectedRoom(reviewDetail)!)} · Livre em todas as datas</p>
-              {selectedRoom(reviewDetail)!.reasons.length > 0 && <ul>{selectedRoom(reviewDetail)!.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}</>}
+          <section className="planning-capability-detail-section"><h3>{savedDetail ? "Sala" : "Sala sugerida"}</h3><p>{detail.room}</p>
+            {reviewRoom && <><p className="planning-capability-note">{roomCompatibility(reviewRoom)} · Livre em todas as datas</p>
+              {reviewRoom.reasons.length > 0 && <ul>{reviewRoom.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}</>}
           </section>
         </div>
       </Modal>}

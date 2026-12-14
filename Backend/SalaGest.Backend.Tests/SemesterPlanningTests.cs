@@ -58,7 +58,7 @@ public sealed class SemesterPlanningTests
     }
 
     [Fact]
-    public async Task PublicationWarningExplainsCatalogWorkloadWithoutBlocking()
+    public async Task PublicationWarningShowsWorkloadForTheClassAndUnitWithoutBlocking()
     {
         await using var host = await Host.CreateAsync();
         var capabilities = await ConfigurePreparation(host);
@@ -75,9 +75,10 @@ public sealed class SemesterPlanningTests
             await db.SaveChangesAsync();
         }
         var preview = await host.Preview(plan);
-        var warnings = preview.GetProperty("warnings").EnumerateArray().Select(item => item.GetString()!).ToArray();
-        Assert.Contains(warnings, text => text.Contains("catálogo somam 12 h") && text.Contains("UC prevê 120 h") && text.Contains("criadas diretamente no planejamento"));
-        Assert.DoesNotContain(warnings, text => text.Contains("MissingHours") || text.Contains("política de bloqueio pendente"));
+        var warning = Assert.Single(preview.GetProperty("workloadWarnings").EnumerateArray());
+        Assert.Equal(12m, warning.GetProperty("publishedHours").GetDecimal());
+        Assert.Equal(120m, warning.GetProperty("expectedHours").GetDecimal());
+        Assert.Contains("12 de 120 h após publicar", Assert.Single(preview.GetProperty("warnings").EnumerateArray()).GetString());
         Assert.True(preview.GetProperty("allowed").GetBoolean());
     }
 

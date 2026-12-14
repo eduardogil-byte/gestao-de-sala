@@ -22,10 +22,12 @@ public static partial class ApiEndpoints
     private sealed record PlanCheck(int ProposalId, DateTime StartsAt, DateTime EndsAt,
         int? ExistingOccupationId, IReadOnlyList<string> Blocks, IReadOnlyList<string> Warnings,
         bool IsOnline = false, decimal? Hours = null);
+    private sealed record PublicationWorkload(int ClassGroupId, string ClassName, int CurricularUnitId,
+        string UnitName, decimal PublishedHours, decimal ExpectedHours);
     private sealed record PlanPreview(bool Allowed, int Revision, int ProposalCount, int Approved,
         int ToCreate, int Existing, IReadOnlyList<string> Blocks,
         IReadOnlyList<string> Warnings, IReadOnlyList<PlanCheck> Checks, string Signature, int OnlineMeetings,
-        IReadOnlyList<string> TechnicalReasons);
+        IReadOnlyList<string> TechnicalReasons, IReadOnlyList<PublicationWorkload> WorkloadWarnings);
 
     private static void MapSemesterPlanning(IEndpointRouteBuilder app)
     {
@@ -176,6 +178,27 @@ public static partial class ApiEndpoints
             await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });
         });
+        api.MapPost("/{id:int}/proposals/{proposalId:int}/cancel-submission", async
+            (int id, int proposalId, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            if (current.IsInRole("Admin")) return Results.Forbid();
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var proposal = await db.PlanProposals.Include(p => p.SemesterPlan).Include(p => p.Assignment)
+                .FirstOrDefaultAsync(p => p.Id == proposalId && p.SemesterPlanId == id);
+            if (proposal is null) return Results.NotFound();
+            if (proposal.Assignment.TeacherId != UserId(current)) return Results.Forbid();
+            if (proposal.Status != PlanProposalStatus.Enviada)
+                return Results.Conflict(new ApiError("Somente propostas em revisão podem ter o envio cancelado"));
+
+            proposal.Status = PlanProposalStatus.Rascunho;
+            proposal.SemesterPlan.Revision++;
+            AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Envio cancelado", UserId(current),
+                new { Status = PlanProposalStatus.Enviada }, new { proposal.Status });
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.Ok(new { proposal.Id, proposal.Status });
+        }).RequireAuthorization(policy => policy.RequireRole("Professor"));
+
         api.MapPost("/{id:int}/proposals/{proposalId:int}/revise", async
             (int id, int proposalId, ClaimsPrincipal current, AppDbContext db) =>
         {
@@ -409,32 +432,13 @@ public static partial class ApiEndpoints
     private static async Task<PlanPreview> AssessPlan(AppDbContext db, SemesterPlan plan, PlanProposal[] approved)
     {
         var blocks = new List<string>();
-        var warnings = new List<string>();
+        var workloadWarnings = new List<PublicationWorkload>();
         var checks = new List<PlanCheck>();
         var technicalReasons = new List<string>();
         if (approved.Length == 0) blocks.Add("Planejamento sem novas propostas aprovadas");
         var unitIds = approved.Select(p => p.Assignment.CurricularUnitId)
             .Where(x => x is not null).Select(x => x!.Value).Distinct().ToArray();
         var units = await db.CurricularUnits.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToListAsync();
-        var capabilities = await db.CurricularCapabilities.AsNoTracking()
-            .Where(c => unitIds.Contains(c.CurricularUnitId)).ToListAsync();
-        foreach (var unit in units)
-        {
-            var shift = approved.Where(p => p.Assignment.CurricularUnitId == unit.Id)
-                .Select(p => p.Shift).FirstOrDefault();
-            if (shift is null || shift.EndsAt <= shift.StartsAt) continue;
-            var hoursPerShift = (decimal)(shift.EndsAt.ToTimeSpan() - shift.StartsAt.ToTimeSpan()).TotalHours;
-            var summary = PedagogicalCatalogRules.SummarizeWorkload(unit.Id, unit.PlannedHours,
-                capabilities.Where(c => c.CurricularUnitId == unit.Id).Select(c => c.RequiredHours), hoursPerShift);
-            if (summary.Status is WorkloadStatus.MissingHours or WorkloadStatus.ExcessHours)
-            {
-                var culture = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
-                var catalogSummary = capabilities.Any(c => c.CurricularUnitId == unit.Id)
-                    ? $"as capacidades do catálogo somam {summary.CapabilityHours.ToString("0.##", culture)} h, mas a UC prevê {unit.PlannedHours?.ToString("0.##", culture)} h."
-                    : "ainda não há capacidades cadastradas no catálogo da UC.";
-                warnings.Add($"UC {unit.Name}: {catalogSummary} Capacidades criadas diretamente no planejamento não entram nessa comparação. Este aviso não bloqueia a publicação.");
-            }
-        }
         foreach (var group in approved.Concat(plan.Proposals.Where(p => p.Status == PlanProposalStatus.Publicada))
             .Where(p => p.WorkloadHours != null)
             .GroupBy(p => new { p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId })
@@ -443,7 +447,8 @@ public static partial class ApiEndpoints
             var unit = units.FirstOrDefault(u => u.Id == group.Key.CurricularUnitId);
             var total = group.Sum(p => p.WorkloadHours!.Value);
             if (unit?.PlannedHours is decimal expected && total != expected)
-                warnings.Add($"Turma {group.Key.ClassGroupId}, UC {unit.Name}: após esta publicação, o total será de {total:0.##} h. A UC prevê {expected:0.##} h. Este aviso não bloqueia a publicação.");
+                workloadWarnings.Add(new PublicationWorkload(group.Key.ClassGroupId, group.First().Assignment.ClassGroup.Name,
+                    unit.Id, unit.Name, total, expected));
         }
         foreach (var proposal in approved)
         {
@@ -543,11 +548,14 @@ public static partial class ApiEndpoints
             $"{c.ProposalId}:{c.StartsAt.Ticks}:{c.EndsAt.Ticks}:{c.ExistingOccupationId}:{c.IsOnline}:{c.Hours}")) +
             string.Join("|", approved.Where(p => p.FlexibleEad).Select(p => $"EAD:{p.Id}:{p.WorkloadHours}"));
         var signature = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signatureText)));
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        var warnings = workloadWarnings.Select(w => string.Create(culture,
+            $"{w.ClassName} · {w.UnitName}: {w.PublishedHours:0.##} de {w.ExpectedHours:0.##} h após publicar.")).ToArray();
         return new PlanPreview(blocks.Count == 0, plan.Revision, plan.Proposals.Count,
             approved.Length,
             checks.Count(c => c.ExistingOccupationId is null && !c.IsOnline),
-            checks.Count(c => c.ExistingOccupationId is not null), blocks, warnings.Distinct().ToArray(), checks, signature,
+            checks.Count(c => c.ExistingOccupationId is not null), blocks, warnings, checks, signature,
             checks.Count(c => c.IsOnline) + approved.Count(p => p.FlexibleEad),
-            technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray());
+            technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray(), workloadWarnings);
     }
 }
