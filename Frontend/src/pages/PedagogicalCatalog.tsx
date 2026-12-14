@@ -283,6 +283,27 @@ export function PedagogicalCatalog({ user }: { user: User }) {
     finally { submitting.current = false; setBusy(""); }
   };
 
+  const deleteArchivedEntry = async (item: { id: number; name: string }) => {
+    if (!admin || level === "capability" || submitting.current) return;
+    submitting.current = true;
+    setArchiveError(""); setArchiveSuccess("");
+    try {
+      if (!await confirm({ title: `Excluir ${removalName}?`,
+        message: `Excluir “${item.name}” definitivamente? Itens com vínculos permanecem arquivados.`,
+        confirmLabel: "Excluir", danger: true })) return;
+      setBusy(`delete-archived-${item.id}`);
+      const path = level === "course" ? catalogPath() : level === "module" ? catalogPath(courseId!) : catalogPath(courseId!, moduleId!);
+      await remove(`${path}/${item.id}/archived`);
+
+      if (level === "course") setCourses(items => items.filter(entry => entry.id !== item.id));
+      else if (level === "module") setModules(items => items.filter(entry => entry.id !== item.id));
+      else setUnits(items => items.filter(entry => entry.id !== item.id));
+      setArchiveSuccess("Item excluído.");
+      archiveSearchInput.current?.focus();
+    } catch (cause) { setArchiveError(catalogErrorMessage(cause)); }
+    finally { submitting.current = false; setBusy(""); }
+  };
+
   const listedCourses = courses.filter(item => !item.isDeleted);
   const listedModules = modules.filter(item => archivedContext || !item.isDeleted);
   const listedUnits = units.filter(item => archivedContext || !item.isDeleted);
@@ -426,10 +447,16 @@ export function PedagogicalCatalog({ user }: { user: User }) {
                     <span className="block text-sm text-muted-ink break-words">{item.detail}</span></span>
                   <ChevronRight size={18} aria-hidden="true" className="shrink-0" />
                 </button>
-                <button type="button" className="btn-secondary min-h-11 shrink-0" disabled={busy !== ""}
-                  aria-label={`Restaurar ${item.name}`} onClick={() => void restoreEntry(item.id)}>
-                  <RotateCcw size={18} aria-hidden="true" />{busy === `restore-${item.id}` ? "Restaurando…" : "Restaurar"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-secondary" disabled={busy !== ""}
+                    aria-label={`Restaurar ${item.name}`} onClick={() => void restoreEntry(item.id)}>
+                    <RotateCcw size={18} aria-hidden="true" />{busy === `restore-${item.id}` ? "Restaurando…" : "Restaurar"}
+                  </button>
+                  <button type="button" className="btn-danger" disabled={busy !== ""} aria-haspopup="dialog"
+                    aria-label={`Excluir ${item.name}`} onClick={() => void deleteArchivedEntry(item)}>
+                    <Trash2 size={18} aria-hidden="true" />{busy === `delete-archived-${item.id}` ? "Excluindo…" : "Excluir"}
+                  </button>
+                </div>
               </li>)}
             </ul>}
         </>}

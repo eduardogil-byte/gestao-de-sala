@@ -13,6 +13,21 @@ public static partial class ApiEndpoints
     {
         var courses = app.MapGroup("/api/courses").RequireAuthorization().WithTags("Catálogo pedagógico");
 
+        courses.MapDelete("/{courseId:int}/archived", (int courseId,
+            System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+            DeleteArchivedEntry(db, db.Courses.Where(x => x.Id == courseId && x.IsDeleted),
+                courseId, current, CourseView)).RequireAuthorization("Admin");
+
+        courses.MapDelete("/{courseId:int}/modules/{moduleId:int}/archived", (int courseId, int moduleId,
+            System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+            DeleteArchivedEntry(db, db.CourseModules.Where(x => x.Id == moduleId && x.CourseId == courseId && x.IsDeleted),
+                moduleId, current, ModuleView)).RequireAuthorization("Admin");
+
+        courses.MapDelete("/{courseId:int}/modules/{moduleId:int}/curricular-units/{unitId:int}/archived",
+            (int courseId, int moduleId, int unitId, System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
+            DeleteArchivedEntry(db, db.CurricularUnits.Where(x => x.Id == unitId && x.CourseModuleId == moduleId &&
+                x.CourseModule.CourseId == courseId && x.IsDeleted), unitId, current, UnitView)).RequireAuthorization("Admin");
+
         courses.MapPost("/{courseId:int}/restore", async (int courseId,
             System.Security.Claims.ClaimsPrincipal current, AppDbContext db) =>
         {
@@ -295,4 +310,21 @@ public static partial class ApiEndpoints
     private static IResult CatalogConflict(string message) => Results.Conflict(new ApiError(message));
     private static bool IsUniqueViolation(DbUpdateException ex) =>
         ex.InnerException is SqlException { Number: 2601 or 2627 };
+
+    private static async Task<IResult> DeleteArchivedEntry<T>(AppDbContext db, IQueryable<T> query, int id,
+        System.Security.Claims.ClaimsPrincipal current, Func<T, object> view) where T : class
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var item = await query.SingleOrDefaultAsync();
+        if (item is null) return Results.NotFound();
+
+        db.Remove(item);
+        AuditTrail.Add(db, typeof(T).Name, id.ToString(), "Excluída definitivamente", UserId(current), view(item), null);
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
+        { return CatalogConflict("Este item possui vínculos e deve permanecer arquivado."); }
+
+        await tx.CommitAsync();
+        return Results.NoContent();
+    }
 }

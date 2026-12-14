@@ -84,6 +84,35 @@ public static partial class ApiEndpoints
             return Results.NoContent();
         }).RequireAuthorization("Admin");
 
+        app.MapDelete("/api/classes/{id:int}/units/{unitId:int}",
+            async (int id, int unitId, AppDbContext db, System.Security.Claims.ClaimsPrincipal current) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var offering = await db.ClassUnitOfferings.FirstOrDefaultAsync(x => x.ClassGroupId == id &&
+                x.CurricularUnitId == unitId && x.ClassGroup.CourseModuleId == x.CurricularUnit.CourseModuleId &&
+                x.ClassGroup.CourseId == x.CurricularUnit.CourseModule.CourseId);
+            if (offering is null) return Results.NotFound();
+
+            var assignments = db.Assignments.Where(x => x.ClassGroupId == id && x.CurricularUnitId == unitId);
+            var assignmentIds = assignments.Select(x => x.Id);
+            if (await db.Bookings.AnyAsync(x => x.ClassGroupId == id && x.CurricularUnitId == unitId) ||
+                await db.ScheduleUnitPlans.AnyAsync(x => x.ClassGroupId == id && x.CurricularUnitId == unitId) ||
+                await db.WeeklyClasses.AnyAsync(x => assignmentIds.Contains(x.AssignmentId)) ||
+                await db.PlanProposals.AnyAsync(x => assignmentIds.Contains(x.AssignmentId)))
+                return Results.Conflict(new ApiError("Esta UC tem reservas ou planejamentos vinculados à turma e não pode ser retirada."));
+
+            var activeAssignments = await assignments.Where(x => x.EndedAtUtc == null).ToListAsync();
+            var endedAt = DateTime.UtcNow;
+            foreach (var assignment in activeAssignments) assignment.EndedAtUtc = endedAt;
+            db.ClassUnitOfferings.Remove(offering);
+            AuditTrail.Add(db, "ClassUnitOffering", $"{id}:{unitId}", "UC retirada da turma", UserId(current),
+                new { offering.ClassGroupId, offering.CurricularUnitId, offering.DeliveryMode, offering.EadScheduleMode,
+                    offering.TeacherId, EndedAssignmentIds = activeAssignments.Select(x => x.Id).ToArray() }, null);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
         app.MapGet("/api/classes/{id:int}/units/{unitId:int}/eligible-teachers",
             async (int id, int unitId, AppDbContext db) =>
         {

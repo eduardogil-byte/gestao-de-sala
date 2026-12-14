@@ -1,5 +1,6 @@
 import { InfoTooltip } from "../components/InfoTooltip";
 import { InstitutionalShifts } from "../components/InstitutionalShifts";
+import { RemoveIconButton } from "../components/RemoveIconButton";
 import { useEffect, useRef, useState } from "react";
 import {
   Plus,
@@ -10,7 +11,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import { useData } from "../lib/data";
-import { post, put, read } from "../lib/api";
+import { post, put, read, remove } from "../lib/api";
 import { dateBR, resultMessage } from "../lib/utils";
 import { semesterDates } from "../lib/semesterDates";
 import { nextCatalogCode } from "../lib/pedagogicalCatalog";
@@ -196,6 +197,22 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       setClassUnits(updated);
       if (Number(assignmentClassId) === classId) setOfferedUnits(updated);
       setSuccess(`${unit.name} incluída na turma.`);
+    } catch (cause) { setClassUnitsError(resultMessage(cause)); }
+    finally { setAction(""); }
+  }
+  async function removeUnitFromClass(classId: number, unit: ClassUnits["units"][number]) {
+    if (action || !await confirm({ title: "Retirar UC da turma?",
+      message: `Retirar “${unit.name}” desta turma? A UC continuará no catálogo. A atribuição de instrutor desta UC na turma será encerrada, se houver.`,
+      confirmLabel: "Retirar UC", danger: true })) return;
+
+    setAction("remove-unit"); setClassUnitsError(""); setSuccess("");
+    try {
+      await remove(`/classes/${classId}/units/${unit.curricularUnitId}`);
+      const updated = await read<ClassUnits>(`/classes/${classId}/units`);
+      setClassUnits(updated);
+      if (Number(assignmentClassId) === classId) setOfferedUnits(updated);
+      await reload();
+      setSuccess(`${unit.name} retirada da turma.`);
     } catch (cause) { setClassUnitsError(resultMessage(cause)); }
     finally { setAction(""); }
   }
@@ -690,7 +707,11 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                               <div className="min-w-0"><p className="text-sm text-muted-ink">Instrutor responsável</p><p className="break-words font-medium text-ink">{unit.teacherId
                                 ? data.teachers.find((teacher) => teacher.id === unit.teacherId)?.displayName ?? "Responsável registrado"
                                 : admin ? "Sem instrutor definido" : "Não informado"}</p></div>
-                            {admin && <button type="button" className="btn-secondary justify-self-start sm:justify-self-end" aria-haspopup="dialog" disabled={!!action} onClick={() => { setOfferingError(""); setAssignmentUnitId(String(unit.curricularUnitId)); }}>{unit.teacherId ? "Alterar instrutor" : "Definir instrutor"}</button>}
+                            {admin && <div className="flex flex-wrap items-center gap-2 justify-self-start sm:justify-self-end">
+                              <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={!!action} onClick={() => { setOfferingError(""); setAssignmentUnitId(String(unit.curricularUnitId)); }}>{unit.teacherId ? "Alterar instrutor" : "Definir instrutor"}</button>
+                              <RemoveIconButton inline opensDialog label={`Retirar ${unit.name} da turma`} disabled={!!action}
+                                onClick={() => void removeUnitFromClass(selectedClass.id, unit)} />
+                            </div>}
                             </div>
                             {admin && <label className="flex min-w-0 items-center justify-between gap-3">
                               <span className="min-w-0 break-words text-sm font-semibold text-muted-ink">Modalidade de {unit.name}</span>
