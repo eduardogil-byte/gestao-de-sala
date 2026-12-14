@@ -83,6 +83,46 @@ public sealed class SemesterPlanningTests
     }
 
     [Fact]
+    public async Task PublicationUsesOnlyTheApprovedSelectionFromItsPreview()
+    {
+        await using var host = await Host.CreateAsync();
+        var plan = await host.ApprovedPlan();
+        var first = (await host.Preview(plan)).GetProperty("checks")[0].GetProperty("proposalId").GetInt32();
+        var path = $"/api/semester-plans/{plan}";
+        host.AsTeacher();
+        var create = await host.Client.PostAsJsonAsync($"{path}/proposals", new {
+            host.AssignmentId, host.RoomId, host.ShiftId, startDate = "2027-03-08", endDate = "2027-03-08" });
+        create.EnsureSuccessStatusCode();
+        var second = (await create.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+
+        host.AsAdmin();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"{path}/publish-preview",
+            new { proposalIds = new[] { second } })).StatusCode);
+        host.AsTeacher();
+        (await host.Client.PostAsync($"{path}/proposals/{second}/submit", null)).EnsureSuccessStatusCode();
+        host.AsAdmin();
+        (await host.Client.PostAsJsonAsync($"{path}/proposals/{second}/decision?decision=approve", new { })).EnsureSuccessStatusCode();
+
+        var response = await host.Client.PostAsJsonAsync($"{path}/publish-preview", new { proposalIds = new[] { first } });
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(preview.GetProperty("allowed").GetBoolean());
+        Assert.Equal(first, Assert.Single(preview.GetProperty("checks").EnumerateArray()).GetProperty("proposalId").GetInt32());
+
+        Task<HttpResponseMessage> PublishSelection(int proposalId) => host.Client.PostAsJsonAsync($"{path}/publish", new {
+            confirm = true, expectedRevision = preview.GetProperty("revision").GetInt32(),
+            expectedSignature = preview.GetProperty("signature").GetString(), proposalIds = new[] { proposalId } });
+        Assert.Equal(HttpStatusCode.Conflict, (await PublishSelection(second)).StatusCode);
+        (await PublishSelection(first)).EnsureSuccessStatusCode();
+
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(PlanProposalStatus.Publicada, (await db.PlanProposals.FindAsync(first))!.Status);
+        Assert.Equal(PlanProposalStatus.Aprovada, (await db.PlanProposals.FindAsync(second))!.Status);
+        Assert.Equal(first, (await db.Occupations.SingleAsync()).PlanProposalId);
+    }
+
+    [Fact]
     public async Task EmptyPlanHistoryIsAvailableOnlyToLinkedInstructor()
     {
         await using var host = await Host.CreateAsync();

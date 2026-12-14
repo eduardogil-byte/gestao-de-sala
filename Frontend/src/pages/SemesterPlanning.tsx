@@ -514,11 +514,15 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
                 unitName: assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "UC não informada"),
                 rejectionReason: proposalRejectionReason(item) }} />
               {item.localCapabilityDescription && item.curricularCapabilityId == null && item.status !== "Retirada" && <aside className="planning-catalog-request" aria-label="Cadastro da capacidade na UC">
-                <p>{item.catalogRequestStatus === "Approved" ? "Capacidade cadastrada na UC." : item.catalogRequestStatus === "Requested" ? "Cadastro na UC solicitado. Aguardando o Admin." : item.catalogRequestStatus === "Rejected" ? "Cadastro na UC não aprovado. A capacidade continua neste planejamento." : "Capacidade somente deste planejamento. Você pode solicitar sua inclusão no catálogo da UC."}</p>
-                {(!item.catalogRequestStatus || item.catalogRequestStatus === "None" || item.catalogRequestStatus === "Rejected") && <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
-                  if (await ask({ title: "Solicitar cadastro na UC", message: `O Admin receberá a solicitação de incluir “${item.localCapabilityDescription}”, com ${item.workloadHours} h, no catálogo da UC. O planejamento continua disponível.`, confirmLabel: "Solicitar cadastro" }))
-                    void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/catalog-request`), "Solicitação de cadastro enviada ao Admin.");
-                }}>Solicitar cadastro na UC</button>}
+                <p>{item.catalogRequestStatus === "Approved" ? "Capacidade cadastrada na UC." : item.catalogRequestStatus === "Requested" ? (admin ? "Solicitação de cadastro pendente." : "Cadastro na UC solicitado. Aguardando análise.") : item.catalogRequestStatus === "Rejected" ? "Cadastro na UC não aprovado. A capacidade continua neste planejamento." : "Capacidade somente deste planejamento."}</p>
+                {item.catalogRequestStatus !== "Requested" && item.catalogRequestStatus !== "Approved" && <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
+                  if (admin) {
+                    if (await ask({ title: "Adicionar ao catálogo da UC", message: `Incluir “${item.localCapabilityDescription}”, com ${item.workloadHours} h, no catálogo da UC?`, confirmLabel: "Adicionar ao catálogo" }))
+                      void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/catalog-decision?decision=register`), "Capacidade cadastrada na UC.");
+                  } else if (await ask({ title: "Solicitar cadastro na UC", message: `Solicitar a inclusão de “${item.localCapabilityDescription}”, com ${item.workloadHours} h, no catálogo da UC?`, confirmLabel: "Solicitar cadastro" })) {
+                    void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/catalog-request`), "Solicitação de cadastro registrada.");
+                  }
+                }}>{admin ? "Adicionar ao catálogo da UC" : "Solicitar cadastro na UC"}</button>}
                 {admin && item.catalogRequestStatus === "Requested" && <div className="sgp-actions">
                   <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
                     if (await ask({ title: "Adicionar capacidade à UC", message: `Incluir “${item.localCapabilityDescription}”, com ${item.workloadHours} h, no catálogo da UC para os próximos planejamentos? Esta ação não publica aulas.`, confirmLabel: "Adicionar à UC" }))

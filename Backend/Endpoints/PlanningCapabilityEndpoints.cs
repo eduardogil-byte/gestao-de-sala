@@ -38,18 +38,24 @@ public static partial class ApiEndpoints
         api.MapPost("/{id:int}/proposals/{proposalId:int}/catalog-decision", async (
             int id, int proposalId, string decision, ClaimsPrincipal current, AppDbContext db) =>
         {
-            if (decision is not ("approve" or "reject")) return Error("Decisão inválida.");
+            if (decision is not ("approve" or "reject" or "register")) return Error("Decisão inválida.");
+            var directRegistration = decision == "register";
+            var addToCatalog = decision != "reject";
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var proposal = await db.PlanProposals.Include(p => p.Assignment).Include(p => p.SemesterPlan)
                 .FirstOrDefaultAsync(p => p.Id == proposalId && p.SemesterPlanId == id);
             if (proposal is null) return Results.NotFound();
-            if (decision == "approve" && proposal.CatalogRequestStatus == CapabilityCatalogRequestStatus.Approved)
+            var before = proposal.CatalogRequestStatus;
+            if (addToCatalog && before == CapabilityCatalogRequestStatus.Approved)
                 return Results.Ok(new { proposal.RegisteredCapabilityId });
-            if (proposal.CatalogRequestStatus != CapabilityCatalogRequestStatus.Requested ||
-                proposal.Status == PlanProposalStatus.Retirada || proposal.CurricularCapabilityId is not null || proposal.LocalCapabilityDescription is null ||
+            if (proposal.Status == PlanProposalStatus.Retirada || proposal.CurricularCapabilityId is not null || proposal.LocalCapabilityDescription is null ||
                 proposal.WorkloadHours is null || proposal.Assignment.CurricularUnitId is not int unitId)
+                return Results.Conflict(new ApiError("Somente capacidades locais de planejamentos ativos podem ser cadastradas na UC."));
+            if (directRegistration && before == CapabilityCatalogRequestStatus.Requested)
+                return Results.Conflict(new ApiError("Já há uma solicitação pendente. Aprove ou recuse o pedido."));
+            if (!directRegistration && before != CapabilityCatalogRequestStatus.Requested)
                 return Results.Conflict(new ApiError("Não há solicitação pendente válida para esta capacidade."));
-            if (decision == "approve")
+            if (addToCatalog)
             {
                 var description = proposal.LocalCapabilityDescription.Trim();
                 var error = PedagogicalCatalogRules.ValidateCapability(description, null, proposal.WorkloadHours.Value, 1);
@@ -57,7 +63,7 @@ public static partial class ApiEndpoints
                 var key = PedagogicalCatalogRules.NormalizeKey(description);
                 var capability = await db.CurricularCapabilities.FirstOrDefaultAsync(c => c.CurricularUnitId == unitId && c.NormalizedDescription == key);
                 if (capability is not null && capability.RequiredHours != proposal.WorkloadHours.Value)
-                    return Results.Conflict(new ApiError("Já existe uma capacidade com essa descrição e outra CH na UC. Confira o cadastro antes de aprovar."));
+                    return Results.Conflict(new ApiError("Já existe uma capacidade com essa descrição e outra carga horária na UC."));
                 if (capability is null)
                 {
                     capability = new CurricularCapability { CurricularUnitId = unitId, Description = description,
@@ -67,19 +73,21 @@ public static partial class ApiEndpoints
                     // O índice único também protege contra cadastros simultâneos pelo catálogo.
                     try { await db.SaveChangesAsync(); }
                     catch (DbUpdateException ex) when (IsUniqueViolation(ex))
-                    { return Results.Conflict(new ApiError("O catálogo mudou durante a aprovação. Atualize e tente novamente.")); }
+                    { return Results.Conflict(new ApiError("O catálogo mudou durante o cadastro. Atualize e tente novamente.")); }
                     AuditTrail.Add(db, "CurricularCapability", capability.Id.ToString(), "Criada pelo planejamento", UserId(current),
                         null, new { capability.CurricularUnitId, capability.Description, capability.RequiredHours, ProposalId = proposal.Id });
                 }
                 proposal.RegisteredCapabilityId = capability.Id;
             }
-            proposal.CatalogRequestStatus = decision == "approve" ? CapabilityCatalogRequestStatus.Approved : CapabilityCatalogRequestStatus.Rejected;
+            proposal.CatalogRequestStatus = addToCatalog ? CapabilityCatalogRequestStatus.Approved : CapabilityCatalogRequestStatus.Rejected;
             proposal.SemesterPlan.Revision++;
-            AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Solicitação de cadastro decidida", UserId(current),
-                new { CatalogRequestStatus = CapabilityCatalogRequestStatus.Requested }, new { proposal.CatalogRequestStatus, proposal.RegisteredCapabilityId });
-            AuditTrail.Notify(db, proposal.Assignment.TeacherId, UserId(current), "Cadastro da capacidade na UC",
-                decision == "approve" ? "A capacidade e sua CH foram incluídas no catálogo da UC." : "O Admin não aprovou a inclusão no catálogo. A capacidade permanece no planejamento.",
-                "PlanProposal", proposal.Id);
+            AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(),
+                directRegistration ? "Capacidade adicionada diretamente à UC" : "Solicitação de cadastro decidida", UserId(current),
+                new { CatalogRequestStatus = before }, new { proposal.CatalogRequestStatus, proposal.RegisteredCapabilityId });
+            if (!directRegistration)
+                AuditTrail.Notify(db, proposal.Assignment.TeacherId, UserId(current), "Cadastro da capacidade na UC",
+                    addToCatalog ? "A capacidade e sua CH foram incluídas no catálogo da UC." : "O Admin não aprovou a inclusão no catálogo. A capacidade permanece no planejamento.",
+                    "PlanProposal", proposal.Id);
             await db.SaveChangesAsync(); await tx.CommitAsync();
             return Results.Ok(new { proposal.RegisteredCapabilityId });
         }).RequireAuthorization("Admin");

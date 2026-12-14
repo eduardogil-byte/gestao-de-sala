@@ -295,10 +295,12 @@ public static partial class ApiEndpoints
         var dates = calendar.Where(d => ead ? d.Kind is AcademicDayKind.Ead or AcademicDayKind.Presential : d.CountsAsPresential).Select(d => d.Date).ToList();
         var conflicts = flexible ? new Dictionary<DateOnly, string>() : await ReservationRules.AssignmentConflictsAsync(db,
             assignment.TeacherId, assignment.ClassGroupId, input.StartDate, plan.Semester.EndDate, shift.StartsAt, shift.EndsAt);
+        var manuallySelectedDates = input.Lines.SelectMany(line => line.Dates ?? [])
+            .GroupBy(date => date).ToDictionary(group => group.Key, group => group.Count());
         var cursor = input.StartDate;
         foreach (var line in input.Lines)
         {
-            if (line.StartDate is DateOnly first && first > cursor) cursor = first;
+            var first = line.StartDate ?? input.StartDate;
             var description = (line.LocalCapabilityDescription ?? capabilities.Single(c => c.Id == line.CapabilityId).Description).Trim();
             var needed = flexible ? 0 : (int)decimal.Ceiling(line.Hours / shift.PedagogicalHours.Value);
             var mask = line.WeekdaysMask ?? input.WeekdaysMask;
@@ -308,16 +310,28 @@ public static partial class ApiEndpoints
                 blocks.AddRange(selected.Where(conflicts.ContainsKey).Select(date => $"{date:dd/MM}: {conflicts[date]}"));
                 continue;
             }
-            if (selected is not null && (selected.Count != needed || selected.Any(date => date < cursor ||
-                !dates.Contains(date) || (mask & (1 << (int)date.DayOfWeek)) == 0)))
+            if (selected is not null && selected.Count != needed)
             {
-                blocks.Add($"{description}: selecione {needed} encontro(s) letivos, em ordem após a capacidade anterior e nos dias permitidos.");
+                blocks.Add($"{description}: {selected.Count} de {needed} encontros selecionados. Ajuste os dias.");
                 continue;
             }
-            var chosen = (selected ?? dates.Where(date => date >= cursor && !conflicts.ContainsKey(date) && (mask & (1 << (int)date.DayOfWeek)) != 0).Take(needed).ToList()).Select((date, index) => new PlanningDate(date,
+            if (selected is not null && selected.Any(date => date < first ||
+                !dates.Contains(date) || (mask & (1 << (int)date.DayOfWeek)) == 0))
+            {
+                blocks.Add($"{description}: escolha datas letivas a partir de {first:dd/MM}, nos dias permitidos.");
+                continue;
+            }
+            if (selected is not null && selected.Any(date => manuallySelectedDates[date] > 1))
+            {
+                blocks.Add($"{description}: uma das datas já foi escolhida para outra capacidade.");
+                continue;
+            }
+            var chosen = (selected ?? dates.Where(date => date >= first && date >= cursor &&
+                !conflicts.ContainsKey(date) && !manuallySelectedDates.ContainsKey(date) &&
+                (mask & (1 << (int)date.DayOfWeek)) != 0).Take(needed).ToList()).Select((date, index) => new PlanningDate(date,
                 Math.Min(shift.PedagogicalHours.Value, line.Hours - index * shift.PedagogicalHours.Value))).ToList();
             if (chosen.Count < needed) blocks.Add($"{description}: faltam datas letivas disponíveis antes do fim do semestre.");
-            if (chosen.Count > 0) cursor = chosen[^1].Date.AddDays(1);
+            if (chosen.Count > 0 && chosen[^1].Date >= cursor) cursor = chosen[^1].Date.AddDays(1);
             var start = chosen.FirstOrDefault()?.Date ?? input.StartDate;
             var end = chosen.LastOrDefault()?.Date ?? input.StartDate;
             var suggestions = new List<PlanningRoom>();

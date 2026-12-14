@@ -1,15 +1,18 @@
 # SalaGest — Instruções de desenvolvimento
 
 ## Objetivo
+
 O SalaGest organiza ambientes pedagógicos, turmas, professores e suas reservas por dia e turno. O código deve continuar simples, profissional, robusto e fácil de manter por uma equipe pequena.
 
 ## Estrutura existente
+
 - `Backend/`: ASP.NET Core 8, C#, EF Core, SQL Server e Identity. Preserve a organização atual (`Models`, `Contracts`, `Data`, `Endpoints`, `Services`).
 - `Frontend/`: React, TypeScript, Vite e Tailwind CSS. Preserve os componentes, rotas e padrões existentes.
 - `Backend/Migrations/`: migrations existentes do Entity Framework Core. Há uma `InitialCreate`; não a recrie.
 - `docs/tasks/`: especificações e critérios de aceite de tarefas específicas.
 
 ## Princípios obrigatórios
+
 1. **Altere o mínimo necessário para atender à tarefa.** Antes de editar, localize os arquivos e padrões já existentes. Prefira reutilizar código ao invés de duplicá-lo.
 2. **Simplicidade com responsabilidade:** nomes claros, funções objetivas e validações nas fronteiras. Não crie abstrações, camadas, dependências ou padrões arquiteturais sem necessidade demonstrada.
 3. **Compatibilidade:** não modifique comportamentos, contratos HTTP, permissões nem estrutura do banco sem exigir a tarefa e explicar o impacto. Preserve reservas, recorrências, empréstimos e histórico.
@@ -25,12 +28,14 @@ O SalaGest organiza ambientes pedagógicos, turmas, professores e suas reservas 
 Toda criação ou alteração visual no frontend deve considerar os temas claro e escuro. Use tokens e estilos do design system; evite cores fixas que prejudiquem um dos temas. Garanta contraste e legibilidade nos estados de hover, foco, seleção, erro e desabilitado. Teste os dois temas em desktop e celular quando houver ambiente seguro. Se a validação visual não for possível, registre essa limitação; testes em um tema só não validam a alteração visual por completo.
 
 ## Ambiente e validação
+
 - O desenvolvedor pode trabalhar em um computador **sem .NET SDK ou SQL Server**. Primeiro verifique as ferramentas disponíveis. Não instale ferramentas nem altere configurações do sistema sem pedir autorização.
 - Backend, se disponível: `dotnet restore`, `dotnet build`, `dotnet test Backend/SalaGest.Backend.Tests/SalaGest.Backend.Tests.csproj`.
 - Frontend, se alterado e com Node disponível: na pasta `Frontend/`, `npm ci` e `npm run build`.
 - Se uma ferramenta não estiver disponível, explique objetivamente o bloqueio e forneça comandos para validar depois. Revisão estática não equivale a compilação.
 
 ## Fluxo por tarefa
+
 1. Leia `docs/tasks/SG-XX.md` quando existir e identifique arquivos afetados.
 2. Implemente somente o escopo combinado e evite reescrever código estável.
 3. Revise possíveis regressões, permissões, entradas inválidas e vínculos no banco.

@@ -196,7 +196,8 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 
 - **Situação:** confirmada por solicitação explícita do responsável pelo projeto; complemento da Etapa 3.
 - O instrutor pode acrescentar uma capacidade com descrição e CH somente ao planejamento, inclusive quando a UC não tem capacidades cadastradas. Dias, recursos, calendário, conflitos e aprovação/publicação seguem o fluxo existente.
-- Após salvar, pode solicitar o cadastro da capacidade e sua CH na UC. Somente Admin aprova ou recusa; essa decisão é independente da aprovação das aulas e pode ocorrer após a publicação. Sem solicitação/aprovação, o catálogo permanece intacto.
+- Após salvar, o instrutor pode solicitar o cadastro da capacidade e sua CH na UC. Somente o Admin aprova ou recusa. O pedido fica pendente de análise, independentemente da aprovação e da publicação das aulas.
+- O Admin também pode adicionar diretamente ao catálogo uma capacidade local sem pedido pendente. O cadastro direto usa a mesma validação de descrição e CH e fica registrado no histórico. Pedidos pendentes continuam sujeitos à aprovação ou recusa.
 - Na aprovação, uma capacidade com a mesma descrição normalizada e CH é reutilizada. Se a CH cadastrada for diferente, a operação é recusada sem sobrescrever o catálogo. O vínculo de cadastro não muda requisitos ou encontros de propostas existentes.
 - Solicitações de propostas retiradas/substituídas não podem ser aprovadas. Auditoria e histórico são preservados. A migration aditiva `PlanningLocalCapabilities` foi gerada pelo EF; sua aplicação e a validação em SQL Server ficam pendentes do ambiente autorizado.
 
@@ -205,7 +206,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - **Situação:** confirmada pelo responsável pelo projeto ao autorizar a simplificação do Novo planejamento.
 - Cada capacidade pode usar datas avulsas escolhidas no calendário, com quantidade de encontros calculada pela CH e pelas horas pedagógicas do turno. A recorrência por dias da semana permanece disponível.
 - Complemento solicitado: cada capacidade possui seu próprio início. Os dias da semana ficam sempre visíveis; a prévia leve do backend mostra as datas sugeridas durante o preenchimento e abre o calendário com elas marcadas, permitindo substituí-las.
-- As datas devem ser letivas, pertencer ao semestre e respeitar o dia fixo da atribuição e a sequência entre capacidades. O último encontro pode ter CH parcial. EAD sem horário fixo continua sem datas e sem sala.
+- As datas devem ser letivas, pertencer ao semestre e respeitar o dia fixo da atribuição. A ordem ajustável das capacidades guia as sugestões automáticas. Datas manuais podem vir antes dos encontros de outra capacidade, desde que respeitem o início da própria capacidade e não coincidam com outra aula. O último encontro pode ter CH parcial. EAD sem horário fixo continua sem datas e sem sala.
 - Ao alterar a CH, se a quantidade de encontros mudar, o sistema recalcula as datas automaticamente. Se a quantidade continuar igual, as datas selecionadas são preservadas.
 - Datas explícitas ficam em `PlanProposalMeeting` desde o rascunho, sem criar ocupações. Envio, aprovação e publicação revalidam o calendário e a distribuição de horas; a publicação ocupa exatamente essas datas, sem duplicar encontros. Propostas antigas sem encontros salvos mantêm o cálculo recorrente existente.
 - A escolha de sala usa cartões com disponibilidade e compatibilidade, preservando conflitos bloqueantes e aceite explícito dos avisos técnicos. Reservas cotidianas e o catálogo não mudam. Sem migration ou alteração de esquema.

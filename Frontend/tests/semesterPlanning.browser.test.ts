@@ -110,12 +110,28 @@ test("planejamento isola semestres, respostas atrasadas e operações em navegad
       const text = await evaluate<string>('document.querySelector("section[aria-label=\\"Capacidades que serão publicadas\\"]").innerText');
       assert.match(text, /Capacidade Banco de Dados/);
       assert.match(text, /120 h/);
+      const checkbox = ".planning-publication-preview input[type=checkbox]";
+      await waitFor(`document.querySelector('${checkbox}')?.checked && !document.querySelector('${checkbox}').disabled`);
       for (const theme of ["light", "dark"]) for (const width of [375, 1366]) {
         await evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
         await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
         assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), true);
+        await capture(`publicacao-${theme}-${width}`);
       }
+      await evaluate(`document.querySelector('${checkbox}').click()`);
+      await waitFor("document.body.innerText.includes('Selecione ao menos uma proposta.')");
+      assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent === 'Confirmar publicação').disabled"), true);
+      await evaluate(`document.querySelector('${checkbox}').click()`);
+      await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/publish-preview' && r.method === 'POST')");
+      assert.deepEqual(await evaluate("adminTest.pending.find(r => r.path === '/api/semester-plans/1/publish-preview').body"), { proposalIds: [10] });
+      await reply('/api/semester-plans/1/publish-preview', { allowed: true, revision: 1, proposalCount: 1,
+        approved: 1, toCreate: 1, existing: 0, blocks: [], warnings: [], checks: [], signature: "assinatura-A" });
+      await waitFor(`!document.querySelector('${checkbox}').disabled`);
       await evaluate("adminTest.click('Cancelar')");
+      await evaluate("adminTest.click('Devolver para correção')");
+      await waitFor("!!document.querySelector('[role=dialog] textarea')");
+      assert.equal(await evaluate("document.querySelector('[role=dialog] button[type=submit]').disabled"), true);
+      await evaluate("document.querySelector('[role=dialog] form button[type=button]').click()");
     });
     await t.test("prévia de publicação antiga não habilita publicação no novo semestre", async () => {
       await reset(); await select(1); await load(1, 'Proposta 1', 'Aprovada');
