@@ -420,7 +420,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal\"]') && document.querySelector('button[aria-pressed=true]')?.textContent.trim() === 'Mês'");
       await capture("cronograma-desktop-mes");
       await evaluate("adminTest.click('Semestre')");
-      await waitFor("document.body.innerText.includes('Maior número de ocupações no semestre')");
+      await waitFor("document.body.innerText.includes('Meses do semestre')");
       await capture("cronograma-desktop-semestre");
       assert.equal(await evaluate("document.body.innerText.includes('Semestre A')"), true);
       await command("Emulation.setDeviceMetricsOverride", { width: 768, height: 1024, deviceScaleFactor: 1, mobile: false });

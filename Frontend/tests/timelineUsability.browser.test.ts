@@ -11,7 +11,7 @@ test("indicadores acompanham semana e turno, mantêm capacidade desconhecida e c
   const summary = "document.querySelector('[aria-label=\"Indicadores gerais de ocupação\"]')";
   try {
     await evaluate("adminTest.reset('timeline')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await waitFor(`${summary}?.textContent.includes('8 hde 92 h')`);
     await evaluate("adminTest.click('Semana')");
     await waitFor(`${summary}?.textContent.includes('20%')`);
@@ -57,7 +57,7 @@ test("indicadores acompanham semana e turno, mantêm capacidade desconhecida e c
     await waitFor("document.body.innerText.includes('Total não definido')");
     assert.equal(await evaluate("document.querySelectorAll('[role=progressbar]').length"), 0);
     await evaluate("adminTest.reset('timeline', 'Professor')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     assert.equal(await evaluate("adminTest.calls.some(c => c.path.includes('occupancy-indicators'))"), false);
   } finally { await close(); }
 });
@@ -75,7 +75,7 @@ test("totais somam capacidades dos ambientes exibidos e respeitam o filtro de ti
         ]
       }
     })`);
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("adminTest.select('Ambiente', '')");
     await waitFor(`${summary}?.querySelector('dd')?.textContent === '40%'`);
     assert.equal(await evaluate(`${summary}.textContent.includes('24 hde 60 h')`), true);
@@ -96,7 +96,7 @@ test("faixa contínua mantém detalhes e remanejamento individuais nos dois tema
       ...adminTest.occupation, id: 5 + index, actualClassGroupId: 1, date: '2027-03-' + day,
       startsAt: '2027-03-' + day + 'T08:00:00', endsAt: '2027-03-' + day + 'T12:00:00'
     })) })`);
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("adminTest.click('Semana')");
     await waitFor(`!!${strip}`);
     assert.equal(await evaluate(`${strip}.closest('td').colSpan`), 3);
@@ -140,7 +140,7 @@ test("seletor de semestre usa o mesmo campo dos filtros e cards pequenos omitem 
   try {
     await evaluate("adminTest.reset('timeline')");
     await waitFor("!!document.querySelector('select[aria-label=\"Selecionar semestre\"]')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("adminTest.select('Tipo de ambiente', 'Laboratorio')");
     await waitFor("document.querySelector('[aria-label=\"Filtros selecionados\"]')?.children.length === 2");
     assert.equal(await evaluate(`(() => {
@@ -183,7 +183,7 @@ test("mês legível em ambos os temas, seleção por teclado e filtros preservad
   const selected = (label: string) => `[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === '${label}').querySelector('select').value`;
   try {
     await evaluate("adminTest.reset('timeline')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("adminTest.click('Mês')");
     await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal\"]')");
     for (const width of [375, 812, 1440]) {
@@ -224,7 +224,7 @@ test("mês legível em ambos os temas, seleção por teclado e filtros preservad
     assert.equal(await evaluate("document.body.innerText.includes('Os demais filtros foram mantidos')"), true);
     assert.equal(await evaluate("adminTest.calls.some(c => c.method !== 'GET')"), false);
     await evaluate("adminTest.reset('timeline', 'Professor')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Exportar')"), false);
   } finally { await close(); }
 });
@@ -235,7 +235,7 @@ test("mês usa grade de ambientes com dias numéricos e finais de semana distint
   const grid = "document.querySelector('[aria-label=\"Grade mensal de Laboratório sintético\"]')";
   try {
     await evaluate("adminTest.reset('timeline')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("adminTest.click('Mês')");
     await waitFor(`!!${grid}`);
     assert.deepEqual(await evaluate(`${grid}.querySelector('thead').innerText.trim().split(/\\s+/).slice(1)`), Array.from({length:31}, (_, index) => String(index + 1).padStart(2,'0')));
@@ -279,7 +279,7 @@ test("indicadores não exibem resposta de outro período e recuperam falha sem i
   const nextPath = "/api/occupancy-indicators/semesters/1?from=2027-03-21&to=2027-03-27&roomId=10";
   try {
     await evaluate("adminTest.reset('timeline')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("adminTest.click('Semana')");
     await waitFor("document.body.textContent.includes('20%')");
     await evaluate(`adminTest.deferred.push(${JSON.stringify(oldPath)}); document.querySelector('[aria-label="Próximo período"]').click()`);

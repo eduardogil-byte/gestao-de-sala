@@ -3,7 +3,7 @@ import { WeeklyOccupations } from "../components/WeeklyOccupations";
 import { TimelinePeriodPicker } from "../components/TimelinePeriodPicker";
 import { TimelineOccupancySummary } from "../components/TimelineOccupancySummary";
 import { Children, isValidElement, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, ChevronRight, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { ApiError, post, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { agendaPath, datesBetween, indexOccupations, isAgendaOccupation, movePeriod, period, summarize, weekStart, type TimelineView } from "../lib/roomTimeline";
@@ -102,7 +102,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
-  const activeFilterCount = [semesterId, roomKind, admin ? teacherId : "", classGroupId, kind].filter(Boolean).length;
+  const activeFilterCount = [view === "semester" ? "" : semesterId, roomKind, admin ? teacherId : "", classGroupId, kind].filter(Boolean).length;
   useEffect(() => {
     if (!filtersExpanded) return;
     filtersRef.current?.querySelector("select")?.focus();
@@ -243,11 +243,6 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
   }, [items, roomKind, rooms]);
   const { slots: bySlot, days: byDay } = useMemo(() => indexOccupations(visibleItems), [visibleItems]);
   const summary = useMemo(() => summarize(visibleItems), [visibleItems]);
-  const busiestMonth = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of visibleItems) counts.set(item.date.slice(0, 7), (counts.get(item.date.slice(0, 7)) ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-  }, [visibleItems]);
   const shifts = shiftId ? data.shifts.filter((s) => String(s.id) === shiftId) : data.shifts;
   const visibleDates = view === "week" ? datesBetween(weekStart(anchor), nextDate(weekStart(anchor), 7)) :
     view === "month" ? datesBetween(`${anchor.slice(0, 7)}-01`, nextDate(`${anchor.slice(0, 7)}-01`, 32).slice(0, 7) + "-01") : [];
@@ -302,7 +297,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
     }
   }
   const activeFilters = [
-    { label: "Semestre", value: semesterId, text: semester?.name, clear: () => setSemesterId(""), removable: view !== "semester" },
+    { label: "Semestre", value: view === "semester" ? "" : semesterId, text: semester?.name, clear: () => setSemesterId("") },
     { label: "Tipo de ambiente", value: roomKind, text: roomKind, clear: () => setRoomKind("") },
     { label: "Ambiente", value: roomId, text: data.rooms.find(r => String(r.id) === roomId)?.name, clear: () => setRoomId("") },
     { label: "Instrutor", value: admin ? teacherId : "", text: data.teachers.find(t => t.id === teacherId)?.displayName, clear: () => setTeacherId("") },
@@ -570,7 +565,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       Number(b.id === recommendedRoom?.id) - Number(a.id === recommendedRoom?.id) || Number(b.available) - Number(a.available));
   const semesterFilter = (
     <TimelineFilterField label="Semestre"><select className="field" value={semesterId} onChange={e => selectSemester(e.target.value)}>
-      <option value="" disabled={view === "semester"}>{view === "semester" ? "Selecione um semestre" : "Todos"}</option>{data.semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      <option value="">Todos</option>{data.semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
     </select></TimelineFilterField>
   );
   const instructorFilter = admin && (
@@ -578,6 +573,13 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       value={teacherId} onChange={setTeacherId} showAllOnFocus floatingResults clearOnEmpty={false}
       clearLabel="Limpar instrutor" resultsLabel="Instrutores encontrados" emptyMessage="Nenhum instrutor encontrado." />
   );
+
+  const occupancyIndicators = admin && <TimelineOccupancySummary
+      rooms={rooms.map(room => indicatorState.key === indicatorKey ? indicatorState.report?.rooms.find(item => item.roomId === room.id) : undefined)}
+      loading={Boolean(indicatorQuery && (indicatorState.key !== indicatorKey || indicatorState.loading))}
+      message={!indicatorQuery ? "Totais não definidos: selecione um semestre que inclua todo o período." : indicatorState.key === indicatorKey ? indicatorState.error : undefined}
+    />;
+  const retryIndicators = admin && indicatorState.key === indicatorKey && indicatorState.error && <button type="button" className="btn-quiet" onClick={() => setRevision(value => value + 1)}>Recalcular indicadores</button>;
 
   return <>
     <Title title="Agenda dos ambientes" />
@@ -613,7 +615,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
           </button>
       <div id="timeline-filters" hidden={!filtersExpanded} role="region" aria-label="Opções de filtro" className="absolute right-3 z-20 mt-2 max-h-[70dvh] w-[calc(100%-1.5rem)] min-w-0 space-y-3 overflow-y-auto rounded-panel border border-line bg-surface p-3 shadow-soft sm:w-[30rem] sm:max-w-[calc(100%-1.5rem)]">
         <div className="grid gap-3 sm:grid-cols-2 [&>label]:min-w-0">
-        {view !== "week" && semesterFilter}
+        {view === "month" && semesterFilter}
         <TimelineFilterField label="Tipo de ambiente"><select className="field" value={roomKind} onChange={e => {
           const value = e.target.value;
           setRoomKind(value);
@@ -641,24 +643,20 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       </div>
       </div>
       </div>
-      {activeFilters.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Filtros selecionados">{activeFilters.map(filter => <div key={filter.label} className={`flex min-h-[46px] min-w-0 max-w-full items-center gap-1 rounded-lg border border-line bg-canvas pl-3 text-sm text-ink ${filter.removable === false ? "pr-3" : ""}`}>
+      {activeFilters.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Filtros selecionados">{activeFilters.map(filter => <div key={filter.label} className="flex min-h-[46px] min-w-0 max-w-full items-center gap-1 rounded-lg border border-line bg-canvas pl-3 text-sm text-ink">
         <span className="min-w-0 [overflow-wrap:anywhere]">{filter.label}: {filter.text || "Seleção indisponível"}</span>
-        {filter.removable !== false && <button type="button" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Remover filtro ${filter.label}`} onClick={filter.clear}><X size={16} aria-hidden="true" /></button>}
+        <button type="button" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Remover filtro ${filter.label}`} onClick={filter.clear}><X size={16} aria-hidden="true" /></button>
       </div>)}</div>}
       {filterNotice && <p className="text-sm text-muted-ink" role="status">{filterNotice}</p>}
     </Card>
-    {admin && <TimelineOccupancySummary
-      rooms={rooms.map(room => indicatorState.key === indicatorKey ? indicatorState.report?.rooms.find(item => item.roomId === room.id) : undefined)}
-      loading={Boolean(indicatorQuery && (indicatorState.key !== indicatorKey || indicatorState.loading))}
-      message={!indicatorQuery ? "Totais não definidos: selecione um semestre que inclua todo o período." : indicatorState.key === indicatorKey ? indicatorState.error : undefined}
-    />}
+    {occupancyIndicators}
     <div className="mb-3 space-y-2 px-1">
       <p className="text-sm text-ink" role="status">{items && loadedQuery === queryKey ? `${countLabel(summary.count, "ocupação", "ocupações")} · ${countLabel(rooms.length, "ambiente", "ambientes")}${summary.conflicts ? ` · ${countLabel(summary.conflicts, "ocupação com conflito", "ocupações com conflito")}` : ""}` : loading ? "Consultando ocupações…" : "Ocupações não consultadas"}</p>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-ink" aria-label="Legenda do cronograma"><span className="border-l-4 border-sky-300 pl-2">Ocupado</span><span className="border-l-4 border-rose-300 pl-2">Conflito</span><span className="border-l-4 border-amber-300 pl-2">Bloqueio / dia especial</span><span className="inline-flex items-center gap-1">
+      {view !== "semester" && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-ink" aria-label="Legenda do cronograma"><span className="border-l-4 border-sky-300 pl-2">Ocupado</span><span className="border-l-4 border-rose-300 pl-2">Conflito</span><span className="border-l-4 border-amber-300 pl-2">Bloqueio / dia especial</span><span className="inline-flex items-center gap-1">
           — Sem registro
           <InfoTooltip label="O que significa sem registro?">Um horário sem registro ainda precisa ser verificado antes de reservar.</InfoTooltip>
-        </span></div>
-      {admin && indicatorState.key === indicatorKey && indicatorState.error && <button type="button" className="btn-quiet" onClick={() => setRevision(value => value + 1)}>Recalcular indicadores</button>}
+        </span></div>}
+      {retryIndicators}
     </div>
     {catalogError && <div className="mb-4"><Notice message={`Não foi possível carregar os cadastros: ${catalogError}. A grade não pode identificar períodos sem registro.`} /></div>}
     {!rangeValid && <Notice message={view === "semester" && semester && datesBetween(semester.startDate, nextDate(semester.endDate, 1)).length > 371
@@ -673,19 +671,37 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
         {visibleItems.filter((item) => !rooms.some((room) => room.id === item.roomId)).map((item) => <div key={item.id}><span className="text-xs text-slate-500">{dateBR(item.date)} · {item.roomName || "Ambiente não identificado"} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span><OccupationButton item={item} onSelect={setSelected} /></div>)}
       </Card>}
       {view === "month" && detailDate && <Card className="p-4 mb-4"><section id="timeline-day-details" aria-label="Ocupações do dia" aria-live="polite">{dailyDetails(detailDate)}</section></Card>}
-      {view === "semester" && semester && <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3 mb-5">
-        {datesBetween(semester.startDate, nextDate(semester.endDate, 1)).filter((date, index, dates) => index === 0 || date.slice(0, 7) !== dates[index - 1].slice(0, 7)).map((date) => {
-          const end = nextDate(`${date.slice(0, 7)}-01`, 32).slice(0, 7) + "-01";
-          const dates = datesBetween(date, end < nextDate(semester.endDate, 1) ? end : nextDate(semester.endDate, 1));
-          const rows = dates.flatMap((day) => byDay.get(day) ?? []);
-          const conflicts = summarize(rows).conflicts;
-          return <Card key={date} className="p-4"><h2 className="capitalize font-semibold">{new Date(`${date}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h2>
-            <p className="text-sm mt-2">{countLabel(rows.length, "ocupação", "ocupações")}</p>{conflicts > 0 && <p className="text-sm text-rose-700">{countLabel(conflicts, "ocupação com conflito", "ocupações com conflito")}</p>}
-            {busiestMonth === date.slice(0, 7) && <p className="text-xs font-semibold text-sky-700 mt-1">Maior número de ocupações no semestre</p>}
-            <button type="button" className="btn-quiet mt-2" onClick={() => { setAnchor(date); setView("month"); }}>Ver mês</button>
-          </Card>;
-        })}
-      </div>}
+      {view === "semester" && semester && <section className="mb-4" aria-labelledby="semester-months-title">
+        <h2 id="semester-months-title" className="mb-2 px-1 text-base font-semibold text-ink">Meses do semestre</h2>
+        <Card className="min-w-0">
+          <ul className="divide-y divide-line">
+            {datesBetween(semester.startDate, nextDate(semester.endDate, 1)).filter((date, index, dates) =>
+              index === 0 || date.slice(0, 7) !== dates[index - 1].slice(0, 7)).map(date => {
+              const monthEnd = nextDate(date.slice(0, 7) + "-01", 32).slice(0, 7) + "-01";
+              const semesterEnd = nextDate(semester.endDate, 1);
+              const monthDates = datesBetween(date, monthEnd < semesterEnd ? monthEnd : semesterEnd);
+              const { count, conflicts } = summarize(monthDates.flatMap(day => byDay.get(day) ?? []));
+              const month = new Date(date + "T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+              return <li key={date}>
+                <button type="button" className="flex min-h-14 w-full items-center gap-3 rounded-control px-3 py-2.5 text-left text-ink hover:bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-skybrand-500 sm:px-4"
+                  onClick={() => { setAnchor(date); setSelectedDay(date); setView("month"); }}>
+                  <span className="flex min-w-0 flex-1 flex-col gap-1 sm:grid sm:grid-cols-2 sm:items-center sm:gap-3">
+                    <span className="break-words font-semibold capitalize"><span className="sr-only">Abrir </span>{month}</span>
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                      <span className="tabular-nums text-muted-ink">{countLabel(count, "ocupação", "ocupações")}</span>
+                      {conflicts > 0 && <span className="inline-flex max-w-full items-center gap-1.5 font-medium text-ink">
+                        <TriangleAlert size={16} className="shrink-0" aria-hidden="true" />
+                        {countLabel(conflicts, "ocupação com conflito", "ocupações com conflito")}
+                      </span>}
+                    </span>
+                  </span>
+                  <ChevronRight size={18} className="shrink-0 text-muted-ink" aria-hidden="true" />
+                </button>
+              </li>;
+            })}
+          </ul>
+        </Card>
+      </section>}
     </>}
     {selected && <Modal title={managing ? "Gerenciar alocação" : "Detalhes da ocupação"} onClose={() => { if (!moveBusy) { setManaging(false); setSelected(null); } }}>
       {managing ? <>

@@ -83,11 +83,12 @@ test("cronograma simplificado preserva período, recupera falhas e oferece lista
   const selected = "[...document.querySelectorAll('#timeline-filters select')].map(s => s.value)";
   try {
     await evaluate("adminTest.reset('timeline')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("document.querySelector('[aria-controls=timeline-filters]').click(); adminTest.select('Turno', '1')");
     await waitFor("[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === 'Turno').querySelector('select').value === '1'");
     await evaluate("adminTest.click('Limpar filtros')");
-    await waitFor(`${selected}[0] === '1' && ${selected}.slice(1).every(value => value === '')`);
+    await waitFor(`${selected}.every(value => value === '')`);
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Selecionar semestre\"]').value"), "1");
     assert.equal(await evaluate("document.body.innerText.includes('Selecione um semestre cadastrado.')"), false);
     await evaluate("adminTest.select('Turno', '1')");
     await evaluate("adminTest.select('Turno', '')");
