@@ -45,9 +45,20 @@ public sealed class PlanProposal
     public bool IsEad { get; set; }
     public bool FlexibleEad { get; set; }
     public bool NeedsStudentComputers { get; set; }
+    public int StudentsPerComputer { get; set; } = 1;
+    public HardwareTier MinTier { get; set; } = HardwareTier.Basico;
+    public int MinRamGb { get; set; }
+    public List<PlanProposalSoftware> Software { get; set; } = new();
     public bool UseResourceOverrides { get; set; }
     public List<PlanProposalResource> Resources { get; set; } = new();
     public List<PlanProposalMeeting> Meetings { get; set; } = new();
+}
+
+public sealed class PlanProposalSoftware
+{
+    public int PlanProposalId { get; set; }
+    public int SoftwareId { get; set; }
+    public Software Software { get; set; } = null!;
 }
 
 public sealed class PlanProposalResource

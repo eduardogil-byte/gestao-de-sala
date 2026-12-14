@@ -81,11 +81,11 @@ public sealed class InstitutionalImportService
         Dictionary<string, int> columns)
     {
         var courseKeys = rows.Select(row => Key(Cell(row, columns, "CodigoCurso"))).Distinct().ToArray();
-        var courses = await _db.Courses.Where(x => courseKeys.Contains(x.NormalizedCode)).ToListAsync();
+        var courses = await _db.Courses.Where(x => !x.IsDeleted && courseKeys.Contains(x.NormalizedCode)).ToListAsync();
         var courseIds = courses.Select(x => x.Id).ToArray();
-        var modules = await _db.CourseModules.Where(x => courseIds.Contains(x.CourseId)).ToListAsync();
+        var modules = await _db.CourseModules.Where(x => !x.IsDeleted && courseIds.Contains(x.CourseId)).ToListAsync();
         var moduleIds = modules.Select(x => x.Id).ToArray();
-        var units = await _db.CurricularUnits.Where(x => moduleIds.Contains(x.CourseModuleId)).ToListAsync();
+        var units = await _db.CurricularUnits.Where(x => !x.IsDeleted && moduleIds.Contains(x.CourseModuleId)).ToListAsync();
         var unitIds = units.Select(x => x.Id).ToArray();
         var capabilities = await _db.CurricularCapabilities.Where(x => unitIds.Contains(x.CurricularUnitId)).ToListAsync();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -442,15 +442,15 @@ public sealed class InstitutionalImportService
             .Select(x => new { x.Id, x.NormalizedEmail, x.NormalizedUserName }).ToListAsync();
         var courseCodes = rows.SelectMany(row => Parts(Cell(row, columns, "Cursos")))
             .Select(Key).Distinct().ToArray();
-        var courses = await _db.Courses.Where(x => courseCodes.Contains(x.NormalizedCode)).ToListAsync();
+        var courses = await _db.Courses.Where(x => !x.IsDeleted && courseCodes.Contains(x.NormalizedCode)).ToListAsync();
         var unitCodes = rows.SelectMany(row => Parts(Cell(row, columns, "UCs")))
             .Select(x => x.Split(':').Last()).Select(Key).Distinct().ToArray();
         var units = await _db.CurricularUnits.Include(x => x.CourseModule).ThenInclude(x => x.Course)
-            .Where(x => unitCodes.Contains(x.NormalizedCode)).ToListAsync();
+            .Where(x => !x.IsDeleted && !x.CourseModule.IsDeleted && !x.CourseModule.Course.IsDeleted && unitCodes.Contains(x.NormalizedCode)).ToListAsync();
         var capabilityIds = rows.SelectMany(row => Parts(Cell(row, columns, "Capacidades")))
             .Select(x => int.TryParse(x, out var id) ? id : 0).Where(x => x > 0).Distinct().ToArray();
         var capabilities = await _db.CurricularCapabilities
-            .Where(x => capabilityIds.Contains(x.Id)).ToListAsync();
+            .Where(x => !x.CurricularUnit.IsDeleted && !x.CurricularUnit.CourseModule.IsDeleted && !x.CurricularUnit.CourseModule.Course.IsDeleted && capabilityIds.Contains(x.Id)).ToListAsync();
         var foundTeacherIds = teachers.Select(x => x.Id).ToArray();
         var courseLinks = await _db.TeacherCourseQualifications
             .Where(x => foundTeacherIds.Contains(x.TeacherId)).ToListAsync();

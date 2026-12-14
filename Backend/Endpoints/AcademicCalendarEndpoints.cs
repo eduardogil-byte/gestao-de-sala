@@ -22,7 +22,7 @@ public static partial class ApiEndpoints
             var events = await db.AcademicCalendarEvents.AsNoTracking()
                 .Where(x => x.SemesterId == semesterId).OrderBy(x => x.StartDate).ThenBy(x => x.Id)
                 .Select(x => new AcademicCalendarEventResponse(x.Id, x.SemesterId, x.StartDate,
-                    x.EndDate, x.Kind, x.Description)).ToListAsync();
+                    x.EndDate, x.Kind, x.Description, x.GroupId)).ToListAsync();
             return Results.Ok(new { semester.Id, semester.StartDate, semester.EndDate, Events = events });
         });
 
@@ -34,6 +34,22 @@ public static partial class ApiEndpoints
                 .FirstOrDefaultAsync(x => x.Id == eventId && x.SemesterId == semesterId);
             return item is null ? Results.NotFound() : Results.Ok(EventView(item));
         });
+
+        semesters.MapDelete("/events/{eventId:int}", async (int semesterId, int eventId,
+            ClaimsPrincipal current, AppDbContext db) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var item = await db.AcademicCalendarEvents.FirstOrDefaultAsync(x => x.Id == eventId && x.SemesterId == semesterId);
+            if (item is null) return Results.NotFound();
+            var members = item.GroupId is Guid groupId
+                ? await db.AcademicCalendarEvents.Where(x => x.SemesterId == semesterId && x.GroupId == groupId).ToListAsync()
+                : new List<AcademicCalendarEvent> { item };
+            AuditTrail.Add(db, "AcademicCalendarEvent", item.Id.ToString(), "Excluída", UserId(current), members.Select(EventView).ToArray(), null);
+            db.AcademicCalendarEvents.RemoveRange(members);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
 
         semesters.MapPost("/events/batch", async (int semesterId, AcademicCalendarDatesInput input, AppDbContext db) =>
         {
@@ -49,8 +65,9 @@ public static partial class ApiEndpoints
                 x.StartDate <= dates.Last() && x.EndDate >= dates.First()).ToListAsync();
             if (dates.Any(date => existing.Any(x => x.StartDate <= date && x.EndDate >= date)))
                 return CatalogConflict("Uma das datas já possui ocorrência. Atualize o calendário e revise a seleção; nenhuma data foi salva.");
-            var created = dates.Select(date => new AcademicCalendarEvent { SemesterId = semesterId,
-                StartDate = date, EndDate = date, Kind = input.Kind, Description = input.Description!.Trim() }).ToList();
+            var groupId = Guid.NewGuid();
+            var created = dates.Select(date => new AcademicCalendarEvent { SemesterId = semesterId, GroupId = groupId,
+                StartDate = date, EndDate = date, Kind = input.Kind, Description = input.Description?.Trim() ?? "" }).ToList();
             db.AcademicCalendarEvents.AddRange(created);
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
@@ -72,7 +89,7 @@ public static partial class ApiEndpoints
                 return CatalogConflict("O período já possui uma ocorrência institucional");
             var item = new AcademicCalendarEvent { SemesterId = semesterId,
                 StartDate = input.StartDate, EndDate = input.EndDate,
-                Kind = input.Kind, Description = input.Description!.Trim() };
+                Kind = input.Kind, Description = input.Description?.Trim() ?? "" };
             db.AcademicCalendarEvents.Add(item);
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
@@ -90,6 +107,9 @@ public static partial class ApiEndpoints
             var item = await db.AcademicCalendarEvents.FirstOrDefaultAsync(x => x.Id == eventId &&
                 x.SemesterId == semesterId);
             if (item is null) return Results.NotFound();
+            if (item.GroupId is Guid groupId && await db.AcademicCalendarEvents.AnyAsync(x =>
+                x.SemesterId == semesterId && x.GroupId == groupId && x.Id != eventId))
+                return CatalogConflict("Esta ocorrência possui várias datas. Utilize a edição por datas para alterar o conjunto.");
             var error = ValidateEvent(input, semester);
             if (error is not null) return Error(error);
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
@@ -97,12 +117,61 @@ public static partial class ApiEndpoints
                 x.Id != eventId && x.StartDate <= input.EndDate && x.EndDate >= input.StartDate))
                 return CatalogConflict("O período já possui uma ocorrência institucional");
             item.StartDate = input.StartDate; item.EndDate = input.EndDate;
-            item.Kind = input.Kind; item.Description = input.Description!.Trim();
+            item.Kind = input.Kind; item.Description = input.Description?.Trim() ?? "";
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             { return CatalogConflict("O período já possui uma ocorrência institucional"); }
             await tx.CommitAsync();
             return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        semesters.MapPut("/events/{eventId:int}/dates", async (int semesterId, int eventId,
+            AcademicCalendarDatesInput input, ClaimsPrincipal current, AppDbContext db) =>
+        {
+            var semester = await db.Semesters.FindAsync(semesterId);
+            if (semester is null) return Results.NotFound();
+            if (input.Dates is not { Count: > 0 and <= 370 } || input.Dates.Distinct().Count() != input.Dates.Count)
+                return Error("Selecione entre 1 e 370 datas distintas.");
+            var dates = input.Dates.Order().ToList();
+            foreach (var date in dates)
+                if (ValidateEvent(new(date, date, input.Kind, input.Description), semester) is string error) return Error(error);
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var item = await db.AcademicCalendarEvents.FirstOrDefaultAsync(x => x.Id == eventId && x.SemesterId == semesterId);
+            if (item is null) return Results.NotFound();
+            var members = item.GroupId is Guid existingGroupId
+                ? await db.AcademicCalendarEvents.Where(x => x.SemesterId == semesterId && x.GroupId == existingGroupId).ToListAsync()
+                : new List<AcademicCalendarEvent> { item };
+            var memberIds = members.Select(x => x.Id).ToArray();
+            var before = members.Select(EventView).ToArray();
+            var others = await db.AcademicCalendarEvents.Where(x => x.SemesterId == semesterId && !memberIds.Contains(x.Id) &&
+                x.StartDate <= dates.Last() && x.EndDate >= dates.First()).ToListAsync();
+            if (dates.Any(date => others.Any(x => x.StartDate <= date && x.EndDate >= date)))
+                return CatalogConflict("Uma das datas já possui outra ocorrência. Revise a seleção; nenhuma alteração foi salva.");
+            // Libera as datas anteriores do conjunto antes de reorganizar a seleção.
+            db.AcademicCalendarEvents.RemoveRange(members.Where(x => x.Id != eventId));
+            await db.SaveChangesAsync();
+            item.GroupId ??= Guid.NewGuid();
+            item.StartDate = dates[0]; item.EndDate = dates[0];
+            item.Kind = input.Kind; item.Description = input.Description?.Trim() ?? "";
+            // Libera a data original antes de reutilizá-la em outro registro da seleção.
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+            { return CatalogConflict("Uma das datas já possui outra ocorrência. Nenhuma alteração foi salva."); }
+            var updated = new List<AcademicCalendarEvent> { item };
+            foreach (var date in dates.Skip(1))
+            {
+                var additional = new AcademicCalendarEvent { SemesterId = semesterId,
+                    GroupId = item.GroupId, StartDate = date, EndDate = date, Kind = item.Kind, Description = item.Description };
+                db.AcademicCalendarEvents.Add(additional);
+                updated.Add(additional);
+            }
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+            { return CatalogConflict("Uma das datas já possui outra ocorrência. Nenhuma alteração foi salva."); }
+            AuditTrail.Add(db, "AcademicCalendarEvent", item.Id.ToString(), "Alterada", UserId(current), before, updated.Select(EventView).ToArray());
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.Ok(updated.Select(EventView));
         }).RequireAuthorization("Admin");
 
         var classes = app.MapGroup("/api/classes/{classGroupId:int}/calendar")
@@ -260,7 +329,7 @@ public static partial class ApiEndpoints
 
     private static string? ValidateEvent(AcademicCalendarEventInput input, Semester semester)
     {
-        if (!Enum.IsDefined(input.Kind) || !ValidDescription(input.Description) ||
+        if (!Enum.IsDefined(input.Kind) || (input.Description?.Trim().Length ?? 0) > 250 ||
             input.StartDate > input.EndDate || input.StartDate < semester.StartDate ||
             input.EndDate > semester.EndDate)
             return "Tipo, descrição ou período da ocorrência inválidos para o semestre";
@@ -286,7 +355,7 @@ public static partial class ApiEndpoints
             .OrderBy(x => x.Date).ToListAsync();
 
     private static AcademicCalendarEventResponse EventView(AcademicCalendarEvent x) =>
-        new(x.Id, x.SemesterId, x.StartDate, x.EndDate, x.Kind, x.Description);
+        new(x.Id, x.SemesterId, x.StartDate, x.EndDate, x.Kind, x.Description, x.GroupId);
 
     private static ClassCalendarExceptionResponse ExceptionView(ClassCalendarException x) =>
         new(x.ClassGroupId, x.Date, x.Kind, x.Description);

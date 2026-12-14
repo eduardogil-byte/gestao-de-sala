@@ -173,9 +173,12 @@
 .sgp .planning-icon-button { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 0; border-radius: 6px; background: transparent; color: var(--color-remove-ink); }
 .sgp .planning-icon-button:hover { background: var(--subtle); }
 .sgp .planning-resource-form { display: grid; gap: 16px; }
-.sgp .planning-resource-form label { display: grid; gap: 8px; font-size: 16px; }
-.sgp .planning-resource-form :is(select, input) { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+.sgp .planning-resource-form label:not(:has(> input[type="checkbox"])) { display: grid; gap: 8px; font-size: 16px; }
+.sgp .planning-resource-form :is(select, input:not([type="checkbox"])) { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
 .sgp .planning-resource-form .sgp-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+.sgp .planning-resource-form .planning-delete-capability { margin-right: auto; min-height: 44px; border-color: var(--color-remove-line); background: var(--card); color: var(--color-remove-ink); }
+.sgp .planning-resource-form .planning-delete-capability:hover:not(:disabled) { background: var(--color-remove-soft); }
+.sgp .planning-resource-form .planning-delete-capability:focus-visible { outline: 2px solid var(--color-remove-ink); outline-offset: 2px; }
 .sgp .planning-list > summary, .sgp .planning-group > summary { min-height: 44px; cursor: pointer; padding: 12px; font-size: 18px; }
 .sgp .planning-list-heading { display: flex; align-items: center; gap: 16px; color: var(--text); font-weight: 600; list-style: none; }
 .sgp .planning-list-heading::-webkit-details-marker { display: none; }
@@ -205,8 +208,6 @@
 .sgp .planning-review-item h3 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; }
 .sgp .planning-page :is(.planning-review-item, .planning-bulk-review-actions) button { min-height: 44px; }
 .sgp .planning-page .planning-review-deselect { display: grid; place-items: center; flex-shrink: 0; width: 44px; min-width: 44px; height: 44px; padding: 0; }
-.sgp .planning-review-item summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
-.sgp .planning-review-dates { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .sgp .planning-bulk-review .course-error { font-size: 14px; line-height: 1.5; }
 .sgp .planning-bulk-review-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
 @media (max-width: 639px) {
@@ -215,7 +216,6 @@
 .sgp .planning-publication-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
 .sgp .planning-publication-actions > div { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .sgp .planning-publication-actions p { margin: 0; }
-.sgp .planning-publication-actions .planning-publication-pending { margin-top: 8px; color: var(--text); }
 .sgp .planning-publication-actions > button { min-height: 44px; }
 .sgp .planning-publication-preview { display: grid; gap: 12px; color: var(--text); overflow-wrap: anywhere; }
 .sgp .planning-publication-preview p { margin: 0; }
@@ -257,24 +257,30 @@
 .sgp .planning-composer > :is(.planning-flow-steps, .planning-step-heading, .planning-composer-footer) { flex-shrink: 0; }
 .sgp .planning-composer > .planning-composer-fields { flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: none; display: flex; flex-direction: column; }
 .sgp .planning-composer > .planning-composer-fields[hidden] { display: none; }
+.sgp .planning-composer-step-1 > .planning-composer-fields { overflow: visible; }
 .sgp .planning-unit-step:not([hidden]) { flex: 1; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 32rem; margin-right: auto; padding: 24px 12px; }
 .sgp .planning-composer-fields > div:not([hidden]):not(.planning-unit-step) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sgp .planning-composer .planning-add-capability { margin: 0; padding: 16px 0 12px; border: 0; }
 .sgp .planning-composer .planning-add-capability > button { background: var(--subtle); border-color: var(--primary); color: var(--primary); }
 .sgp .planning-composer .planning-add-capability > button:hover { background: var(--primary-soft); }
 .sgp .planning-composer-footer { margin-top: 16px; border-top: 1px solid var(--line); }
+.sgp .planning-composer-step-1 > .planning-composer-footer { margin-top: 0; }
 .sgp .planning-composer > .planning-conference { flex: 1; min-height: 0; width: 100%; max-width: none; overflow-y: auto; scrollbar-gutter: stable; display: grid; align-content: start; gap: 16px; padding: 4px 4px 16px; }
 .sgp .planning-conference:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 12px; }
 .sgp .planning-composer > .planning-review-footer { margin-top: auto; padding-top: 16px; }
 .sgp .planning-review-footer .sgp-actions { margin-top: 0; flex-wrap: wrap; }
 .sgp .planning-secondary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sgp .planning-composer .planning-cancel-correction { border-color: var(--line); background: var(--card); color: var(--text); }
+.sgp .planning-composer .planning-cancel-correction:hover:not(:disabled) { background: var(--subtle); }
+.sgp .planning-composer .planning-cancel-correction:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sgp .planning-composer .planning-cancel-correction:disabled { opacity: .5; cursor: not-allowed; }
 .sgp .planning-composer-footer:has(.planning-add-capability) .sgp-actions { margin-top: 0; padding-top: 0; }
-.sgp .planning-composer .planning-capability-row { display: flex; align-items: center; gap: 8px; }
+.sgp .planning-composer .planning-capability-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .sgp .planning-capability-edit { flex: 1; min-width: 0; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); cursor: pointer; }
 .sgp .planning-capability-edit::after { content: none; }
 .sgp .planning-capability-edit { padding: 12px 16px; flex-wrap: wrap; }
 .sgp .planning-capability-edit strong { overflow-wrap: anywhere; }
-.sgp .planning-capability-list { display: grid; gap: 12px; max-height: clamp(14rem, 40dvh, 28rem); overflow-y: auto; scrollbar-gutter: stable; padding: 4px; }
+.sgp .planning-capability-list { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 12px 8px; overflow-y: auto; scrollbar-gutter: stable; padding: 4px; }
 .sgp .planning-capability-list:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 12px; }
 .sgp .planning-capability-edit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
 .sgp .planning-capability-edit > small { grid-column: 1 / -1; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -310,8 +316,8 @@
 .sgp .planning-resource-quantity { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sgp .planning-capability-modal .planning-capability-main { max-width: none; }
 .sgp .planning-capability-modal .planning-weekday-choices { display: flex; flex-wrap: wrap; gap: 12px; }
-.sgp .planning-capability-modal .planning-weekday-choices label, .sgp .planning-capability-modal .planning-checkbox { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.sgp .planning-capability-modal input[type="checkbox"] { width: 18px; min-height: 18px; }
+.sgp .planning-capability-modal label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.sgp .planning-capability-modal input[type="checkbox"] { flex-shrink: 0; width: 18px; min-height: 18px; }
 .sgp .planning-capability-modal :is(button, input, summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .sgp .planning-capability-modal .planning-adjustments { border-top: 0; margin-top: 0; }
 .sgp .planning-capability-modal .planning-capability-resource-table { width: 100%; min-width: 0; table-layout: fixed; }

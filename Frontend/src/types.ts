@@ -4,7 +4,7 @@ export type User = {
   email: string;
   roles: string[];
 };
-export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null };
+export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null; role?: "Professor" | "Admin" };
 export type Shift = {
   id: number;
   name: string;
@@ -12,9 +12,10 @@ export type Shift = {
   endsAt: string;
   pedagogicalHours?: number | null;
 };
-export type Course = { id: number; code: string; name: string; active: boolean };
-export type CourseModule = { id: number; courseId: number; name: string; order: number };
+export type Course = { id: number; code: string; name: string; active: boolean; isDeleted?: boolean };
+export type CourseModule = { id: number; courseId: number; name: string; order: number; isDeleted?: boolean };
 export type CurricularUnit = {
+  isDeleted?: boolean;
   id: number;
   courseModuleId: number;
   code: string;

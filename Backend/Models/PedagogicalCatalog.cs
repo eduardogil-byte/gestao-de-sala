@@ -2,6 +2,7 @@ namespace SalaGest.Api.Models;
 
 public sealed class Course
 {
+    public bool IsDeleted { get; set; }
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string NormalizedCode { get; set; } = "";
@@ -13,6 +14,7 @@ public sealed class Course
 
 public sealed class CourseModule
 {
+    public bool IsDeleted { get; set; }
     public int Id { get; set; }
     public int CourseId { get; set; }
     public Course Course { get; set; } = null!;
@@ -24,6 +26,7 @@ public sealed class CourseModule
 
 public sealed class CurricularUnit
 {
+    public bool IsDeleted { get; set; }
     public int Id { get; set; }
     public int CourseModuleId { get; set; }
     public CourseModule CourseModule { get; set; } = null!;

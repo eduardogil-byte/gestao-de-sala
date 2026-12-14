@@ -32,6 +32,11 @@ public static partial class ApiEndpoints
                 }).ToListAsync();
             var currentUnits = units.Where(x => x.CourseModuleId == classGroup.CourseModuleId).ToList();
             var previousUnits = units.Where(x => x.CourseModuleId != classGroup.CourseModuleId).ToList();
+            var availableUnits = current.IsInRole("Admin")
+                ? await ActiveUnitsForClass(db, classGroup).Where(unit => !db.ClassUnitOfferings
+                        .Any(offer => offer.ClassGroupId == id && offer.CurricularUnitId == unit.Id))
+                    .OrderBy(unit => unit.Name).Select(unit => new { CurricularUnitId = unit.Id, unit.Code, unit.Name }).ToListAsync()
+                : null;
             return Results.Ok(new
             {
                 classGroup.Id, classGroup.CourseId, classGroup.CourseModuleId,
@@ -44,11 +49,12 @@ public static partial class ApiEndpoints
                     Plans = await db.ScheduleUnitPlans.CountAsync(x => x.ClassGroupId == id)
                 } : null,
                 PreviousUnits = previousUnits.Select(x => new { x.CurricularUnitId, x.Code, x.Name }),
+                AvailableUnits = availableUnits,
                 Units = currentUnits.Select(x => new
                 {
                     x.CurricularUnitId, x.Code, x.Name, x.PlannedHours, x.DeliveryMode,
                     x.EadScheduleMode, x.Resources, x.QualificationWarning,
-                    TeacherId = current.IsInRole("Admin") || x.TeacherId == UserId(current) ? x.TeacherId : null
+                    x.TeacherId
                 }),
                 PresentialHours = currentUnits.Where(x => x.DeliveryMode == UnitDeliveryMode.Presencial)
                     .Sum(x => x.PlannedHours ?? 0),
@@ -57,6 +63,55 @@ public static partial class ApiEndpoints
                 UnitsWithoutHours = currentUnits.Count(x => x.PlannedHours is null)
             });
         }).RequireAuthorization();
+
+        app.MapPost("/api/classes/{id:int}/units/{unitId:int}",
+            async (int id, int unitId, AppDbContext db, System.Security.Claims.ClaimsPrincipal current) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var classGroup = await db.Classes.FindAsync(id);
+            if (classGroup is null) return Results.NotFound();
+            if (!await ActiveUnitsForClass(db, classGroup).AnyAsync(unit => unit.Id == unitId))
+                return Error("Selecione uma UC ativa do curso e módulo da turma.");
+            if (await db.ClassUnitOfferings.AnyAsync(offer => offer.ClassGroupId == id && offer.CurricularUnitId == unitId))
+                return Results.NoContent();
+
+            var offering = new ClassUnitOffering { ClassGroupId = id, CurricularUnitId = unitId, DeliveryMode = UnitDeliveryMode.Presencial };
+            db.ClassUnitOfferings.Add(offering);
+            AuditTrail.Add(db, "ClassUnitOffering", $"{id}:{unitId}", "UC adicionada à turma", UserId(current),
+                null, new { offering.ClassGroupId, offering.CurricularUnitId, offering.DeliveryMode });
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
+        app.MapDelete("/api/classes/{id:int}/units/{unitId:int}",
+            async (int id, int unitId, AppDbContext db, System.Security.Claims.ClaimsPrincipal current) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var offering = await db.ClassUnitOfferings.FirstOrDefaultAsync(x => x.ClassGroupId == id &&
+                x.CurricularUnitId == unitId && x.ClassGroup.CourseModuleId == x.CurricularUnit.CourseModuleId &&
+                x.ClassGroup.CourseId == x.CurricularUnit.CourseModule.CourseId);
+            if (offering is null) return Results.NotFound();
+
+            var assignments = db.Assignments.Where(x => x.ClassGroupId == id && x.CurricularUnitId == unitId);
+            var assignmentIds = assignments.Select(x => x.Id);
+            if (await db.Bookings.AnyAsync(x => x.ClassGroupId == id && x.CurricularUnitId == unitId) ||
+                await db.ScheduleUnitPlans.AnyAsync(x => x.ClassGroupId == id && x.CurricularUnitId == unitId) ||
+                await db.WeeklyClasses.AnyAsync(x => assignmentIds.Contains(x.AssignmentId)) ||
+                await db.PlanProposals.AnyAsync(x => assignmentIds.Contains(x.AssignmentId)))
+                return Results.Conflict(new ApiError("Esta UC tem reservas ou planejamentos vinculados à turma e não pode ser retirada."));
+
+            var activeAssignments = await assignments.Where(x => x.EndedAtUtc == null).ToListAsync();
+            var endedAt = DateTime.UtcNow;
+            foreach (var assignment in activeAssignments) assignment.EndedAtUtc = endedAt;
+            db.ClassUnitOfferings.Remove(offering);
+            AuditTrail.Add(db, "ClassUnitOffering", $"{id}:{unitId}", "UC retirada da turma", UserId(current),
+                new { offering.ClassGroupId, offering.CurricularUnitId, offering.DeliveryMode, offering.EadScheduleMode,
+                    offering.TeacherId, EndedAssignmentIds = activeAssignments.Select(x => x.Id).ToArray() }, null);
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
 
         app.MapGet("/api/classes/{id:int}/units/{unitId:int}/eligible-teachers",
             async (int id, int unitId, AppDbContext db) =>
@@ -122,6 +177,11 @@ public static partial class ApiEndpoints
             return Results.NoContent();
         }).RequireAuthorization("Admin");
     }
+    private static IQueryable<CurricularUnit> ActiveUnitsForClass(AppDbContext db, ClassGroup classGroup) =>
+        db.CurricularUnits.AsNoTracking().Where(unit => unit.CourseModuleId == classGroup.CourseModuleId &&
+            unit.CourseModule.CourseId == classGroup.CourseId && !unit.IsDeleted && !unit.CourseModule.IsDeleted &&
+            !unit.CourseModule.Course.IsDeleted);
+
     private static async Task SetOfferingTeacher(AppDbContext db, ClassUnitOffering offering, string teacherId)
     {
         var active = await db.Assignments.Where(a => a.ClassGroupId == offering.ClassGroupId &&

@@ -1,5 +1,64 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Requisitos de informática por capacidade no planejamento
+
+- Em capacidades presenciais, o instrutor pode informar alunos por computador, potência mínima, RAM mínima e softwares. A proposta guarda esses dados e usa os requisitos na escolha da sala e na publicação.
+- Os requisitos herdados da UC, da capacidade e da atribuição aparecem no formulário. Requisitos técnicos herdados continuam aplicáveis. Propostas anteriores mantêm o padrão de um aluno por computador, sem requisitos adicionais de informática.
+
+## Aviso de conflito da turma antes de escolher sala (2026-12-11)
+
+- Confirmado pelo responsável: ao clicar Escolher sala em uma nova reserva ou Salvar alterações na edição de uma solicitação pendente com conflitos da turma, mostrar um modal com turma, datas, horários, UC e instrutor das aulas existentes. O usuário pode voltar e ajustar ou continuar quando houver datas presenciais sem conflito da turma; se todas estiverem ocupadas, oferecer somente o retorno. Na edição, a ação de continuidade se chama Continuar e salvar e salva somente a solicitação, sem confirmar ocupações.
+- O aviso considera as datas presenciais solicitadas, excluindo o dia EAD configurado. A consulta autorizada de conflitos passa a incluir o nome da UC, respeitando o responsável efetivo dos empréstimos aprovados. Dados legados sem UC recebem indicação de não informada.
+- Continuar mantém a solicitação e as verificações atuais: não confirma sala, não remove datas silenciosamente e não substitui aulas. Os avisos na escolha da sala e as validações finais do backend permanecem. Sem mudança no banco.
+
+## Edição de reservas — instrutor e recursos (2026-12-11)
+
+- Confirmado pelo responsável: Admin pode trocar o instrutor de uma solicitação pendente durante a edição. O novo responsável deve ter papel Professor e vínculo válido com a turma e a UC; datas e turno continuam sujeitos às validações existentes. A troca é registrada na auditoria, sem alterar reservas confirmadas, atribuições ou empréstimos.
+- Criação e edição seguem as opções originais de Nova reserva: somente o checkbox Computador para alunos, com as configurações condicionais de computadores, softwares e recursos do catálogo já existentes. Os checkboxes de projetor, computador do instrutor e GPU dedicada não aparecem em nenhum dos dois modos; valores anteriores continuam preservados. A edição mantém os valores salvos e o botão Salvar alterações. Sem mudança no banco.
+
+## Consulta do responsável pelas UCs da turma (2026-12-10)
+
+- Confirmado pelo responsável pelo projeto: instrutores que consultam a turma podem visualizar o instrutor responsável por cada UC, inclusive quando é outro instrutor. O vínculo deixa de ser ocultado na consulta de UCs; o frontend usa o diretório de nomes já existente.
+- Definir ou alterar o responsável continua exclusivo de Admin. E-mail e matrícula permanecem restritos, e a consulta exige autenticação. Sem mudança no banco.
+
+## Seleção de datas no Calendário letivo (2026-12-10)
+
+- Após revisão do responsável, Editar ocorrência e Editar mantêm a edição diretamente na página, usando o calendário existente, com datas selecionadas, tipo, descrição opcional e Excluir ocorrência. O modal de edição foi retirado; agrupamento de datas, confirmação de descarte e demais funcionalidades permanecem.
+
+- Complemento solicitado: o editor de uma ocorrência existente oferece Excluir ocorrência, com confirmação das datas salvas. A exclusão é definitiva, exclusiva de Admin, vinculada ao semestre informado e auditada; remove todo o conjunto da ocorrência escolhida, preservando reservas e outros registros. Para ocorrências antigas em intervalo, exclui toda a marcação daquele intervalo.
+
+- Confirmado pelo responsável: cadastro e edição usam o calendário para selecionar as datas, com tipo obrigatório e descrição opcional informados uma única vez para os dias selecionados. Os campos de início e fim deixam de aparecer no editor. Um dia é apresentado como Data; vários dias mostram a lista exata, sem preencher intervalos entre datas avulsas.
+- Na edição, as datas atuais vêm selecionadas e podem ser marcadas/desmarcadas. Pelo menos uma data é obrigatória; datas de outras ocorrências ficam indisponíveis. Salvar substitui as datas da ocorrência editada, sem alterar outras ocorrências, reservas ou vínculos.
+- O endpoint Admin `PUT /api/semesters/{semesterId}/calendar/events/{eventId}/dates` valida semestre, tipo, descrição e conflitos e grava transacionalmente as datas explícitas, mantendo o ID original na primeira data e o identificador do conjunto. Os demais registros do conjunto são reorganizados na mesma transação; outras ocorrências permanecem intactas. A alteração antiga por intervalo recusa ocorrências agrupadas com várias datas e orienta o uso da edição por datas.
+- Complemento confirmado: datas selecionadas no mesmo cadastro formam uma única ocorrência na interface, inclusive datas avulsas. `GroupId` vincula os registros diários; a lista conta os conjuntos, editar carrega todas as datas e excluir remove o conjunto após confirmação. Não agrupar por tipo ou descrição. Registros anteriores sem esse identificador continuam independentes, pois não há evidência para recuperar o cadastro de origem.
+- A migration aditiva `AcademicCalendarEventGroups`, gerada pelo EF Core, acrescenta `GroupId` opcional e seu índice, sem modificar os registros existentes. Deve ser aplicada antes de usar esta versão; não é aplicada automaticamente. Regras de disponibilidade continuam consultando as datas efetivamente salvas, sem ocupar dias entre datas avulsas.
+
+## Exclusão de recursos no editor (2026-12-10)
+
+- Pedido do responsável: retirar Desativar da listagem do Catálogo de recursos e oferecer Excluir recurso somente no modal de edição, com confirmação.
+- A exclusão é definitiva e exclusiva de Admin. O backend bloqueia recursos vinculados a ambientes, requisitos de UC/capacidade, reservas ou planejamentos, incluindo referências legadas por nome nos inventários e requisitos. Não há exclusão em cascata nem migration adicional. Reativar permanece para recursos já inativos.
+
+## Arquivamento individual do catálogo (2026-12-10)
+
+- Confirmada pelo responsável: os modais de edição de curso, módulo e UC oferecem Arquivar, com confirmação. Somente Admin pode arquivar.
+- O arquivamento é lógico e individual: retira o item da listagem do catálogo e impede novos vínculos, sem apagar filhos, turmas, reservas, habilitações ou histórico. Os dados relacionados continuam consultáveis pelos vínculos existentes. Um curso arquivado torna sua estrutura indisponível para novos cadastros; os filhos não são marcados como arquivados.
+- Códigos e nomes continuam reservados pelos índices existentes. A migration aditiva `CatalogSoftDeletion` deve ser aplicada antes de usar esta versão; não é aplicada automaticamente.
+- Complemento confirmado: Cursos, Módulos e UCs oferecem ao Admin Ver arquivados ao lado do botão de cadastro no topo, com cadastro primeiro. UCs usam Ver arquivadas. O botão abre um modal com busca própria e arquivados daquele contexto, preservando a lista principal. Selecionar um item fecha o modal e abre sua estrutura completa, somente para consulta; os filhos exibem a indicação de arquivado apenas quando possuem esse estado próprio. Fechar sem selecionar preserva busca e posição da página. Capacidades não recebem esse acesso, pois seu fluxo continua de exclusão definitiva. Sem restauração nesta entrega.
+- As listagens aceitam `includeArchived=true` somente para Admin e retornam o indicador `isDeleted`; consultas sem esse parâmetro continuam omitindo os arquivados. Esta consulta não exige migration adicional.
+- Complemento solicitado: cada item do modal de arquivados oferece Restaurar, exclusivo de Admin. A restauração é individual, mantém os mesmos IDs, dados e vínculos e devolve o item à lista atual, sem restaurar filhos arquivados separadamente nem alterar a situação Ativo/Inativo do curso. O backend exige curso e módulo pais não arquivados e registra auditoria. Sem migration adicional.
+
+## Cadastro de instrutores e administradores (2026-12-08)
+
+- Pedido explícito do responsável: o cadastro deve permitir matrícula e tipo Instrutor ou Administrador; a listagem deve exibir ambos os campos.
+- Complementa DD-SG03: somente Admin cadastra contas, escolhendo exatamente Professor ou Admin. Clientes antigos sem tipo continuam criando Professor. Matrícula permanece opcional, única quando informada e limitada a 30 caracteres.
+- O diretório administrativo `/api/accounts` inclui os dois tipos e é exclusivo de Admin. `/api/teachers` continua retornando somente instrutores para preservar atribuições e reservas. Esta alteração não permite trocar o tipo nem editar administradores existentes. Sem mudança no esquema do banco.
+
+## Turnos padrão (2026-12-08)
+
+- Confirmado pelo responsável: Manhã 08:00–12:00, Tarde 13:30–17:30 e Noite 18:30–22:30 devem vir cadastrados.
+- A migration `DefaultSchoolShifts` inclui somente os períodos ausentes, sem depender do seed de desenvolvimento. Horários personalizados, IDs e vínculos existentes são preservados.
+- O rollback não remove turnos, pois podem estar vinculados a turmas e reservas. A aplicação da migration segue o procedimento explícito existente.
+
 Este documento separa **regras confirmadas**, **propostas do coordenador** e **decisões ainda em aberto**. O Codex não deve transformar uma proposta em regra definitiva sem confirmação.
 
 ## Confirmadas nas conversas de desenvolvimento
@@ -61,6 +120,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 
 - Pedido explícito do responsável: permitir a troca por Admin com aviso no formulário e confirmação antes de salvar, inclusive se houver reservas ou atribuições.
 - As UCs atuais passam a ser as do módulo escolhido; as capacidades continuam vinculadas às respectivas UCs do catálogo. Novas ofertas usam o padrão presencial já existente.
+- O Admin pode incluir na turma uma UC ativa do módulo atual que ainda não tenha oferta. A unidade entra como presencial e sem instrutor responsável. As outras ofertas da turma são preservadas.
 - Ofertas anteriores, seus instrutores, atribuições, reservas, ocupações e planejamentos são preservados. A alteração não remaneja nem cancela registros existentes. Novos planejamentos usam o módulo atual.
 - O backend valida curso/módulo e confirmação e registra a alteração em auditoria. Nenhuma migration é necessária.
 
@@ -94,7 +154,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - O responsável da UC usa a atribuição docente existente, com dia opcional. Datas são definidas na reserva ou proposta. Ao definir um horário pela atribuição antiga, o vínculo sem dia é encerrado e o histórico é preservado.
 - A troca de responsável encerra as atribuições ativas do instrutor anterior. Ocupações confirmadas mantêm os dados originais. A continuidade cria vínculos para os instrutores escolhidos no semestre de destino.
 - A mudança da UC para EAD impede novas ocupações físicas. Ocupações anteriores permanecem até decisão explícita.
-- O calendário é acessível em cada semestre. Admin registra feriados, recessos, planejamento e outros dias não letivos. Instrutor consulta os semestres das próprias turmas. Descrição vazia recebe o nome do tipo.
+- O calendário é acessível em cada semestre. Admin registra feriados, recessos, planejamento e outros dias não letivos. Instrutor consulta os semestres das próprias turmas. Complemento confirmado em 2026-12-10: a descrição da ocorrência institucional é opcional, limitada a 250 caracteres, e pode ser salva vazia sem receber o nome do tipo. A interface exibe Sem descrição quando vazia; descrições existentes são preservadas. Motivos calculados de indisponibilidade continuam exibindo o tipo quando não há descrição, sem gravá-lo nesse campo. Sem migration e sem alteração das regras das exceções individuais de turma.
 - Propostas de atribuições sem dia repetem o dia da semana da primeira aula. Reservas, publicação e indicadores descontam o calendário institucional.
 - Referências do escopo do coordenador, página 8, RF-P01, RF-P03 e RF-P06, e página 6, RN-15 e RN-17.
 
@@ -105,6 +165,10 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - Pedido explícito do responsável: instrutor distribui CH por capacidade, informa recursos adicionais, início e dias; Admin revisa, aprova, rejeita, retira rejeitadas e publica complementações.
 - A CH informada pertence à proposta; não altera o catálogo. O cálculo usa as horas pedagógicas configuradas do turno e o calendário da turma. O último encontro pode ter CH pedagógica parcial, mas a ocupação física continua sendo do turno inteiro.
 - Publicadas permanecem imutáveis. Novas propostas complementam o mesmo semestre; somente novas aprovadas são publicadas. Retirada e substituição preservam dados, decisões e auditoria. Uma aprovada ainda não publicada pode ser rejeitada com motivo para correção.
+- Rascunhos, propostas em revisão e rejeitadas mantêm sua situação durante a publicação e não bloqueiam as aprovadas. Os conflitos de calendário, agenda e ambiente continuam sendo verificados para as propostas que serão publicadas. A prévia compara a carga horária das UCs envolvidas usando propostas aprovadas e publicadas.
+- As propostas aprovadas começam selecionadas na prévia. O Admin pode desmarcar propostas para uma rodada futura; elas continuam aprovadas. Confirmação, avisos e conflitos usam a seleção atual. O Admin também pode devolver uma proposta aprovada para correção, com motivo obrigatório.
+- Ao corrigir uma proposta rejeitada, o instrutor responsável reabre o rascunho. Nas propostas por capacidade, o formulário abre em Organizar as aulas. O motivo da devolução fica visível no rascunho até o reenvio. O Admin e o instrutor responsável podem retirar rascunhos ou propostas rejeitadas. O motivo da retirada é opcional e, quando informado, fica no histórico.
+- Enquanto a proposta está em revisão, o instrutor responsável pode cancelar o envio. A mesma proposta retorna a rascunho, com seus dados preservados e a transição registrada no histórico.
 - EAD usa encontros próprios, sem criar RoomOccupation. Horário EAD definido participa dos conflitos de instrutor/turma; EAD sem horário não bloqueia turno. Reservas anteriores não são liberadas automaticamente.
 - A interface publica exclusivamente pelo Planejamento Semestral; a grade semanal é visualização e a geração é uma simulação avançada. O endpoint antigo é preservado para clientes legados somente enquanto não existir planejamento no semestre; criado o planejamento, ele recusa a publicação paralela.
 - A diferença entre CH distribuída e prevista continua como aviso (D-02); conflitos permanecem bloqueantes. Não se decidiu um limite universal docente nem se alterou a metodologia dos indicadores (D-03/D-04).
@@ -142,6 +206,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - Cada capacidade pode usar datas avulsas escolhidas no calendário, com quantidade de encontros calculada pela CH e pelas horas pedagógicas do turno. A recorrência por dias da semana permanece disponível.
 - Complemento solicitado: cada capacidade possui seu próprio início. Os dias da semana ficam sempre visíveis; a prévia leve do backend mostra as datas sugeridas durante o preenchimento e abre o calendário com elas marcadas, permitindo substituí-las.
 - As datas devem ser letivas, pertencer ao semestre e respeitar o dia fixo da atribuição e a sequência entre capacidades. O último encontro pode ter CH parcial. EAD sem horário fixo continua sem datas e sem sala.
+- Ao alterar a CH, se a quantidade de encontros mudar, o sistema recalcula as datas automaticamente. Se a quantidade continuar igual, as datas selecionadas são preservadas.
 - Datas explícitas ficam em `PlanProposalMeeting` desde o rascunho, sem criar ocupações. Envio, aprovação e publicação revalidam o calendário e a distribuição de horas; a publicação ocupa exatamente essas datas, sem duplicar encontros. Propostas antigas sem encontros salvos mantêm o cálculo recorrente existente.
 - A escolha de sala usa cartões com disponibilidade e compatibilidade, preservando conflitos bloqueantes e aceite explícito dos avisos técnicos. Reservas cotidianas e o catálogo não mudam. Sem migration ou alteração de esquema.
 

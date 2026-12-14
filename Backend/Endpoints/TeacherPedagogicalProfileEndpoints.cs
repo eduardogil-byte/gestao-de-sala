@@ -56,7 +56,7 @@ public static partial class ApiEndpoints
             UserManager<AppUser> users, AppDbContext db, ClaimsPrincipal current) =>
         {
             if (await FindTeacher(users, teacherId) is null) return Results.NotFound();
-            if (!await db.Courses.AnyAsync(x => x.Id == courseId)) return Results.NotFound();
+            if (!await db.Courses.AnyAsync(x => x.Id == courseId && !x.IsDeleted)) return Results.NotFound();
             if (await db.TeacherCourseQualifications.AnyAsync(x => x.TeacherId == teacherId && x.CourseId == courseId))
                 return CatalogConflict("Instrutor já habilitado para este curso");
             db.TeacherCourseQualifications.Add(new() { TeacherId = teacherId, CourseId = courseId });
@@ -89,8 +89,8 @@ public static partial class ApiEndpoints
                 ClaimsPrincipal current) =>
         {
             if (await FindTeacher(users, teacherId) is null) return Results.NotFound();
-            if (!await db.Courses.AnyAsync(x => x.Id == courseId) ||
-                !await db.CurricularUnits.AnyAsync(x => x.Id == unitId && x.CourseModule.CourseId == courseId))
+            if (!await db.Courses.AnyAsync(x => x.Id == courseId && !x.IsDeleted) ||
+                !await db.CurricularUnits.AnyAsync(x => x.Id == unitId && x.CourseModule.CourseId == courseId && !x.IsDeleted && !x.CourseModule.IsDeleted))
                 return Results.NotFound();
             if (!await db.TeacherCourseQualifications.AnyAsync(x => x.TeacherId == teacherId && x.CourseId == courseId))
                 return Error("Habilite o instrutor para o curso antes de vincular a UC");
@@ -125,7 +125,7 @@ public static partial class ApiEndpoints
             UserManager<AppUser> users, AppDbContext db, ClaimsPrincipal current) =>
         {
             if (await FindTeacher(users, teacherId) is null) return Results.NotFound();
-            if (!await db.CurricularCapabilities.AnyAsync(x => x.Id == capabilityId)) return Results.NotFound();
+            if (!await db.CurricularCapabilities.AnyAsync(x => x.Id == capabilityId && !x.CurricularUnit.IsDeleted && !x.CurricularUnit.CourseModule.IsDeleted && !x.CurricularUnit.CourseModule.Course.IsDeleted)) return Results.NotFound();
             if (await db.TeacherCapabilityQualifications.AnyAsync(x => x.TeacherId == teacherId &&
                 x.CurricularCapabilityId == capabilityId))
                 return CatalogConflict("Instrutor já vinculado a esta capacidade");

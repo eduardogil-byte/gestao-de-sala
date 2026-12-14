@@ -19,9 +19,10 @@ test("cadastro de professor aparece somente para Admin", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { Teachers } = await server.ssrLoadModule("/src/pages/Teachers.tsx");
+    const { ConfirmationProvider } = await server.ssrLoadModule("/src/components/UI.tsx");
     const profile = { id: "account", email: "account@example.test", displayName: "Conta" };
-    const admin = renderToStaticMarkup(createElement(Teachers, { user: { ...profile, roles: ["Admin"] }, onImport: () => {} }));
-    const professor = renderToStaticMarkup(createElement(Teachers, { user: { ...profile, roles: ["Professor"] }, onImport: () => {} }));
+    const admin = renderToStaticMarkup(createElement(ConfirmationProvider, null, createElement(Teachers, { user: { ...profile, roles: ["Admin"] }, onImport: () => {} })));
+    const professor = renderToStaticMarkup(createElement(ConfirmationProvider, null, createElement(Teachers, { user: { ...profile, roles: ["Professor"] }, onImport: () => {} })));
     assert.doesNotMatch(admin, /<form/);
     assert.match(admin, /Cadastrar instrutor/i);
     assert.doesNotMatch(admin, /type="password"/);

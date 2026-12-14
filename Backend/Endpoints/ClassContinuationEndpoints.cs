@@ -31,9 +31,9 @@ public static partial class ApiEndpoints
             var source = await db.Classes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
             if (source is null) return Results.NotFound();
             if (source.CourseId is null || !await db.CourseModules.AnyAsync(x =>
-                x.Id == moduleId && x.CourseId == source.CourseId))
+                x.Id == moduleId && x.CourseId == source.CourseId && !x.IsDeleted && !x.Course.IsDeleted))
                 return Error("Selecione um módulo do curso da turma.");
-            var units = await db.CurricularUnits.AsNoTracking().Where(x => x.CourseModuleId == moduleId)
+            var units = await db.CurricularUnits.AsNoTracking().Where(x => x.CourseModuleId == moduleId && !x.IsDeleted)
                 .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToListAsync();
             var teachers = await db.Users.AsNoTracking().Where(x => db.UserRoles.Any(r => r.UserId == x.Id &&
                 db.Roles.Any(role => role.Id == r.RoleId && role.Name == "Professor")))
@@ -59,13 +59,13 @@ public static partial class ApiEndpoints
             if (semester.StartDate <= source.Semester.StartDate)
                 return Error("Selecione um semestre posterior ao registro de origem.");
             if (source.CourseId is null || !await db.CourseModules.AnyAsync(x =>
-                x.Id == input.CourseModuleId && x.CourseId == source.CourseId))
+                x.Id == input.CourseModuleId && x.CourseId == source.CourseId && !x.IsDeleted && !x.Course.IsDeleted))
                 return Error("Selecione um módulo do curso da turma.");
             if (!await db.Shifts.AnyAsync(x => x.Id == input.ShiftId)) return Error("Turno não encontrado.");
             if (source.NormalizedCode is not null && await db.Classes.AnyAsync(x =>
                 x.SemesterId == input.SemesterId && x.NormalizedCode == source.NormalizedCode))
                 return CatalogConflict("Já existe uma turma com este código no semestre selecionado.");
-            var unitIds = await db.CurricularUnits.Where(x => x.CourseModuleId == input.CourseModuleId)
+            var unitIds = await db.CurricularUnits.Where(x => x.CourseModuleId == input.CourseModuleId && !x.IsDeleted)
                 .Select(x => x.Id).ToListAsync();
             var teachers = input.Teachers ?? [];
             if (teachers.Any(x => x is null || string.IsNullOrWhiteSpace(x.TeacherId) || !unitIds.Contains(x.CurricularUnitId)) ||

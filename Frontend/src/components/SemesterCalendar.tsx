@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { dateBR, localDate, nextDate } from "../lib/utils";
 import { weekStart } from "./BookingCalendars";
 
-export type CalendarEvent = { id: number; startDate: string; endDate: string; kind: string; description: string };
+export type CalendarEvent = { id: number; startDate: string; endDate: string; kind: string; description: string; groupId?: string | null };
 export const calendarKinds = { Holiday: "Feriado", Recess: "Recesso", Planning: "Planejamento", NonTeaching: "Não letivo", Unavailable: "Indisponível" };
 
 export function SemesterCalendar({ start, end, selected, events, disabled, onToggle, isDateDisabled, initialDate }: {
@@ -34,7 +34,8 @@ export function SemesterCalendar({ start, end, selected, events, disabled, onTog
         const active = selected.includes(date);
         const unavailable = occurrence?.kind === "Unavailable";
         const outside = date < start || date > end || date.slice(0, 7) !== month;
-        return <button type="button" key={date} data-date={date} title={occurrence?.description} aria-label={`${dateBR(date)}${occurrence ? `, ${calendarKinds[occurrence.kind as keyof typeof calendarKinds] ?? occurrence.kind}: ${occurrence.description}` : ''}`} aria-pressed={active} aria-current={date === today ? 'date' : undefined}
+        const occurrenceLabel = occurrence ? `${calendarKinds[occurrence.kind as keyof typeof calendarKinds] ?? occurrence.kind}${occurrence.description.trim() ? `: ${occurrence.description}` : ""}` : undefined;
+        return <button type="button" key={date} data-date={date} title={occurrenceLabel} aria-label={`${dateBR(date)}${occurrenceLabel ? `, ${occurrenceLabel}` : ''}`} aria-pressed={active} aria-current={date === today ? 'date' : undefined}
           disabled={disabled || outside || isDateDisabled?.(date)} onClick={() => onToggle(date)}
           className={`relative min-h-11 min-w-0 rounded-lg border text-sm tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-skybrand-500 disabled:opacity-30 ${active ? 'border-skybrand-600 bg-skybrand-600 text-white' : 'border-transparent text-ink hover:border-line hover:bg-canvas'} ${occurrence && !active ? 'border-line bg-canvas font-semibold' : ''} ${unavailable && !outside ? 'line-through disabled:!opacity-100' : ''} ${date === today ? 'ring-1 ring-inset ring-skybrand-500' : ''}`}>
           {Number(date.slice(-2))}{occurrence && <span aria-hidden="true" className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-current" />}

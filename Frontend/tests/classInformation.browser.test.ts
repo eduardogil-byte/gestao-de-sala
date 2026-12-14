@@ -27,7 +27,7 @@ test("ficha da turma prioriza UCs e recolhe histórico nos dois temas e tamanhos
     assert.equal(await evaluate("!!(document.querySelector('[role=dialog] article').compareDocumentPosition(document.querySelector('[aria-label=\"Histórico da turma\"]')) & Node.DOCUMENT_POSITION_FOLLOWING)"), true);
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog] article').length"), 3);
     assert.equal(await evaluate("document.querySelector('[role=dialog] article select').value"), 'Presencial');
-    assert.deepEqual(await evaluate("[...document.querySelector('[role=dialog] article select').options].map(option=>option.value)"), ['Presencial', 'SemHorarioFixo', 'HorarioDefinido']);
+    assert.deepEqual(await evaluate("[...document.querySelector('[role=dialog] article select').options].map(option=>option.textContent)"), ['Presencial', 'EAD']);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Unidades curriculares e instrutores\"] h3 + p').textContent"), 'Semestre: Semestre A');
     for (const theme of ['light', 'dark']) for (const [width, height] of [[375,812], [812,375], [1366,900]]) {
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);

@@ -1,7 +1,6 @@
 import { WeeklyOccupations } from "../components/WeeklyOccupations";
 import { TimelinePeriodPicker } from "../components/TimelinePeriodPicker";
 import { TimelineOccupancySummary } from "../components/TimelineOccupancySummary";
-import { RoomDetails } from "../components/ManagerDashboard";
 import { Children, isValidElement, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { ApiError, downloadFile, post, read } from "../lib/api";
@@ -526,10 +525,6 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
       loading={Boolean(indicatorQuery && (indicatorState.key !== indicatorKey || indicatorState.loading))}
       message={!indicatorQuery ? "Totais não definidos: selecione um semestre que inclua todo o período." : indicatorState.key === indicatorKey ? indicatorState.error : undefined}
     />}
-    {admin && roomId && indicatorState.key === indicatorKey && !indicatorState.error && (() => {
-      const room = indicatorState.report?.rooms.find(item => String(item.roomId) === roomId);
-      return room && <Card className="mb-4 p-4 text-muted-ink"><h3 className="mb-2 text-sm font-semibold text-ink">Detalhes do ambiente</h3><RoomDetails room={room} /></Card>;
-    })()}
     <div className="mb-3 space-y-2 px-1">
       <p className="text-sm text-ink" role="status">{items && loadedQuery === queryKey ? `${countLabel(summary.count, "ocupação", "ocupações")} · ${countLabel(rooms.length, "ambiente", "ambientes")}${summary.conflicts ? ` · ${countLabel(summary.conflicts, "ocupação com conflito", "ocupações com conflito")}` : ""}` : loading ? "Consultando ocupações…" : "Ocupações não consultadas"}</p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-ink" aria-label="Legenda do cronograma"><span className="border-l-4 border-sky-300 pl-2">Ocupado</span><span className="border-l-4 border-rose-300 pl-2">Conflito</span><span className="border-l-4 border-amber-300 pl-2">Bloqueio / dia especial</span><span>— Sem registro; disponibilidade não confirmada.</span></div>
