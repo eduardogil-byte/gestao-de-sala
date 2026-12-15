@@ -2,8 +2,9 @@ import { SearchCombobox } from "../components/SearchCombobox";
 import { WeeklyOccupations } from "../components/WeeklyOccupations";
 import { TimelinePeriodPicker } from "../components/TimelinePeriodPicker";
 import { TimelineOccupancySummary } from "../components/TimelineOccupancySummary";
+import { SemesterMonths } from "../components/SemesterMonths";
 import { Children, isValidElement, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { ApiError, post, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { agendaPath, datesBetween, indexOccupations, isAgendaOccupation, movePeriod, period, summarize, weekStart, type TimelineView } from "../lib/roomTimeline";
@@ -673,37 +674,8 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
         {visibleItems.filter((item) => !rooms.some((room) => room.id === item.roomId)).map((item) => <div key={item.id}><span className="text-xs text-slate-500">{dateBR(item.date)} · {item.roomName || "Ambiente não identificado"} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span><OccupationButton item={item} onSelect={setSelected} /></div>)}
       </Card>}
       {view === "month" && detailDate && <Card className="p-4 mb-4"><section id="timeline-day-details" aria-label="Ocupações do dia" aria-live="polite">{dailyDetails(detailDate)}</section></Card>}
-      {view === "semester" && semester && <section className="mb-4" aria-labelledby="semester-months-title">
-        <h2 id="semester-months-title" className="mb-2 px-1 text-base font-semibold text-ink">Meses do semestre</h2>
-        <Card className="min-w-0">
-          <ul className="divide-y divide-line">
-            {datesBetween(semester.startDate, nextDate(semester.endDate, 1)).filter((date, index, dates) =>
-              index === 0 || date.slice(0, 7) !== dates[index - 1].slice(0, 7)).map(date => {
-              const monthEnd = nextDate(date.slice(0, 7) + "-01", 32).slice(0, 7) + "-01";
-              const semesterEnd = nextDate(semester.endDate, 1);
-              const monthDates = datesBetween(date, monthEnd < semesterEnd ? monthEnd : semesterEnd);
-              const { count, conflicts } = summarize(monthDates.flatMap(day => byDay.get(day) ?? []));
-              const month = new Date(date + "T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-              return <li key={date}>
-                <button type="button" className="flex min-h-14 w-full items-center gap-3 rounded-control px-3 py-2.5 text-left text-ink hover:bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-skybrand-500 sm:px-4"
-                  onClick={() => { setAnchor(date); setSelectedDay(date); setView("month"); }}>
-                  <span className="flex min-w-0 flex-1 flex-col gap-1 sm:grid sm:grid-cols-2 sm:items-center sm:gap-3">
-                    <span className="break-words font-semibold capitalize"><span className="sr-only">Abrir </span>{month}</span>
-                    <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                      <span className="tabular-nums text-muted-ink">{countLabel(count, "ocupação", "ocupações")}</span>
-                      {conflicts > 0 && <span className="inline-flex max-w-full items-center gap-1.5 font-medium text-ink">
-                        <TriangleAlert size={16} className="shrink-0" aria-hidden="true" />
-                        {countLabel(conflicts, "ocupação com conflito", "ocupações com conflito")}
-                      </span>}
-                    </span>
-                  </span>
-                  <ChevronRight size={18} className="shrink-0 text-muted-ink" aria-hidden="true" />
-                </button>
-              </li>;
-            })}
-          </ul>
-        </Card>
-      </section>}
+      {view === "semester" && semester && <SemesterMonths semester={semester} items={visibleItems} unit="ocupação"
+        onMonth={date => { setAnchor(date); setSelectedDay(date); setView("month"); }} />}
     </>}
     {selected && <Modal title={managing ? "Gerenciar alocação" : "Detalhes da ocupação"} onClose={() => { if (!moveBusy) { setManaging(false); setSelected(null); } }}>
       {managing ? <>
