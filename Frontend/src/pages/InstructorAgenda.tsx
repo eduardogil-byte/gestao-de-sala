@@ -15,7 +15,7 @@ import type { AgendaOccupation, User } from "../types";
 import { OnlineLessons } from "../components/OnlineLessons";
 import { OccupationManager } from "../components/OccupationManager";
 import { AdminAllocationManager } from "../components/AdminAllocationManager";
-import { calendarLabels, OccupationCardStatuses } from "../components/OccupationCardStatuses";
+import { calendarLabels, dayLabels, OccupationCardStatuses } from "../components/OccupationCardStatuses";
 import { loansEnabled } from "../lib/navigation";
 
 const viewNames: Record<TimelineView, string> = { week: "Semana", month: "Mês", semester: "Semestre" };
@@ -35,6 +35,52 @@ function special(item: AgendaOccupation) {
     item.dayStatus && item.dayStatus !== "Letivo" ? calendarLabels[item.dayStatus] ?? "Dia especial" : null];
   return [...new Set(marks.filter((value): value is string => Boolean(value)))].join(" · ");
 }
+
+function OccupationDetails({ item }: { item: AgendaOccupation }) {
+  const time = `${item.startsAt.slice(11, 16)}–${item.endsAt.slice(11, 16)}`;
+  const summary = [
+    ["Turma", item.actualClassGroupName ?? "Não informada"],
+    ["Instrutor efetivo", item.actualTeacherName ?? "Não informado"],
+    ["Ambiente", item.roomName || "Não informado"],
+    ["Data", dateBR(item.date)],
+    ["Turno", item.shiftName ?? "Não identificado"],
+    ["Horário", time],
+  ];
+  const details = [
+    ["Curso", item.courseName],
+    ["UC", item.curricularUnitName],
+    ["Capacidade", item.curricularCapabilityDescription],
+    ["Situação", occupationStatusNames[item.status] ?? statusText(item.status)],
+    ["Reserva", item.bookingStatus ? statusText(item.bookingStatus) : null],
+    ["Origem", sourceNames[item.source]],
+    ["Dia letivo", item.dayStatus ? dayLabels[item.dayStatus] ?? statusText(item.dayStatus) : null],
+    ["Calendário", item.calendarKind ? calendarLabels[item.calendarKind] ?? "Dia especial" : null],
+    ["Motivo do calendário", item.calendarReason],
+    ["Empréstimo", item.isBorrowed ? "Empréstimo efetivado" : null],
+  ].filter(([, value]) => value?.trim());
+
+  return <>
+    <dl className="grid gap-3 rounded-lg border border-line bg-canvas p-4 text-sm sm:grid-cols-2">
+      {summary.map(([label, value]) => <div key={label} className="min-w-0">
+        <dt className="text-muted-ink">{label}</dt>
+        <dd className="font-semibold text-ink [overflow-wrap:anywhere]">{value}</dd>
+      </div>)}
+    </dl>
+    {item.conflicts.length > 0 && <p className="mt-3 text-sm font-semibold text-ink" role="status">
+      Conflitos: {item.conflicts.map(reason => conflictNames[reason] ?? "Inconsistência sinalizada").join(", ")}
+    </p>}
+    {details.length > 0 && <details className="mt-4">
+      <summary className="cursor-pointer py-3 font-semibold text-ink">Dados pedagógicos e situação</summary>
+      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        {details.map(([label, value]) => <div key={label} className="min-w-0">
+          <dt className="font-semibold text-muted-ink">{label}</dt>
+          <dd className="text-ink [overflow-wrap:anywhere]">{value}</dd>
+        </div>)}
+      </dl>
+    </details>}
+  </>;
+}
+
 function Activity({ item, onSelect, continuous = false, compact = false }: { item: AgendaOccupation; onSelect: (item: AgendaOccupation) => void; continuous?: boolean; compact?: boolean }) {
   const { data } = useData();
   const classGroup = data.classes.find((entry) => entry.id === item.actualClassGroupId);
@@ -290,25 +336,26 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
     </>)}
     {onlineSemester && shiftId && <p className="mb-3 text-sm text-muted-ink">O filtro de turno se aplica à grade presencial; as aulas EAD são exibidas separadamente.</p>}
     {onlineSemester && <OnlineLessons semester={onlineSemester} teacherId={teacherId} from={view === "week" ? week : view === "month" ? monthStart : undefined} to={view === "week" ? nextDate(week, 6) : view === "month" ? nextDate(monthEnd, -1) : undefined} refreshKey={revision} />}
-    {selected && <Modal title={managing ? "Gerenciar alocação" : "Detalhes da atividade"} onClose={() => {
+    {selected && <Modal title={managing ? "Gerenciar alocação" : "Detalhes da ocupação"} onClose={() => {
       if (!moveBusy) { setSelected(null); setManaging(false); }
     }}>
-    {admin && managing ? <AdminAllocationManager key={selected.id} item={selected} busy={moveBusy} onBusyChange={setMoveBusy}
-      actions={relatedActions} onBack={() => setManaging(false)} onSaved={allocationSaved} /> : <>
-    <dl className="grid sm:grid-cols-2 gap-3 text-sm">
-      {[["Instrutor efetivo", selected.actualTeacherName], ["Turma", selected.actualClassGroupName], ["Ambiente", selected.roomName], ["Data", dateBR(selected.date)],
-        ["Turno", selected.shiftName ? selected.shiftName + " · " + selected.startsAt.slice(11, 16) + "–" + selected.endsAt.slice(11, 16) : "Não identificado"],
-        ["Curso", selected.courseName], ["UC", selected.curricularUnitName], ["Capacidade", selected.curricularCapabilityDescription],
-        ["Estado", occupationStatusNames[selected.status] ?? statusText(selected.status)], ["Reserva", selected.bookingStatus ? statusText(selected.bookingStatus) : null],
-        ["Origem", sourceNames[selected.source] ?? "Registro de ocupação"], ["Calendário", special(selected) || "Sem situação especial informada"],
-        ["Empréstimo", selected.isBorrowed ? "Instrutor efetivo de empréstimo aprovado" : null],
-        ["Conflitos", selected.conflicts.length ? selected.conflicts.map((entry) => conflictNames[entry] ?? "Inconsistência").join(", ") : "Nenhum indicado"]]
-        .filter((pair) => pair[1] && (!managing || ["Turma", "Ambiente", "Data", "Turno"].includes(pair[0]!))).map(([label, value]) => <div key={label}><dt className="font-semibold text-ink">{label}</dt><dd>{value}</dd></div>)}
-    </dl>
-    {managing && selected.originalTeacherId === user.id && <div ref={managementRef} className="mt-5 border-t border-line pt-5">
-      <OccupationManager key={selected.id} occ={selected} actions={activityActions} onSaved={allocationSaved} />
-    </div>}
-    {!managing && <div className="flex flex-wrap gap-2 mt-5">{activityActions}</div>}
-    </>}</Modal>}
+      {!managing ? <>
+        <OccupationDetails item={selected} />
+        <div className="mt-5 flex flex-wrap gap-2">{activityActions}</div>
+      </> : admin ? <AdminAllocationManager key={selected.id} item={selected} busy={moveBusy} onBusyChange={setMoveBusy}
+        actions={relatedActions} onBack={() => setManaging(false)} onSaved={allocationSaved} />
+      : selected.originalTeacherId === user.id && <>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          {[["Turma", selected.actualClassGroupName], ["Ambiente", selected.roomName], ["Data", dateBR(selected.date)],
+            ["Turno", selected.shiftName ? `${selected.shiftName} · ${selected.startsAt.slice(11, 16)}–${selected.endsAt.slice(11, 16)}` : "Não identificado"],
+          ].filter(([, value]) => value).map(([label, value]) => <div key={label}>
+            <dt className="font-semibold text-ink">{label}</dt><dd>{value}</dd>
+          </div>)}
+        </dl>
+        <div ref={managementRef} className="mt-5 border-t border-line pt-5">
+          <OccupationManager key={selected.id} occ={selected} actions={activityActions} onSaved={allocationSaved} />
+        </div>
+      </>}
+    </Modal>}
   </>;
 }
