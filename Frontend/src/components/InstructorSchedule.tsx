@@ -10,7 +10,7 @@ export function InstructorActivityLabel({ item, classLabel }: { item: AgendaOccu
   const group = classLabel || item.actualClassGroupName || "Turma não informada";
   return <span className="instructor-activity-label">
     <strong className="instructor-activity-subject" title={group}>{group}</strong>
-    <span className="instructor-activity-room text-muted-ink" title={item.roomName}>{item.roomName}</span>
+    {" · "}<span className="instructor-activity-room text-muted-ink" title={item.roomName}>{item.roomName || "Ambiente não informado"}</span>
   </span>;
 }
 

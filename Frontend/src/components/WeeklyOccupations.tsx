@@ -33,11 +33,10 @@ function Activity({ item, data, onOpen }: {
 }
 
 export function WeeklyOccupations({ occupations, loading = false, error = "", onOpen, today = localDate(new Date()),
-  dates = weekDates(today), rooms: filteredRooms, shifts: filteredShifts, renderActivity, range, onDropSlot, adaptive = false, monthly = false, onSelectDate, selectedDate, openAtToday = false }: {
+  dates = weekDates(today), rooms: filteredRooms, shifts: filteredShifts, renderActivity, range, adaptive = false, monthly = false, onSelectDate, selectedDate, openAtToday = false }: {
   occupations: AgendaOccupation[]; loading?: boolean; error?: string;
   onOpen: (item: AgendaOccupation) => void; today?: string; dates?: string[];
   rooms?: Room[]; shifts?: Shift[]; renderActivity?: (item: AgendaOccupation, continuous?: boolean) => React.ReactNode;
-  onDropSlot?: (roomId: number, date: string, shiftId: number, event: React.DragEvent<HTMLTableCellElement>) => void;
   range?: { from: string; to: string } | null;
   adaptive?: boolean;
   monthly?: boolean; onSelectDate?: (date: string) => void; selectedDate?: string;
@@ -105,13 +104,7 @@ export function WeeklyOccupations({ occupations, loading = false, error = "", on
               const first = items[0];
               const teacher = first?.actualTeacherName ?? data.teachers.find(entry => entry.id === first?.actualTeacherId)?.displayName ?? "Instrutor não informado";
               const className = first?.actualClassGroupName ?? data.classes.find(entry => entry.id === first?.actualClassGroupId)?.name ?? "Turma não informada";
-              return <td key={date} colSpan={group.dates.length} onDragOver={event => { if (onDropSlot && (!range || (date >= range.from && date < range.to))) event.preventDefault(); }} onDrop={event => {
-                if (!range || (date >= range.from && date < range.to)) {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const index = Math.max(0, Math.min(group.dates.length - 1, Math.floor((event.clientX - rect.left) / rect.width * group.dates.length)));
-                  onDropSlot?.(room.id, group.dates[index], shift.id, event);
-                }
-              }} className="p-2 align-top border-l border-line">{range && (date < range.from || date >= range.to) ? <span className="text-xs text-muted-ink">Fora do período consultado</span> : continuous ? <div className="relative min-h-11 overflow-hidden rounded-control border border-line border-l-2 border-l-skybrand-500 bg-canvas" aria-label={`Sequência de ${teacher} - ${className}`}>
+              return <td key={date} colSpan={group.dates.length} className="p-2 align-top border-l border-line">{range && (date < range.from || date >= range.to) ? <span className="text-xs text-muted-ink">Fora do período consultado</span> : continuous ? <div className="relative min-h-11 overflow-hidden rounded-control border border-line border-l-2 border-l-skybrand-500 bg-canvas" aria-label={`Sequência de ${teacher} - ${className}`}>
                 <p className="pointer-events-none px-3 py-3 font-semibold text-ink [overflow-wrap:anywhere]">{teacher} · {className}</p>
                 <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${group.dates.length}, minmax(0, 1fr))` }}>{items.map(item => <div key={item.id}>{renderActivity ? renderActivity(item, true) : <button type="button" className="h-full min-h-11 w-full hover:bg-skybrand-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-skybrand-500" aria-label={`Detalhes de ${teacher}, ${dateBR(item.date)}`} onClick={() => onOpen(item)}><span className="sr-only">Ver detalhes</span></button>}</div>)}</div>
               </div> : items.length ? <div className="space-y-2">{items.map(item => <div key={item.id}>{renderActivity ? renderActivity(item) : <Activity item={item} data={data} onOpen={onOpen} />}</div>)}</div> : <span className="text-muted-ink" aria-label="Sem ocupação registrada; disponibilidade desconhecida">—</span>}</td>;
