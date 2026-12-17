@@ -52,6 +52,7 @@
 - Pedido explícito do responsável: o cadastro deve permitir matrícula e tipo Instrutor ou Administrador; a listagem deve exibir ambos os campos.
 - Complementa DD-SG03: somente Admin cadastra contas, escolhendo exatamente Professor ou Admin. Clientes antigos sem tipo continuam criando Professor. Matrícula permanece opcional, única quando informada e limitada a 30 caracteres.
 - O diretório administrativo `/api/accounts` inclui os dois tipos e é exclusivo de Admin. `/api/teachers` continua retornando somente instrutores para preservar atribuições e reservas. Esta alteração não permite trocar o tipo nem editar administradores existentes. Sem mudança no esquema do banco.
+- Complemento solicitado: a tela **Usuários** passa a exibir **Perfil de acesso** e permite que administradores editem contas, inclusive de outros administradores, em `PUT /api/accounts/{id}`. A troca é auditada e encerra as sessões da conta. O próprio perfil e o perfil/e-mail da conta configurada para inicialização são protegidos. A promoção de instrutor com registros de atribuição, grade, reserva, ocupação ou empréstimo é bloqueada porque essas consultas dependem do diretório de instrutores. A listagem e a edição legadas de instrutores mantêm os contratos existentes.
 
 ## Turnos padrão (2026-12-08)
 

@@ -297,7 +297,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await reset("teachers", "Admin");
       await waitFor("document.body.innerText.includes('Formação registrada')");
       assert.equal(await evaluate("document.body.innerText.includes('Habilitações') && document.body.innerText.includes('Capacidades vinculadas')"), true);
-      await evaluate("adminTest.input('Buscar docente', 'Docente 0')");
+      await evaluate("adminTest.input('Buscar usuário', 'Docente 0')");
       await waitFor("[...document.querySelectorAll('.card')].some(c => c.textContent.includes('Docentes exibidos') && c.textContent.includes('1'))");
       assert.equal(await evaluate("document.querySelector('table tbody').querySelectorAll('tr').length"), 1);
       await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -319,7 +319,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("document.body.innerText.includes('Perfil pedagógico atualizado')");
       await evaluate("document.querySelector('[role=dialog] button[aria-label=Fechar]').click()");
       await waitFor("!document.querySelector('[role=dialog]')");
-      await evaluate("adminTest.click('Cadastrar instrutor')");
+      await evaluate("adminTest.click('Cadastrar usuário')");
       await waitFor("!!document.querySelector('[role=dialog]')");
       await evaluate("adminTest.input('Nome', 'Docente de teste'); adminTest.input('E-mail', 'docente@example.test'); adminTest.input('Senha inicial', 'Example123!'); adminTest.click('Criar instrutor')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/auth/register')");
@@ -329,7 +329,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("document.body.innerText.includes('Formação registrada')");
       assert.equal(await evaluate("document.querySelector('table tbody').querySelectorAll('tr').length"), 1);
       assert.equal(await evaluate("document.body.innerText.includes('docente0@example.test')"), false);
-      assert.equal(await evaluate("document.body.innerText.includes('Cadastrar instrutor') || document.body.innerText.includes('Salvar perfil') || document.body.innerText.includes('Buscar docente')"), false);
+      assert.equal(await evaluate("document.body.innerText.includes('Cadastrar usuário') || document.body.innerText.includes('Salvar perfil') || document.body.innerText.includes('Buscar usuário')"), false);
       assert.equal(await evaluate("document.querySelectorAll('textarea').length === 0"), true);
       assert.equal(await evaluate("adminTest.calls.some(r => r.path.includes('/pedagogical-profile') && !r.path.includes('/t0/'))"), false);
     });

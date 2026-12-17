@@ -5,6 +5,7 @@ namespace SalaGest.Api.Contracts;
 public record RegisterTeacher(string Name, string Email, string Password,
     string? RegistrationNumber = null, string Role = "Professor");
 public record UpdateTeacher(string Name, string Email, string? RegistrationNumber);
+public record UpdateAccount(string Name, string Email, string? RegistrationNumber, string Role);
 public record LoginRequest(string Email, string Password);
 public record SoftwareCreate(string Name);
 public record GroupSoftwareInput(int SoftwareId, int InstalledQuantity);

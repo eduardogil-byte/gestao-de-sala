@@ -168,29 +168,68 @@ public static partial class ApiEndpoints
                 RegistrationNumber = isAdmin ? u.RegistrationNumber : null
             }));
         }).RequireAuthorization().WithTags("Instrutores");
-        app.MapPut("/api/teachers/{teacherId}", async (string teacherId, UpdateTeacher input,
+        app.MapPut("/api/teachers/{teacherId}", (string teacherId, UpdateTeacher input,
             UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current) =>
+            SaveAccount(teacherId, input.Name, input.Email, input.RegistrationNumber, null, manager, db, current))
+            .RequireAuthorization("Admin").WithTags("Instrutores");
+        app.MapPut("/api/accounts/{id}", (string id, UpdateAccount input,
+            UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current, IConfiguration config) =>
         {
-            var name = input.Name?.Trim() ?? "";
-            var email = input.Email?.Trim() ?? "";
-            var registration = string.IsNullOrWhiteSpace(input.RegistrationNumber) ? null : input.RegistrationNumber.Trim();
+            if (input.Role is not ("Professor" or "Admin"))
+                return Task.FromResult(Error("Selecione um perfil de acesso válido."));
+            return SaveAccount(id, input.Name, input.Email, input.RegistrationNumber, input.Role, manager, db, current,
+                config["Seed:AdminEmail"]?.Trim());
+        }).RequireAuthorization("Admin").WithTags("Contas");
+
+        static async Task<IResult> SaveAccount(string id, string? name, string? email, string? registration,
+            string? role, UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current, string? seedEmail = null)
+        {
+            name = name?.Trim() ?? "";
+            email = email?.Trim() ?? "";
+            registration = string.IsNullOrWhiteSpace(registration) ? null : registration.Trim();
             if (name.Length is 0 or > 120) return Error("Informe um nome com até 120 caracteres.");
             if (email.Length > 256 || !new EmailAddressAttribute().IsValid(email)) return Error("Informe um e-mail válido.");
             if (registration?.Length > 30) return Error("A matrícula deve ter até 30 caracteres.");
             try
             {
-                var user = await manager.FindByIdAsync(teacherId);
-                if (user is null || !await manager.IsInRoleAsync(user, "Professor")) return Results.NotFound();
-                // Contas administrativas ficam fora desta edição: o e-mail também é o login e o vínculo do seed.
-                if (await manager.IsInRoleAsync(user, "Admin"))
+                await using var transaction = role is not null
+                    ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable) : null;
+                var user = await manager.FindByIdAsync(id);
+                if (user is null) return Results.NotFound();
+                var isTeacher = await manager.IsInRoleAsync(user, "Professor");
+                var isAdmin = await manager.IsInRoleAsync(user, "Admin");
+                if (!isTeacher && (role is null || !isAdmin)) return Results.NotFound();
+                if (role is null && isAdmin)
                     return Results.Conflict(new ApiError("Contas administrativas não podem ser alteradas por esta tela."));
+                var previousRole = isAdmin ? "Admin" : "Professor";
+                var roleChanged = role is not null && role != previousRole;
                 var emailChanged = !string.Equals(user.Email, email, StringComparison.Ordinal);
+                if (role is not null)
+                {
+                    var actor = await manager.FindByIdAsync(UserId(current));
+                    if (actor is null || !await manager.IsInRoleAsync(actor, "Admin"))
+                        return Results.StatusCode(StatusCodes.Status403Forbidden);
+                    if (roleChanged && user.Id == actor.Id)
+                        return Results.Conflict(new ApiError("Peça a outro administrador para alterar seu perfil de acesso."));
+                    if (isAdmin && seedEmail is not null && string.Equals(user.Email, seedEmail, StringComparison.OrdinalIgnoreCase)
+                        && (roleChanged || emailChanged))
+                        return Results.Conflict(new ApiError("O perfil de acesso e o e-mail da conta de inicialização são definidos na configuração."));
+                    // As telas acadêmicas usam o diretório de instrutores para identificar responsáveis, inclusive no histórico.
+                    if (roleChanged && isTeacher && role == "Admin" &&
+                        (await db.Assignments.AnyAsync(x => x.TeacherId == id) ||
+                         await db.ClassUnitOfferings.AnyAsync(x => x.TeacherId == id) ||
+                         await db.ScheduleUnitPlans.AnyAsync(x => x.TeacherId == id) ||
+                         await db.Bookings.AnyAsync(x => x.TeacherId == id) ||
+                         await db.Occupations.AnyAsync(x => x.TeacherId == id) ||
+                         await db.Loans.AnyAsync(x => x.BorrowerId == id)))
+                        return Results.Conflict(new ApiError("Este instrutor tem registros acadêmicos ou de ocupação vinculados. O perfil precisa permanecer como Instrutor para preservar esses registros nas consultas."));
+                }
                 if (emailChanged && await manager.FindByEmailAsync(email) is { } owner && owner.Id != user.Id)
                     return Results.Conflict(new ApiError("Já existe uma conta com esse e-mail."));
                 if (registration is not null &&
                     await db.Users.AnyAsync(u => u.Id != user.Id && u.RegistrationNumber == registration))
                     return Results.Conflict(new ApiError("Já existe um docente com essa matrícula."));
-                var before = new { user.DisplayName, user.Email, user.RegistrationNumber };
+                var before = new { user.DisplayName, user.Email, user.RegistrationNumber, Role = previousRole };
                 user.DisplayName = name;
                 user.RegistrationNumber = registration;
                 if (emailChanged)
@@ -199,13 +238,23 @@ public static partial class ApiEndpoints
                     user.UserName = email;
                     user.EmailConfirmed = false;
                 }
-                AuditTrail.Add(db, "Teacher", user.Id, "Dados cadastrais alterados", UserId(current), before,
-                    new { user.DisplayName, user.Email, user.RegistrationNumber });
-                // A troca do e-mail muda o login, por isso também encerra as sessões do docente.
-                var result = emailChanged
-                    ? await manager.UpdateSecurityStampAsync(user)
-                    : await manager.UpdateAsync(user);
-                if (result.Succeeded) return Results.NoContent();
+                AuditTrail.Add(db, role is null ? "Teacher" : "Account", user.Id,
+                    roleChanged ? "Perfil de acesso alterado" : "Dados cadastrais alterados", UserId(current), before,
+                    new { user.DisplayName, user.Email, user.RegistrationNumber, Role = role ?? previousRole });
+                IdentityResult result;
+                if (roleChanged && role is not null)
+                {
+                    result = await manager.RemoveFromRoleAsync(user, previousRole);
+                    if (result.Succeeded && !await manager.IsInRoleAsync(user, role))
+                        result = await manager.AddToRoleAsync(user, role);
+                }
+                else
+                    result = emailChanged ? await manager.UpdateSecurityStampAsync(user) : await manager.UpdateAsync(user);
+                if (result.Succeeded)
+                {
+                    if (transaction is not null) await transaction.CommitAsync();
+                    return Results.NoContent();
+                }
                 if (result.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
                     return Results.Conflict(new ApiError("Já existe uma conta com esse e-mail."));
                 if (result.Errors.Any(e => e.Code == "ConcurrencyFailure"))
@@ -220,7 +269,7 @@ public static partial class ApiEndpoints
             {
                 return Results.Problem("Não foi possível salvar o cadastro. Tente novamente.", statusCode: 503);
             }
-        }).RequireAuthorization("Admin").WithTags("Instrutores");
+        }
     }
 
     private static void MapCatalog(IEndpointRouteBuilder app)
