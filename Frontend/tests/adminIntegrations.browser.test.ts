@@ -533,24 +533,26 @@ test("integrações administrativas usam contratos existentes e preservam estado
         await capture(`${mode}-mobile`);
       }
     });
-    await t.test("importação de docentes abre no tipo correto e distingue criados, ignorados e erros", async () => {
+    await t.test("importação de docentes usa matrícula e distingue atualizados, ignorados e erros", async () => {
       await reset("import-docentes");
       await waitFor("document.querySelector('select.field')?.value === 'Docentes'");
-      await evaluate("(() => { const input = document.querySelector('input[type=file]'); const transfer = new DataTransfer(); transfer.items.add(new File(['Nome,CPF'], 'docentes.csv', {type:'text/csv'})); input.files = transfer.files; input.dispatchEvent(new Event('change', {bubbles:true})); })()");
+      assert.equal(await evaluate("document.body.innerText.includes('Informe a matrícula cadastrada na conta do docente')"), true);
+      await evaluate("(() => { const input = document.querySelector('input[type=file]'); const transfer = new DataTransfer(); transfer.items.add(new File(['Matricula,Nome'], 'docentes.csv', {type:'text/csv'})); input.files = transfer.files; input.dispatchEvent(new Event('change', {bubbles:true})); })()");
       await evaluate("adminTest.click('Analisar arquivo')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/imports/preview')");
-      const row = { line: 2, identifier: "***.***.***-00", status: "Invalido", changes: [], errors: ["Campo obrigatório ausente"] };
-      await reply("/api/imports/preview", { kind: "Docentes", fileName: "docentes.csv", total: 2, newCount: 1,
-        updateCount: 0, unchangedCount: 0, invalidCount: 1, duplicateCount: 0, token: "sintetico", rows: [row] });
+      const row = { line: 3, identifier: "Matrícula não localizada", status: "Invalido", changes: [], errors: ["Matrícula não encontrada"] };
+      const updated = { line: 2, identifier: "00042", status: "Atualizacao", changes: ["Nome"], errors: [] };
+      await reply("/api/imports/preview", { kind: "Docentes", fileName: "docentes.csv", total: 2, newCount: 0,
+        updateCount: 1, unchangedCount: 0, invalidCount: 1, duplicateCount: 0, token: "sintetico", rows: [updated, row] });
       await waitFor("document.body.innerText.includes('Prévia da importação')");
       await evaluate("[...document.querySelectorAll('label')].find(l => l.textContent.includes('Ignorar 1 linha')).querySelector('input').click()");
       await evaluate("adminTest.click('Confirmar importação')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/imports/confirm')");
-      await reply("/api/imports/confirm", { kind: "Docentes", total: 2, created: 1, updated: 0,
+      await reply("/api/imports/confirm", { kind: "Docentes", total: 2, created: 0, updated: 1,
         unchanged: 0, skipped: 1, errors: [row] });
       await waitFor("document.body.innerText.includes('Importação concluída')");
-      assert.equal(await evaluate("document.querySelector('[aria-label=\"Erros de validação\"]')?.textContent.includes('Campo obrigatório ausente')"), true);
-      assert.equal(await evaluate("[...document.querySelectorAll('.card')].some(c => c.textContent.includes('Criados') && c.textContent.includes('Ignorados'))"), true);
+      assert.equal(await evaluate("document.querySelector('[aria-label=\"Erros de validação\"]')?.textContent.includes('Matrícula não encontrada')"), true);
+      assert.equal(await evaluate("[...document.querySelectorAll('.card')].some(c => c.textContent.includes('Atualizados') && c.textContent.includes('Ignorados'))"), true);
       assert.equal(await evaluate("document.body.innerText.includes('A importação foi parcial')"), true);
     });
     console.log(`Capturas sintéticas: ${screenshotDir}`);

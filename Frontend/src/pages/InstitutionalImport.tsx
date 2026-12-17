@@ -47,7 +47,7 @@ const instructions: Record<Kind, string> = {
   Ambientes: "Para atribuir um código a um ambiente existente, informe IdAmbiente. Preencha os dados de capacidade e infraestrutura ao cadastrar um novo ambiente.",
   Recursos: "Informe em CodigoAmbiente o código de um ambiente já cadastrado.",
   Capacidades: "Informe o curso, o módulo e a unidade curricular já cadastrados. Ao atualizar, deixar Conteudos vazio apaga o conteúdo existente.",
-  Docentes: "Use uma conta docente já cadastrada. Para vincular o CPF pela primeira vez, informe IdDocente e formate o CPF como texto no Excel.",
+  Docentes: "Informe a matrícula cadastrada na conta do docente. No Excel, formate essa coluna como texto para preservar zeros à esquerda.",
 };
 
 function ImportCounts({ counts }: { counts: [string, number][] }) {

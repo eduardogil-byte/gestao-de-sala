@@ -162,28 +162,42 @@ public sealed class InstitutionalImportTests
     }
 
     [Fact]
-    public async Task TeacherCpfIsValidatedMaskedAndRestrictedToAdmin()
+    public async Task TeacherRegistrationUpdatesOnlyExistingTeachersAndRequiresAdmin()
     {
         await using var host = await ImportHost.CreateAsync();
-        var teacherId = await host.SeedTeacherAsync();
-        var csv = "CPF,IdDocente,Nome,Email,Formacao\n" +
-            $"529.982.247-25,{teacherId},Maria,docente@teste.local,Engenharia\n" +
-            "111.111.111-11,,Inválido,invalido@teste.local,\n";
+        var teacherId = await host.SeedAccountAsync();
+        var adminId = await host.SeedAccountAsync("00099", "Admin");
+        const string csv = "Matrícula,Nome,Email,Formacao\n" +
+            " 00042 ,Maria,docente@teste.local,Engenharia\n" +
+            "00042,Duplicada,,\n" +
+            "00099,Admin,,\n" +
+            "99999,Matrícula desconhecida,,\n" +
+            ",Sem matrícula,,\n";
+
         host.AsTeacher();
         Assert.Equal(HttpStatusCode.Forbidden, (await host.UploadAsync("preview", "Docentes", csv)).StatusCode);
         host.AsAdmin();
+        var template = await host.GetTemplateAsync("Docentes");
+        Assert.StartsWith("Matricula,Nome,", template.TrimStart('\uFEFF'));
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.UploadAsync("preview", "Docentes",
+            "CPF,IdDocente,Nome\nlegado,conta,Docente\n")).StatusCode);
+
         var preview = (await (await host.UploadAsync("preview", "Docentes", csv))
             .Content.ReadFromJsonAsync<ImportPreview>())!;
         Assert.Equal(1, preview.UpdateCount);
-        Assert.Equal(1, preview.InvalidCount);
-        Assert.DoesNotContain("52998224725", preview.Rows[0].Identifier);
+        Assert.Equal(1, preview.DuplicateCount);
+        Assert.Equal(3, preview.InvalidCount);
+        Assert.Equal("00042", preview.Rows[0].Identifier);
         Assert.Equal(HttpStatusCode.OK,
             (await host.UploadAsync("confirm", "Docentes", csv, preview.Token, true)).StatusCode);
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal("52998224725", (await db.Users.FindAsync(teacherId))!.Cpf);
-        Assert.DoesNotContain("52998224725", string.Join(" ",
-            (await db.AuditEntries.ToListAsync()).Select(x => x.AfterJson)));
+        var teacher = (await db.Users.FindAsync(teacherId))!;
+        Assert.Equal("Engenharia", teacher.Education);
+        Assert.Equal("00042", teacher.RegistrationNumber);
+        Assert.Equal("Maria", teacher.DisplayName);
+        Assert.Equal("Admin original", (await db.Users.FindAsync(adminId))!.DisplayName);
+        Assert.Equal(2, await db.Users.CountAsync());
     }
 
     [Fact]
@@ -191,7 +205,7 @@ public sealed class InstitutionalImportTests
     {
         await using var host = await ImportHost.CreateAsync();
         await host.SeedCatalogAndRoomAsync();
-        var teacherId = await host.SeedTeacherAsync();
+        var teacherId = await host.SeedAccountAsync();
         host.AsAdmin();
         using (var scope = host.App.Services.CreateScope())
         {
@@ -209,7 +223,7 @@ public sealed class InstitutionalImportTests
         Assert.Equal(1, preview.UpdateCount);
         Assert.Equal(HttpStatusCode.OK,
             (await host.UploadAsync("confirm", "Recursos", resources, preview.Token)).StatusCode);
-        var teachers = $"CPF,IdDocente,Nome,Habilidades\n52998224725,{teacherId},Maria,Eletricidade\n";
+        var teachers = "Matricula,Nome,Habilidades\n00042,Maria,Eletricidade\n";
         var teacherPreview = (await (await host.UploadAsync("preview", "Docentes", teachers))
             .Content.ReadFromJsonAsync<ImportPreview>())!;
         Assert.Equal(HttpStatusCode.OK,
@@ -235,7 +249,7 @@ public sealed class InstitutionalImportTests
         var roomPreview = (await (await host.UploadAsync("preview", "Ambientes", ambiguousRoom))
             .Content.ReadFromJsonAsync<ImportPreview>())!;
         Assert.Equal(1, roomPreview.InvalidCount);
-        var newTeacher = "CPF,Nome,Email\n52998224725,Docente,novo@teste.local\n";
+        var newTeacher = "Matricula,Nome,Email\n00123,Docente,novo@teste.local\n";
         var preview = (await (await host.UploadAsync("preview", "Docentes", newTeacher))
             .Content.ReadFromJsonAsync<ImportPreview>())!;
         Assert.Equal(1, preview.InvalidCount);
@@ -329,19 +343,23 @@ public sealed class InstitutionalImportTests
             await db.SaveChangesAsync();
         }
 
-        public async Task<string> SeedTeacherAsync()
+        public Task<string> GetTemplateAsync(string kind) => client.GetStringAsync($"/api/imports/template/{kind}");
+
+        public async Task<string> SeedAccountAsync(string registration = "00042", string role = "Professor")
         {
             using var scope = App.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var role = new IdentityRole("Professor") { NormalizedName = "PROFESSOR" };
-            var teacher = new AppUser { UserName = "docente@teste.local", NormalizedUserName = "DOCENTE@TESTE.LOCAL",
-                Email = "docente@teste.local", NormalizedEmail = "DOCENTE@TESTE.LOCAL", DisplayName = "Maria" };
-            db.Roles.Add(role);
-            db.Users.Add(teacher);
+            var accountRole = new IdentityRole(role) { NormalizedName = role.ToUpperInvariant() };
+            var email = role == "Professor" ? "docente@teste.local" : "admin@teste.local";
+            var account = new AppUser { UserName = email, NormalizedUserName = email.ToUpperInvariant(),
+                Email = email, NormalizedEmail = email.ToUpperInvariant(),
+                DisplayName = role == "Professor" ? "Maria" : "Admin original", RegistrationNumber = registration };
+            db.Roles.Add(accountRole);
+            db.Users.Add(account);
             await db.SaveChangesAsync();
-            db.UserRoles.Add(new IdentityUserRole<string> { RoleId = role.Id, UserId = teacher.Id });
+            db.UserRoles.Add(new IdentityUserRole<string> { RoleId = accountRole.Id, UserId = account.Id });
             await db.SaveChangesAsync();
-            return teacher.Id;
+            return account.Id;
         }
 
         public async ValueTask DisposeAsync()

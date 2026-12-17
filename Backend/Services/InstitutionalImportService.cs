@@ -25,6 +25,8 @@ public sealed class InstitutionalImportService
         for (var index = 0; index < table.Headers.Length; index++)
         {
             var name = table.Headers[index].Trim().TrimStart('\uFEFF');
+            if (kind == ImportKind.Docentes && name.Equals("Matrícula", StringComparison.OrdinalIgnoreCase))
+                name = "Matricula";
             if (name.Length == 0 || !columns.TryAdd(name, index))
                 throw new ImportFileException("O cabeçalho contém colunas vazias ou repetidas.");
         }
@@ -33,14 +35,14 @@ public sealed class InstitutionalImportService
             ImportKind.Capacidades => new[] { "CodigoCurso", "OrdemModulo", "CodigoUC", "Capacidade", "Conteudos", "CargaHoraria", "Ordem" },
             ImportKind.Recursos => new[] { "CodigoAmbiente", "Recurso", "Categoria", "Quantidade" },
             ImportKind.Ambientes => new[] { "Codigo", "Nome", "Tipo", "CapacidadeAlunos" },
-            _ => new[] { "CPF", "Nome" }
+            _ => new[] { "Matricula", "Nome" }
         };
         var missing = required.Where(name => !columns.ContainsKey(name)).ToArray();
         if (missing.Length > 0)
             throw new ImportFileException($"Cabeçalho incompleto: {string.Join(", ", missing)}.");
         var allowed = kind switch
         {
-            ImportKind.Docentes => new[] { "CPF", "IdDocente", "Nome", "Email", "Formacao", "Habilidades", "Conhecimentos", "Cursos", "UCs", "Capacidades" },
+            ImportKind.Docentes => new[] { "Matricula", "Nome", "Email", "Formacao", "Habilidades", "Conhecimentos", "Cursos", "UCs", "Capacidades" },
             ImportKind.Ambientes => new[] { "Codigo", "IdAmbiente", "Nome", "Tipo", "CapacidadeAlunos", "Carteiras", "Localizacao", "Finalidade", "Projetor", "ComputadorDocente", "Internet" },
             ImportKind.Recursos => new[] { "CodigoAmbiente", "Recurso", "Categoria", "Quantidade", "QuantidadeOperacional", "Descricao", "Conservacao", "Especificacao", "Voltagem", "GarantiaAte", "LicencaAte" },
             _ => new[] { "CodigoCurso", "OrdemModulo", "CodigoUC", "IdCapacidade", "Capacidade", "Conteudos", "CargaHoraria", "Ordem" }
@@ -425,16 +427,14 @@ public sealed class InstitutionalImportService
     private async Task<List<RowPlan>> AnalyzeTeachersAsync(IReadOnlyList<ImportTableRow> rows,
         Dictionary<string, int> columns)
     {
-        var cpfs = rows.Select(row => CpfDigits(Cell(row, columns, "CPF"))).Distinct().ToArray();
-        var ids = rows.Select(row => Cell(row, columns, "IdDocente")).Where(x => x.Length > 0).Distinct().ToArray();
-        var teacherRoleId = await _db.Roles.Where(x => x.NormalizedName == "PROFESSOR")
-            .Select(x => x.Id).FirstOrDefaultAsync();
-        var teacherIds = teacherRoleId is null ? [] : await _db.UserRoles
-            .Where(x => x.RoleId == teacherRoleId).Select(x => x.UserId).ToArrayAsync();
-        var teachers = await _db.Users.Where(x => teacherIds.Contains(x.Id) &&
-            (cpfs.Contains(x.Cpf!) || ids.Contains(x.Id))).ToListAsync();
-        var cpfOwners = await _db.Users.Where(x => cpfs.Contains(x.Cpf!))
-            .Select(x => new { x.Id, x.Cpf }).ToListAsync();
+        var registrations = rows.Select(row => Cell(row, columns, "Matricula"))
+            .Where(value => value.Length is > 0 and <= 30).Distinct().ToArray();
+        var teachers = await _db.Users.Where(user => user.RegistrationNumber != null &&
+            registrations.Contains(user.RegistrationNumber) &&
+            _db.UserRoles.Any(link => link.UserId == user.Id &&
+                _db.Roles.Any(role => role.Id == link.RoleId && role.NormalizedName == "PROFESSOR")))
+            .ToListAsync();
+        var teachersByRegistration = teachers.ToDictionary(user => user.RegistrationNumber!, StringComparer.Ordinal);
         var emails = rows.Select(row => Key(Cell(row, columns, "Email")))
             .Where(x => x.Length > 0).Distinct().ToArray();
         var emailOwners = await _db.Users.Where(x => emails.Contains(x.NormalizedEmail!) ||
@@ -458,17 +458,21 @@ public sealed class InstitutionalImportService
             .Where(x => foundTeacherIds.Contains(x.TeacherId)).ToListAsync();
         var capabilityLinks = await _db.TeacherCapabilityQualifications
             .Where(x => foundTeacherIds.Contains(x.TeacherId)).ToListAsync();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var seenTeacherIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenRegistrations = new HashSet<string>(StringComparer.Ordinal);
         var seenEmails = new HashSet<string>(StringComparer.Ordinal);
         var plans = new List<RowPlan>();
         foreach (var row in rows)
         {
             var errors = new List<string>();
-            var cpf = CpfDigits(Cell(row, columns, "CPF"));
-            var mask = cpf.Length == 11 ? $"***.***.***-{cpf[^2..]}" : "CPF inválido";
-            if (!ValidCpf(Cell(row, columns, "CPF"))) errors.Add("CPF inválido.");
-            if (!seen.Add(cpf)) errors.Add("CPF repetido no arquivo.");
+            var registration = Cell(row, columns, "Matricula");
+            var teacher = teachersByRegistration.GetValueOrDefault(registration);
+            if (registration.Length is < 1 or > 30)
+                errors.Add("Informe uma matrícula de até 30 caracteres.");
+            else
+            {
+                if (!seenRegistrations.Add(registration)) errors.Add("Matrícula repetida no arquivo.");
+                if (teacher is null) errors.Add("Matrícula não encontrada em uma conta de docente. Confira o cadastro.");
+            }
             var name = Cell(row, columns, "Nome");
             if (name.Length is < 1 or > 120) errors.Add("Nome é obrigatório e deve ter até 120 caracteres.");
             var email = Cell(row, columns, "Email");
@@ -479,19 +483,6 @@ public sealed class InstitutionalImportService
             var knowledge = Cell(row, columns, "Conhecimentos");
             if (education.Length > 2000 || skills.Length > 2000 || knowledge.Length > 2000)
                 errors.Add("Formacao, Habilidades ou Conhecimentos excedem 2.000 caracteres.");
-            var byCpf = teachers.FirstOrDefault(x => x.Cpf == cpf);
-            var byId = teachers.FirstOrDefault(x => x.Id == Cell(row, columns, "IdDocente"));
-            if (byCpf is not null && byId is not null && byCpf.Id != byId.Id)
-                errors.Add("CPF e IdDocente identificam docentes diferentes.");
-            var teacher = byCpf ?? byId;
-            if (teacher is not null && !seenTeacherIds.Add(teacher.Id))
-                errors.Add("Docente repetido no arquivo.");
-            if (teacher is null)
-                errors.Add("Docente sem conta institucional vinculada. Cadastre a conta pelo fluxo atual e informe IdDocente para vincular o CPF.");
-            if (teacher?.Cpf is not null && teacher.Cpf != cpf)
-                errors.Add("O docente já possui outro CPF vinculado.");
-            if (cpfOwners.Any(x => x.Cpf == cpf && x.Id != teacher?.Id))
-                errors.Add("CPF já vinculado a outra conta.");
             if (email.Length > 0 && !seenEmails.Add(Key(email)))
                 errors.Add("Email repetido no arquivo.");
             if (email.Length > 0 && emailOwners.Any(x =>
@@ -528,9 +519,12 @@ public sealed class InstitutionalImportService
                     if (!requestedCourses.Any(x => x.Id == unit.CourseModule.CourseId) &&
                         !courseLinks.Any(x => x.TeacherId == teacher.Id && x.CourseId == unit.CourseModule.CourseId))
                         errors.Add($"Habilite o docente no curso {unit.CourseModule.Course.Code} antes da UC {unit.Code}.");
-            if (errors.Count > 0) { plans.Add(Invalid(row.Line, mask, errors)); continue; }
+            if (teacher is null || errors.Count > 0)
+            {
+                plans.Add(Invalid(row.Line, teacher?.RegistrationNumber ?? "Matrícula não localizada", errors));
+                continue;
+            }
             var changes = new List<string>();
-            if (teacher!.Cpf is null) changes.Add("CPF vinculado");
             if (teacher.DisplayName != name) changes.Add("Nome");
             if (email.Length > 0 && teacher.Email != email) changes.Add("Email");
             if (education.Length > 0 && teacher.Education != education) changes.Add("Formacao");
@@ -546,14 +540,13 @@ public sealed class InstitutionalImportService
             if (newUnits.Length > 0) changes.Add("UCs");
             if (newCapabilities.Length > 0) changes.Add("Capacidades");
             var state = JsonSerializer.Serialize(new
-            { teacher.Id, teacher.Cpf, teacher.DisplayName, teacher.Email, teacher.Education,
+            { teacher.Id, teacher.RegistrationNumber, teacher.DisplayName, teacher.Email, teacher.Education,
                 teacher.TechnicalSkills, teacher.ProfessionalKnowledge,
                 Courses = courseLinks.Where(x => x.TeacherId == teacher.Id).Select(x => x.CourseId).Order().ToArray(),
                 Units = unitLinks.Where(x => x.TeacherId == teacher.Id).Select(x => x.CurricularUnitId).Order().ToArray(),
                 Capabilities = capabilityLinks.Where(x => x.TeacherId == teacher.Id).Select(x => x.CurricularCapabilityId).Order().ToArray() });
             Action apply = () =>
             {
-                teacher.Cpf = cpf;
                 teacher.DisplayName = name;
                 if (email.Length > 0 && teacher.Email != email)
                 {
@@ -571,29 +564,11 @@ public sealed class InstitutionalImportService
                 _db.TeacherCapabilityQualifications.AddRange(newCapabilities.Select(x =>
                     new TeacherCapabilityQualification { TeacherId = teacher.Id, CurricularCapabilityId = x.Id }));
             };
-            plans.Add(Valid(row.Line, mask, false, changes, state, apply, () => teacher.Id));
+            plans.Add(Valid(row.Line, registration, false, changes, state, apply, () => teacher.Id));
         }
         return plans;
     }
 
     private static string[] Parts(string value) => value.Length == 0 ? [] :
         value.Split('|', StringSplitOptions.TrimEntries);
-
-    private static string CpfDigits(string value) => new(value.Where(x => x is >= '0' and <= '9').ToArray());
-
-    private static bool ValidCpf(string value)
-    {
-        if (value.Any(x => x is not (>= '0' and <= '9') and not ('.' or '-' or ' '))) return false;
-        var digits = CpfDigits(value);
-        if (digits.Length != 11 || digits.All(x => x == digits[0])) return false;
-        for (var length = 9; length <= 10; length++)
-        {
-            var sum = 0;
-            for (var index = 0; index < length; index++) sum += (digits[index] - '0') * (length + 1 - index);
-            var check = (sum * 10) % 11;
-            if (check == 10) check = 0;
-            if (digits[length] - '0' != check) return false;
-        }
-        return true;
-    }
 }

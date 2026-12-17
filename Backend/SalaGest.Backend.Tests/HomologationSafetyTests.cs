@@ -84,7 +84,6 @@ public sealed class HomologationSafetyTests
         Assert.Contains(Entries<GroupSoftware>(), software => software.LicenseExpiresOn == new DateOnly(2099, 12, 31));
         Assert.Empty(Entries<BookingRequest>());
         Assert.Empty(Entries<RoomOccupation>());
-        Assert.All(Entries<AppUser>(), user => Assert.Null(user.Cpf));
         Assert.Equal(System.Data.ConnectionState.Closed, db.Database.GetDbConnection().State);
     }
 }

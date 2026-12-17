@@ -4,7 +4,6 @@ namespace SalaGest.Api.Models;
 
 public sealed class AppUser : IdentityUser
 {
-    public string? Cpf { get; set; }
     public string? RegistrationNumber { get; set; }
     public string DisplayName { get; set; } = "";
     public string Education { get; set; } = "";

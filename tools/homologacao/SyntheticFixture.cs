@@ -5,7 +5,7 @@ namespace SalaGest.Homologacao;
 
 public static class SyntheticFixture
 {
-    // Fixed synthetic dates, no CPF, occupations, bookings or production imports.
+    // Fixed synthetic dates, no occupations, bookings or production imports.
     public static void Add(AppDbContext db, AppUser firstTeacher, AppUser secondTeacher)
     {
         var first = new Semester { Name = "SG6-2027.1", StartDate = new(2027, 3, 1), EndDate = new(2027, 6, 30) };
