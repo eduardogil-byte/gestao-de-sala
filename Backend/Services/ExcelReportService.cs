@@ -136,17 +136,18 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
         var (from, to) = DateRange(filters);
         var query = OccupancyIndicators.EffectiveOccupations(db).Where(x => x.StartsAt >= from && x.StartsAt < to);
         if (filters.RoomId is int roomId) query = query.Where(x => x.RoomId == roomId);
-        var items = await query.Include(x => x.Room).OrderBy(x => x.StartsAt)
-            .Take(MaxRows + 1).ToListAsync(ct);
-        Limit(items.Count);
         var shifts = await db.Shifts.AsNoTracking().ToDictionaryAsync(x => x.Id, ct);
         if (filters.ShiftId is int shiftId)
         {
             if (!shifts.TryGetValue(shiftId, out var selectedShift))
                 throw new ReportRequestException("Turno não encontrado.");
-            items = items.Where(x => TimeOnly.FromDateTime(x.StartsAt) == selectedShift.StartsAt &&
-                TimeOnly.FromDateTime(x.EndsAt) == selectedShift.EndsAt).ToList();
+            var startsAt = selectedShift.StartsAt.ToTimeSpan();
+            var endsAt = selectedShift.EndsAt.ToTimeSpan();
+            query = query.Where(x => x.StartsAt.TimeOfDay == startsAt && x.EndsAt.TimeOfDay == endsAt);
         }
+        var items = await query.Include(x => x.Room).OrderBy(x => x.StartsAt)
+            .Take(MaxRows + 1).ToListAsync(ct);
+        Limit(items.Count);
         var loanIds = items.Select(x => x.Id).ToArray();
         var loans = await db.Loans.AsNoTracking().Where(x => loanIds.Contains(x.RoomOccupationId) && x.Status == LoanStatus.Aprovado)
             .Select(x => new { x.RoomOccupationId, x.Borrower.DisplayName }).ToListAsync(ct);

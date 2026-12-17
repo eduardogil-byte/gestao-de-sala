@@ -40,6 +40,39 @@ public sealed class ExcelReportServiceTests
     }
 
     [Fact]
+    public async Task OccupationExportCountsOnlyRowsInSelectedShift()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
+        await using var db = new AppDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+        var room = new Room { Name = "Laboratório", Seats = 20, Desks = 20 };
+        var shift = new SchoolShift { Name = "Tarde", StartsAt = new TimeOnly(13, 0), EndsAt = new TimeOnly(17, 0) };
+        var date = new DateTime(2027, 3, 1);
+        db.Shifts.Add(shift);
+        db.Occupations.AddRange(Enumerable.Range(0, 10_001).Select(_ => new RoomOccupation
+        {
+            Room = room, StartsAt = date.AddHours(8), EndsAt = date.AddHours(12)
+        }));
+        db.Occupations.AddRange(
+            new RoomOccupation { Room = room, StartsAt = date.AddHours(13), EndsAt = date.AddHours(16) },
+            new RoomOccupation { Room = room, StartsAt = date.AddHours(13), EndsAt = date.AddHours(17) });
+        await db.SaveChangesAsync();
+
+        var service = new ExcelReportService(db, new ConfigurationBuilder().AddInMemoryCollection().Build());
+        var filters = new ReportFilters(null, null, null, DateOnly.FromDateTime(date), DateOnly.FromDateTime(date), null);
+        await Assert.ThrowsAsync<ReportRequestException>(() =>
+            service.GenerateAsync(InstitutionalReport.Ocupacoes, filters, default));
+        var generated = await service.GenerateAsync(InstitutionalReport.Ocupacoes, filters with { ShiftId = shift.Id }, default);
+
+        using var workbook = new XLWorkbook(new MemoryStream(generated.Content));
+        var sheet = workbook.Worksheet("Ocupações");
+        Assert.Equal("Tarde", sheet.Cell(5, 3).GetString());
+        Assert.Equal(5, sheet.LastRowUsed()!.RowNumber());
+    }
+
+    [Fact]
     public async Task RoomReportWritesUserTextAsTextAndIncludesInventorySheets()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

@@ -7,3 +7,6 @@
 *.tsbuildinfo
 .codex/
 __pycache__/
+/.playwright/
+/.playwright-mcp/
+/.tmp/
