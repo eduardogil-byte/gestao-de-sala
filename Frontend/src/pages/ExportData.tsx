@@ -9,12 +9,12 @@ import { resultMessage } from "../lib/utils";
 
 type Report = "Ambientes" | "Docentes" | "Catalogo" | "Ocupacoes" | "Planejamento" | "Indicadores" | "Comparacao";
 const choices: [Report, string, string][] = [
-  ["Ambientes", "Ambientes e inventário", "Ambientes, recursos, computadores e softwares."],
+  ["Ambientes", "Ambientes e inventário", "Vagas, capacidade em horas no semestre e inventário."],
   ["Docentes", "Docentes e habilitações", "Formação e vínculos pedagógicos. A carga horária fica na Agenda dos Instrutores."],
   ["Catalogo", "Catálogo pedagógico", "Cursos, módulos, UCs, capacidades e cargas horárias."],
   ["Ocupacoes", "Ocupações efetivas", "Ocupações confirmadas no intervalo ou semestre escolhido."],
-  ["Planejamento", "Planejamento semestral", "Propostas e respectivos estados, separados das ocupações efetivas."],
-  ["Indicadores", "Indicadores de ocupação", "Capacidade, horas e taxa de ocupação por ambiente."],
+  ["Planejamento", "Capacidades do semestre", "Propostas com instrutor, turma, carga horária e período."],
+  ["Indicadores", "Indicadores de ocupação", "Horas, dias e turnos livres por ambiente."],
   ["Comparacao", "Comparação entre semestres", "Indicadores dos dois semestres e variação da taxa de ocupação."],
 ];
 
@@ -50,7 +50,7 @@ export function ExportData({ initial, onInstructorAgenda }: { initial?: { semest
   const reportSelect = useRef<HTMLSelectElement>(null);
   const dateHelpId = useId();
   const description = choices.find((x) => x[0] === report)?.[2];
-  const needsSemester = report === "Indicadores" || report === "Planejamento" || report === "Comparacao";
+  const needsSemester = report === "Ambientes" || report === "Indicadores" || report === "Planejamento" || report === "Comparacao";
   const needsRange = report === "Ocupacoes" && !semester;
   const rangeDays = needsRange && from && to ? (Date.parse(to) - Date.parse(from)) / 86_400_000 : null;
   const dateError = rangeDays === null ? "" : rangeDays < 0 ? "A data final deve ser igual ou posterior à data inicial."

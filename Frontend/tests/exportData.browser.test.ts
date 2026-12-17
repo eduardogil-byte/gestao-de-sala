@@ -74,6 +74,12 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
     await evaluate("adminTest.select('Ambiente (opcional)', '')");
     await waitFor("!document.body.innerText.includes('Sem registros para os filtros.')");
 
+    await reset();
+    await evaluate("adminTest.select('Relatório', 'Ambientes')");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Exportar Excel')?.disabled"), true);
+    await evaluate("adminTest.select('Semestre', '1'); adminTest.click('Exportar Excel')");
+    await waitFor("adminTest.calls.some(c => c.path === '/api/exports/Ambientes?semesterId=1')");
+
     for (const width of [390, 768, 1440]) {
       await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width < 500 });
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
