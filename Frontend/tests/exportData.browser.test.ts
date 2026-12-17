@@ -28,6 +28,11 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
       adminTest.select('Comparar com', '2')`);
     await waitFor("document.body.innerText.includes('Comparação entre semestres')");
     assert.equal(await evaluate("document.body.innerText.includes('Não comprovada')"), true);
+    await waitFor("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Exportar esta análise')");
+    await evaluate("adminTest.click('Exportar esta análise')");
+    assert.deepEqual(await evaluate(`['Relatório','Primeiro semestre','Segundo semestre','Ambiente (opcional)'].map(label =>
+      [...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === label).querySelector('select').value)`),
+      ["Comparacao", "1", "2", "10"]);
 
     await evaluate("adminTest.select('Semestre da análise', '2')");
     await waitFor("document.body.innerText.includes('indicadores incompletos')");
@@ -43,6 +48,10 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
     await evaluate("adminTest.input('Data inicial', '2027-03-31'); adminTest.input('Data final', '2027-03-01')");
     await waitFor("document.body.innerText.includes('A data final deve ser')");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Exportar Excel')?.disabled"), true);
+    await evaluate("adminTest.input('Data final', '2028-05-01')");
+    await waitFor("document.body.innerText.includes('Escolha um intervalo de até 370 dias.')");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Exportar Excel')?.disabled"), true);
+    await evaluate("adminTest.input('Data final', '2027-03-01')");
     await evaluate("adminTest.input('Data inicial', '2027-03-01'); adminTest.select('Ambiente (opcional)', '10'); adminTest.select('Turno (opcional)', '1')");
     await evaluate("adminTest.click('Exportar Excel')");
     const occupationPath = "/api/exports/Ocupacoes?roomId=10&shiftId=1&from=2027-03-01&to=2027-03-01";
@@ -51,7 +60,9 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
 
     await evaluate("adminTest.select('Relatório', 'Comparacao')");
     await waitFor("[...document.querySelectorAll('label span')].some(s => s.textContent === 'Segundo semestre')");
-    await evaluate("adminTest.select('Primeiro semestre', '1'); adminTest.select('Segundo semestre', '1')");
+    await evaluate("adminTest.select('Primeiro semestre', '1')");
+    assert.equal(await evaluate(`[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === 'Segundo semestre')
+      .querySelector('select').querySelector('option[value="1"]') === null`), true);
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Exportar Excel')?.disabled"), true);
     await evaluate("adminTest.select('Segundo semestre', '2')");
     const comparisonPath = "/api/exports/Comparacao?semesterId=1&secondSemesterId=2&roomId=10";
@@ -60,6 +71,14 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
     await waitFor(`adminTest.pending.some(c => c.path === ${JSON.stringify(comparisonPath)})`);
     await evaluate(`adminTest.reply(${JSON.stringify(comparisonPath)}, { error: 'Sem registros para os filtros.' }, 404)`);
     await waitFor("document.body.innerText.includes('Sem registros para os filtros.')");
+    await evaluate("adminTest.select('Ambiente (opcional)', '')");
+    await waitFor("!document.body.innerText.includes('Sem registros para os filtros.')");
+
+    await reset();
+    await evaluate("adminTest.select('Relatório', 'Ambientes')");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Exportar Excel')?.disabled"), true);
+    await evaluate("adminTest.select('Semestre', '1'); adminTest.click('Exportar Excel')");
+    await waitFor("adminTest.calls.some(c => c.path === '/api/exports/Ambientes?semesterId=1')");
 
     for (const width of [390, 768, 1440]) {
       await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width < 500 });

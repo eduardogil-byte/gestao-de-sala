@@ -23,7 +23,7 @@ public static partial class ApiEndpoints
             if (!TryKind(kind, out var parsed)) return Error("Tipo de cadastro inválido.");
             var headers = parsed switch
             {
-                ImportKind.Docentes => "CPF,IdDocente,Nome,Email,Formacao,Habilidades,Conhecimentos,Cursos,UCs,Capacidades",
+                ImportKind.Docentes => "Matricula,Nome,Email,Formacao,Habilidades,Conhecimentos,Cursos,UCs,Capacidades",
                 ImportKind.Ambientes => "Codigo,IdAmbiente,Nome,Tipo,CapacidadeAlunos,Carteiras,Localizacao,Finalidade,Projetor,ComputadorDocente,Internet",
                 ImportKind.Recursos => "CodigoAmbiente,Recurso,Categoria,Quantidade,QuantidadeOperacional,Descricao,Conservacao,Especificacao,Voltagem,GarantiaAte,LicencaAte",
                 _ => "CodigoCurso,OrdemModulo,CodigoUC,IdCapacidade,Capacidade,Conteudos,CargaHoraria,Ordem"

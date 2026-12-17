@@ -55,7 +55,7 @@ const sections: NavigationSection[] = [
     items: [
       { page: "pedagogical-catalog", label: "Catálogo Pedagógico", icon: "catalog" },
       { page: "academic", label: "Turmas e semestres", teacherLabel: "Minhas turmas", icon: "course" },
-      { page: "teachers", label: "Instrutores", icon: "people", adminOnly: true },
+      { page: "teachers", label: "Usuários", icon: "people", adminOnly: true },
     ],
   },
   {

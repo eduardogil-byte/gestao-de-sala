@@ -8,7 +8,6 @@ import {
   ChevronDown,
   Search,
   SlidersHorizontal,
-  ArrowRight,
   MapPin,
   Monitor,
   Users,
@@ -30,7 +29,7 @@ import {
   useConfirmation,
 } from "../components/UI";
 import { BookingForm } from "../components/BookingForm";
-import { RoomPickerFilters } from "../components/RoomPickerFilters";
+import { matchesRoomSearch, RoomPickerCard, RoomPickerSearch } from "../components/RoomPickerControls";
 import { RoomChoiceFacts } from "../components/RoomChoiceFacts";
 import { AuditHistory } from "../components/AuditHistory";
 import type {
@@ -348,9 +347,7 @@ export function Bookings({
   const roomOptions = new Map(data.rooms.map((room) => [room.id, room]));
   const kindOf = (room: Suggestion) => room.kind ?? roomOptions.get(room.id)?.kind ?? "";
   const roomKinds = [...new Set(suggestions.map(kindOf).filter(Boolean))];
-  const normalizeRoomSearch = (value: string) => value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
-  const filteredRooms = suggestions.filter(room => normalizeRoomSearch(`${roomOptions.get(room.id)?.code ?? ""} ${room.name} ${room.location}`)
-    .includes(normalizeRoomSearch(roomSearch.trim())) && (!roomType || kindOf(room) === roomType) &&
+  const filteredRooms = suggestions.filter(room => matchesRoomSearch(`${roomOptions.get(room.id)?.code ?? ""} ${room.name} ${room.location}`, roomSearch) && (!roomType || kindOf(room) === roomType) &&
     (!onlyFreeRooms || room.availableOccurrences > 0))
     .sort((a, b) => Number(b.active !== false) - Number(a.active !== false) ||
       Number(b.available) - Number(a.available) || Number(b.availableOccurrences > 0) - Number(a.availableOccurrences > 0) ||
@@ -584,23 +581,15 @@ export function Bookings({
               <Pencil size={15} aria-hidden="true" />Editar
             </button>}
           </div>
-          {suggestions.length > 0 && <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-            <Field label="Buscar sala"><input type="search" className="field" placeholder="Nome, código ou localização" value={roomSearch} onChange={event => setRoomSearch(event.target.value)} /></Field>
-            <RoomPickerFilters count={Number(!!roomType) + Number(onlyFreeRooms)}>
-                <Field label="Tipo de sala"><select className="field" value={roomType} onChange={event => setRoomType(event.target.value)}>
-                  <option value="">Todos os tipos</option>{roomKinds.map(kind => <option key={kind} value={kind}>{roomKind(kind)}</option>)}
-                </select></Field>
-                <Checkbox label="Com pelo menos uma data disponível" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />
-            </RoomPickerFilters>
-          </div>}
+          {suggestions.length > 0 && <RoomPickerSearch search={roomSearch} onSearch={setRoomSearch}
+            type={roomType} onType={setRoomType} kinds={roomKinds} extraFilterCount={Number(onlyFreeRooms)}
+            extraFilters={<Checkbox label="Com pelo menos uma data disponível" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />} />}
           {error && !selectedRoom && <div className="space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() => void choose(booking)}>Tentar novamente</button></div>}
           {busy && !selectedRoom && <p role="status" className="text-sm text-muted-ink">Consultando disponibilidade…</p>}
           <div className="grid gap-3 sm:grid-cols-2" aria-label="Ambientes sugeridos para a reserva">
-            {filteredRooms.map((s) => <button key={s.id} type="button" aria-haspopup="dialog" aria-expanded={selectedRoom === String(s.id)} disabled={busy || confirming}
-              onClick={() => void selectRoom(String(s.id))}
-              className={`room-choice min-w-0 space-y-3 rounded-panel border bg-surface p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${selectedRoom === String(s.id) ? "border-skybrand-500 bg-canvas ring-1 ring-skybrand-500" : "border-line hover:border-skybrand-500"}`}>
-              <p className="break-words text-lg font-semibold text-ink">{roomOptions.get(s.id)?.code && `${roomOptions.get(s.id)?.code} · `}{s.name}</p>
-              {s.id === recommendedRoom?.id && <span className="inline-block rounded-control border border-line bg-canvas px-2 py-1 text-sm font-medium text-ink">Recomendada</span>}
+            {filteredRooms.map(s => <RoomPickerCard key={s.id} name={s.name} code={roomOptions.get(s.id)?.code}
+              selected={selectedRoom === String(s.id)} opensDialog disabled={busy || confirming}
+              recommended={s.id === recommendedRoom?.id} onSelect={() => void selectRoom(String(s.id))}>
               <RoomChoiceFacts location={[kindOf(s) && roomKind(kindOf(s)), s.location].filter(Boolean).join(" · ")} seats={s.seats}
                 computers={operationalComputers(s)}
                 free={s.available} partial={s.availableOccurrences > 0}
@@ -612,8 +601,7 @@ export function Bookings({
                     item.requirement.startsWith("software:") ? data.software.find(software => software.id === Number(item.requirement.split(":")[1]))?.name : undefined;
                   return label ? [{ label, met: item.status === "Met" }] : [];
                 })} />
-              <span className="room-choice-action">Ver sala<ArrowRight size={18} aria-hidden="true" /></span>
-            </button>)}
+            </RoomPickerCard>)}
           </div>
           {!suggestions.length && !busy && !error && <Empty title="Nenhuma sala cadastrada" />}
           {suggestions.length > 0 && !filteredRooms.length && <div className="space-y-2">

@@ -47,11 +47,14 @@ export function NotificationPopover({ open, onOpenChange, unread, openRelated }:
     </button>
     {open && <div id={id} role="dialog" aria-labelledby={`${id}-title`}
       className="fixed left-3 right-3 top-20 z-[60] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-panel border border-line bg-surface text-ink shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem]">
-      <div className="flex items-center justify-between gap-3 border-b border-line p-4">
-        <h2 id={`${id}-title`} className="text-base font-semibold text-ink">Notificações</h2>
-        <button ref={closeButton} type="button" aria-label="Fechar notificações" className="btn-secondary min-h-11 min-w-11 !p-2" onClick={() => close(true)}><X size={18} aria-hidden="true" /></button>
-      </div>
-      <Notifications compact openRelated={(type, relatedId) => { close(); openRelated(type, relatedId); }} />
+      <Notifications openRelated={(type, relatedId) => { close(); openRelated(type, relatedId); }}
+        renderHeader={markAllButton => <div className="flex items-center justify-between gap-3 border-b border-line p-4">
+          <h2 id={`${id}-title`} className="text-base font-semibold text-ink">Notificações</h2>
+          <div className="flex shrink-0 items-center gap-2">
+            {markAllButton}
+            <button ref={closeButton} type="button" aria-label="Fechar notificações" className="btn-secondary min-h-11 min-w-11 !p-2" onClick={() => close(true)}><X size={18} aria-hidden="true" /></button>
+          </div>
+        </div>} />
     </div>}
   </div>;
 }

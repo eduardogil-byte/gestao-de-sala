@@ -24,10 +24,10 @@ test("cadastro de professor aparece somente para Admin", async () => {
     const admin = renderToStaticMarkup(createElement(ConfirmationProvider, null, createElement(Teachers, { user: { ...profile, roles: ["Admin"] }, onImport: () => {} })));
     const professor = renderToStaticMarkup(createElement(ConfirmationProvider, null, createElement(Teachers, { user: { ...profile, roles: ["Professor"] }, onImport: () => {} })));
     assert.doesNotMatch(admin, /<form/);
-    assert.match(admin, /Cadastrar instrutor/i);
+    assert.match(admin, /Cadastrar usuário/i);
     assert.doesNotMatch(admin, /type="password"/);
     assert.match(admin, /Importar docentes/);
-    assert.doesNotMatch(professor, /<form|Cadastrar instrutor/i);
+    assert.doesNotMatch(professor, /<form|Cadastrar usuário/i);
     assert.doesNotMatch(professor, /Importar docentes/);
   } finally { await server.close(); }
 });

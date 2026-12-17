@@ -1,24 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCcw } from "lucide-react";
+import { ChevronDown, RefreshCcw, SlidersHorizontal } from "lucide-react";
 import { api } from "../lib/api";
 import { useData } from "../lib/data";
-import { agendaErrorMessage, loadSemesterAgenda } from "../lib/instructorAgenda";
+import { agendaErrorMessage, loadInstructorPeriodAgenda, loadSemesterAgenda, teacherActivities } from "../lib/instructorAgenda";
 import { movePeriod, period, weekStart, type TimelineView } from "../lib/roomTimeline";
-import { dateBR, formatMonthWeek, localDate, nextDate, statusText } from "../lib/utils";
-import { Busy, Card, Field, FilterBar, Modal, Notice, Title } from "../components/UI";
+import { dateBR, localDate, nextDate, statusText } from "../lib/utils";
+import { Busy, Card, Field, Modal, Notice, Title } from "../components/UI";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { InstructorSearch } from "../components/InstructorSearch";
 import { InstructorActivityLabel, InstructorSchedule } from "../components/InstructorSchedule";
+import { SemesterMonths } from "../components/SemesterMonths";
 import { TimelinePeriodPicker } from "../components/TimelinePeriodPicker";
 import type { AgendaOccupation, User } from "../types";
 import { OnlineLessons } from "../components/OnlineLessons";
 import { OccupationManager } from "../components/OccupationManager";
+import { AdminAllocationManager } from "../components/AdminAllocationManager";
+import { calendarLabels, dayLabels, OccupationCardStatuses } from "../components/OccupationCardStatuses";
 import { loansEnabled } from "../lib/navigation";
 
 const viewNames: Record<TimelineView, string> = { week: "Semana", month: "Mês", semester: "Semestre" };
-const calendarNames: Record<string, string> = {
-  Presential: "Presencial", Ead: "EAD", Holiday: "Feriado", Recess: "Recesso",
-  Planning: "Planejamento", NonTeaching: "Não letivo", NaoLetivo: "Não letivo",
-};
 const conflictNames: Record<string, string> = {
   Room: "Ambiente", Teacher: "Instrutor", ClassGroup: "Turma", Loan: "Empréstimo",
   BookingStatus: "Estado da reserva",
@@ -31,11 +31,59 @@ function monthTitle(date: string) {
   return new Date(date.slice(0, 7) + "-15T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 }
 function special(item: AgendaOccupation) {
-  const marks = [item.calendarKind && item.calendarKind !== "Presential" ? calendarNames[item.calendarKind] ?? "Dia especial" : null,
-    item.dayStatus && item.dayStatus !== "Letivo" ? calendarNames[item.dayStatus] ?? "Dia especial" : null];
+  const marks = [item.calendarKind && item.calendarKind !== "Presential" ? calendarLabels[item.calendarKind] ?? "Dia especial" : null,
+    item.dayStatus && item.dayStatus !== "Letivo" ? calendarLabels[item.dayStatus] ?? "Dia especial" : null];
   return [...new Set(marks.filter((value): value is string => Boolean(value)))].join(" · ");
 }
-function Activity({ item, onSelect, continuous = false }: { item: AgendaOccupation; onSelect: (item: AgendaOccupation) => void; continuous?: boolean }) {
+
+function OccupationDetails({ item }: { item: AgendaOccupation }) {
+  const time = `${item.startsAt.slice(11, 16)}–${item.endsAt.slice(11, 16)}`;
+  const summary = [
+    ["Turma", item.actualClassGroupName ?? "Não informada"],
+    ["Instrutor efetivo", item.actualTeacherName ?? "Não informado"],
+    ["Ambiente", item.roomName || "Não informado"],
+    ["Data", dateBR(item.date)],
+    ["Turno", item.shiftName ?? "Não identificado"],
+    ["Horário", time],
+  ];
+  const details = [
+    ["Curso", item.courseName],
+    ["UC", item.curricularUnitName],
+    ["Capacidade", item.curricularCapabilityDescription],
+    ["Situação", occupationStatusNames[item.status] ?? statusText(item.status)],
+    ["Reserva", item.bookingStatus ? statusText(item.bookingStatus) : null],
+    ["Origem", sourceNames[item.source]],
+    ["Dia letivo", item.dayStatus ? dayLabels[item.dayStatus] ?? statusText(item.dayStatus) : null],
+    ["Calendário", item.calendarKind ? calendarLabels[item.calendarKind] ?? "Dia especial" : null],
+    ["Motivo do calendário", item.calendarReason],
+    ["Empréstimo", item.isBorrowed ? "Empréstimo efetivado" : null],
+  ].filter(([, value]) => value?.trim());
+
+  return <>
+    <dl className="grid gap-3 rounded-lg border border-line bg-canvas p-4 text-sm sm:grid-cols-2">
+      {summary.map(([label, value]) => <div key={label} className="min-w-0">
+        <dt className="text-muted-ink">{label}</dt>
+        <dd className="font-semibold text-ink [overflow-wrap:anywhere]">{value}</dd>
+      </div>)}
+    </dl>
+    {item.conflicts.length > 0 && <p className="mt-3 text-sm font-semibold text-ink" role="status">
+      Conflitos: {item.conflicts.map(reason => conflictNames[reason] ?? "Inconsistência sinalizada").join(", ")}
+    </p>}
+    {details.length > 0 && <details className="mt-4">
+      <summary className="cursor-pointer py-3 font-semibold text-ink">Dados pedagógicos e situação</summary>
+      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        {details.map(([label, value]) => <div key={label} className="min-w-0">
+          <dt className="font-semibold text-muted-ink">{label}</dt>
+          <dd className="text-ink [overflow-wrap:anywhere]">{value}</dd>
+        </div>)}
+      </dl>
+    </details>}
+  </>;
+}
+
+function Activity({ item, onSelect, continuous = false, compact = false, standardStatuses = compact }: {
+  item: AgendaOccupation; onSelect: (item: AgendaOccupation) => void; continuous?: boolean; compact?: boolean; standardStatuses?: boolean;
+}) {
   const { data } = useData();
   const classGroup = data.classes.find((entry) => entry.id === item.actualClassGroupId);
   const room = data.rooms.find((entry) => entry.id === item.roomId);
@@ -48,20 +96,23 @@ function Activity({ item, onSelect, continuous = false }: { item: AgendaOccupati
     aria-label={`Detalhes: ${confirmed ? "Ocupação confirmada" : status}, ${classGroup?.code ? `${classGroup.code} | ` : ""}${item.actualClassGroupName ?? "Turma não informada"}, ${item.roomName}${room?.location ? `, ${room.location}` : ""}, ${dateBR(item.date)}`}
     title={[item.actualClassGroupName ?? classGroup?.name, item.roomName].filter(Boolean).join(" – ")}
     className={`instructor-activity instructor-activity-container block min-h-11 w-full rounded-control border border-l-2 border-line bg-canvas p-2.5 text-left text-sm leading-5 text-ink [overflow-wrap:anywhere] transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${item.conflicts.length ? "border-l-rose-500" : special(item) ? "border-l-amber-500" : "border-l-skybrand-500"}`}>
-    <InstructorActivityLabel item={item} classLabel={classGroup?.code || item.actualClassGroupName || classGroup?.name} />
-    <span className="block text-xs text-muted-ink">{item.shiftName || "Turno não identificado"} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span>
-    {!confirmed && <span className="mt-1 inline-block rounded border border-line bg-surface px-1.5 text-xs font-medium">{status}</span>}
-    {item.isBorrowed && status !== "Empréstimo" && <span className="block text-xs font-medium">Empréstimo</span>}
-    {special(item) && <span className="block font-medium">{special(item)}</span>}
+    <InstructorActivityLabel item={item} classLabel={item.actualClassGroupName || classGroup?.name || classGroup?.code || undefined} />
+    {!compact && <span className="block text-xs text-muted-ink">{item.shiftName || "Turno não identificado"} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span>}
+    {standardStatuses ? <OccupationCardStatuses item={item} /> : <>
+      {!confirmed && <span className="mt-1 inline-block rounded border border-line bg-surface px-1.5 text-xs font-medium">{status}</span>}
+      {item.isBorrowed && status !== "Empréstimo" && <span className="block text-xs font-medium">Empréstimo</span>}
+      {special(item) && <span className="block font-medium">{special(item)}</span>}
+    </>}
   </button>;
 }
 
 export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: User; onOpenRelated?: (type: "Booking" | "Loan", id: number) => void; onChanged?: () => Promise<void> }) {
   const { data, loading: catalogLoading, error: catalogError } = useData();
   const admin = user.roles.includes("Admin");
-  const [semesterId, setSemesterId] = useState("");
+  const [semesterId, setSemesterId] = useState<string | null>(null);
   const [teacherId, setTeacherId] = useState(admin ? "" : user.id);
   const [view, setView] = useState<TimelineView>("week");
+  const semesterView = view === "semester";
   const [shiftId, setShiftId] = useState("");
   const [anchor, setAnchor] = useState(localDate(new Date()));
   const [items, setItems] = useState<AgendaOccupation[] | null>(null);
@@ -71,21 +122,27 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<AgendaOccupation | null>(null);
   const [managing, setManaging] = useState(false);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [moveSuccess, setMoveSuccess] = useState("");
   const managementRef = useRef<HTMLDivElement>(null);
+  const manageButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (managing) managementRef.current?.querySelector("select")?.focus();
-  }, [managing]);
+    if (managing && !admin) managementRef.current?.querySelector("select")?.focus();
+    if (!managing) manageButtonRef.current?.focus();
+  }, [admin, managing]);
 
   const semester = data.semesters.find((s) => String(s.id) === semesterId);
-  const queryKey = semesterId + "|" + revision;
+  const today = localDate(new Date());
+  const currentSemester = data.semesters.find(entry => entry.startDate <= today && today <= entry.endDate);
+  const unfilteredPeriod = !semesterView && semesterId === "" ? period(view, anchor) : null;
+  const rangeStart = unfilteredPeriod?.from;
+  const rangeEnd = unfilteredPeriod?.to;
+  const queryKey = `${semesterId ?? ""}|${rangeStart ?? ""}|${rangeEnd ?? ""}|${revision}`;
 
   useEffect(() => {
-    if (semesterId || !data.semesters.length) return;
-    const today = localDate(new Date());
-    const initial = data.semesters.find((s) => s.startDate <= today && today <= s.endDate) ?? data.semesters[0];
-    setSemesterId(String(initial.id));
-    setAnchor(today >= initial.startDate && today <= initial.endDate ? today : initial.startDate);
-  }, [data.semesters, semesterId]);
+    if (semesterId !== null || catalogLoading || catalogError) return;
+    setSemesterId(currentSemester ? String(currentSemester.id) : "");
+  }, [catalogError, catalogLoading, currentSemester, semesterId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,10 +152,17 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
     setError("");
     setSelected(null);
 
-    if (!semester || catalogError) { setLoading(false); return () => { current = false; controller.abort(); }; }
+    const read = (path: string, signal?: AbortSignal) => api<unknown>(path, { signal });
+    const range = rangeStart && rangeEnd ? { from: rangeStart, to: rangeEnd } : null;
+    const request = catalogError ? null : semester
+      ? loadSemesterAgenda(semester, admin ? null : user.id, controller.signal, read)
+      : range && loadInstructorPeriodAgenda(range, controller.signal, read, admin ? "" : user.id);
+    if (!request) {
+      setLoading(false);
+      return () => { current = false; controller.abort(); };
+    }
     setLoading(true);
-    loadSemesterAgenda(semester, admin ? null : user.id, controller.signal,
-      (path, signal) => api<unknown>(path, { signal }))
+    request
       .then((rows) => { if (current) { setItems(rows); setLoadedKey(queryKey); } })
       .catch((reason: unknown) => {
         if (!current) return;
@@ -106,7 +170,7 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
       })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; controller.abort(); };
-  }, [semester, queryKey, admin, user.id, catalogError]);
+  }, [semester, rangeStart, rangeEnd, queryKey, admin, user.id, catalogError]);
 
   const ready = !catalogError && !loading && !error && items !== null && loadedKey === queryKey;
   const teachers = useMemo(() => {
@@ -120,6 +184,7 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
   const week = weekStart(anchor);
   const monthStart = anchor.slice(0, 7) + "-01";
   const monthEnd = movePeriod("month", monthStart, 1).slice(0, 7) + "-01";
+  const onlineSemester = semester ?? (unfilteredPeriod ? data.semesters.find(item => item.startDate <= anchor && anchor <= item.endDate) : undefined);
   const periodLabel = view === "week" ? dateBR(week) + " a " + dateBR(nextDate(week, 6)) :
     view === "month" ? monthTitle(anchor) : semester?.name ?? "Selecione um semestre";
 
@@ -128,96 +193,160 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
     const selectedSemester = data.semesters.find((item) => String(item.id) === id);
     if (selectedSemester) setAnchor(selectedSemester.startDate);
   }
+  function adjacentSemester(direction: number) {
+    const index = data.semesters.findIndex(item => item.id === semester?.id);
+    return data.semesters[index - direction];
+  }
   function navigate(direction: number) {
-    if (!semester) return;
-
-    if (view === "semester") {
-      const index = data.semesters.findIndex((item) => item.id === semester.id);
-      const next = data.semesters[index + direction];
+    if (view === "semester" && semester) {
+      const next = adjacentSemester(direction);
       if (next) selectSemester(String(next.id));
-    } else if (period(view, movePeriod(view, anchor, direction), semester)) selectDate(movePeriod(view, anchor, direction));
+    } else if (view !== "semester" && canNavigate(direction)) selectDate(movePeriod(view, anchor, direction));
   }
   function selectDate(date: string) {
     if (semester) setAnchor(date < semester.startDate ? semester.startDate : date > semester.endDate ? semester.endDate : date);
+    else if (!semesterView) setAnchor(date);
   }
-  const today = localDate(new Date());
-  const currentSemester = data.semesters.find(entry => entry.startDate <= today && today <= entry.endDate);
   function goToday() {
-    if (!currentSemester) return;
-    setSemesterId(String(currentSemester.id));
+    setSemesterId(currentSemester ? String(currentSemester.id) : "");
     setAnchor(today);
   }
   function canNavigate(direction: number) {
-    if (!semester) return false;
-    if (view === "semester") return Boolean(data.semesters[data.semesters.findIndex(entry => entry.id === semester.id) + direction]);
+    if (!semester) return !semesterView;
+    if (view === "semester") return Boolean(adjacentSemester(direction));
     return Boolean(period(view, movePeriod(view, anchor, direction), semester));
   }
   function changeView(next: TimelineView) {
+    if (next === view) return;
+    if (next === "week" || (admin && next === "month")) goToday();
+    if (next === "semester" && !semester) {
+      const initial = data.semesters.find(item => item.startDate <= anchor && anchor <= item.endDate) ?? data.semesters[0];
+      if (initial) selectSemester(String(initial.id));
+    }
     setView(next);
   }
-  const activityActions = selected && <>
-    {selected.bookingRequestId && (admin || selected.originalTeacherId === user.id) && <button type="button" className="btn-secondary" onClick={() => onOpenRelated?.("Booking", selected.bookingRequestId!)}>Abrir reserva</button>}
-    {loansEnabled && selected.loanId && <button type="button" className="btn-secondary" onClick={() => onOpenRelated?.("Loan", selected.loanId!)}>Abrir empréstimo</button>}
-    {(admin || selected.originalTeacherId === user.id) && <button type="button" className="btn-secondary" onClick={() => setManaging(value => !value)}>{managing ? "Voltar aos detalhes" : "Gerenciar alocação"}</button>}
+  const relatedActions = selected && <>
+    {selected.bookingRequestId && (admin || selected.originalTeacherId === user.id) && <button type="button" className="btn-secondary" disabled={moveBusy} onClick={() => onOpenRelated?.("Booking", selected.bookingRequestId!)}>Abrir reserva</button>}
+    {loansEnabled && selected.loanId && <button type="button" className="btn-secondary" disabled={moveBusy} onClick={() => onOpenRelated?.("Loan", selected.loanId!)}>Abrir empréstimo</button>}
   </>;
+  const activityActions = selected && <>
+    {relatedActions}
+    {(admin || selected.originalTeacherId === user.id) && <button ref={managing ? undefined : manageButtonRef} type="button" className={admin ? "btn-primary" : "btn-secondary"} onClick={() => {
+      setMoveSuccess("");
+      setManaging(value => !value);
+    }}>{managing ? "Voltar aos detalhes" : "Gerenciar alocação"}</button>}
+  </>;
+  async function allocationSaved(message?: string) {
+    setSelected(null);
+    setManaging(false);
+    if (message) setMoveSuccess(message);
+    setRevision(value => value + 1);
+    await onChanged?.();
+  }
+  const semesterFilter = <Field label="Semestre"><select className="field" value={semesterId ?? ""} onChange={(event) => selectSemester(event.target.value)}>
+          <option value="">Todos</option>{data.semesters.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+        </select></Field>;
+  const shiftFilter = <Field label="Turno"><select className="field" value={shiftId} onChange={event => setShiftId(event.target.value)}>
+          <option value="">Todos</option>{data.shifts.map(shift => <option key={shift.id} value={shift.id}>{shift.name} · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}</option>)}
+        </select></Field>;
+  const instructorFilter = admin && <InstructorSearch teachers={data.teachers} value={teacherId} onChange={setTeacherId}
+    label="Instrutor" showAllOnFocus />;
+  const visibleActivities = (items ?? []).filter(item => !shiftId || String(item.shiftId) === shiftId);
+  function openMonth(date: string) {
+    selectDate(date);
+    setView("month");
+  }
   return <>
     <Title title={admin ? "Agenda dos Instrutores" : "Minha Agenda"}
-      action={<button type="button" className="btn-secondary min-h-11 min-w-11 !px-2" aria-label="Atualizar agenda" title="Atualizar agenda" aria-busy={loading} disabled={loading || catalogLoading} onClick={() => setRevision((value) => value + 1)}><RefreshCcw size={18} aria-hidden="true" className={loading ? "animate-spin" : ""} /></button>} />
+      action={admin ? undefined : <button type="button" className="btn-secondary min-h-11 min-w-11 !px-2" aria-label="Atualizar agenda" title="Atualizar agenda" aria-busy={loading} disabled={loading || catalogLoading} onClick={() => setRevision((value) => value + 1)}><RefreshCcw size={18} aria-hidden="true" className={loading ? "animate-spin" : ""} /></button>} />
+    {moveSuccess && <div className="mb-4"><Notice type="success" message={moveSuccess} onClose={() => setMoveSuccess("")} /></div>}
     <Card className="relative p-3 sm:p-4 mb-4 space-y-3">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Visualização da agenda">{(["week", "month", "semester"] as TimelineView[]).map((choice) => <button key={choice} type="button"
           aria-pressed={view === choice} onClick={() => changeView(choice)} className={view === choice ? "btn-primary" : "btn-secondary"}>{viewNames[choice]}</button>)}
-          <button type="button" className="btn-secondary" disabled={!currentSemester} title={!currentSemester ? "A data de hoje não pertence a um semestre cadastrado" : "Ir para a data de hoje"} onClick={goToday}>Hoje</button>
         </div>
         <div className="min-w-0 space-y-2">
-          {view === "week" && <p className="text-sm font-semibold text-ink text-center" aria-live="polite">{formatMonthWeek(anchor)}</p>}
-          <div className="flex min-w-0 items-center gap-1 rounded-control border border-line bg-surface p-1 md:min-w-[20rem]" aria-label="Navegação entre períodos">
+          <div className={`flex min-w-0 items-center gap-1 md:min-w-[20rem] ${semesterView ? "" : "rounded-control border border-line bg-surface p-1"}`} aria-label="Navegação entre períodos">
           <button type="button" className="btn-quiet min-h-11 min-w-11 shrink-0" disabled={!canNavigate(-1)} onClick={() => navigate(-1)} aria-label="Período anterior">‹</button>
-          <TimelinePeriodPicker view={view} anchor={anchor} semesterId={semesterId} semesters={data.semesters} label={periodLabel}
-            onDate={selectDate} onSemester={selectSemester} minDate={semester?.startDate} maxDate={semester?.endDate} />
+          {semesterView ? <select className="field min-w-0 flex-1" aria-label="Selecionar semestre" value={semesterId ?? ""} onChange={event => selectSemester(event.target.value)}>
+            <option value="" disabled>Selecione um semestre</option>
+            {data.semesters.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select> : <TimelinePeriodPicker view={view} anchor={anchor} semesterId={semesterId ?? ""} semesters={data.semesters} label={periodLabel}
+            onDate={selectDate} onSemester={selectSemester} minDate={semester?.startDate} maxDate={semester?.endDate} />}
           <button type="button" className="btn-quiet min-h-11 min-w-11 shrink-0" disabled={!canNavigate(1)} onClick={() => navigate(1)} aria-label="Próximo período">›</button>
           </div>
         </div>
       </div>
-      <FilterBar embedded>
-        {view !== "semester" && <Field label="Semestre"><select className="field" value={semesterId} onChange={(event) => selectSemester(event.target.value)}>
-          <option value="">Selecione</option>{data.semesters.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-        </select></Field>}
-        {admin && <InstructorSearch teachers={data.teachers} value={teacherId} onChange={setTeacherId} />}
-        <Field label="Turno"><select className="field" value={shiftId} onChange={event => setShiftId(event.target.value)}>
-          <option value="">Todos</option>{data.shifts.map(shift => <option key={shift.id} value={shift.id}>{shift.name} · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}</option>)}
-        </select></Field>
-      </FilterBar>
+      {admin && !semesterView ? <div role="group" aria-label="Filtros" className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <div className="col-span-2 min-w-0 sm:col-span-1">{instructorFilter}</div>
+        {shiftFilter}
+        <details className="group pt-[1.625rem]" onToggle={event => {
+          if (event.currentTarget.open) event.currentTarget.querySelector("select")?.focus();
+        }} onBlur={event => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={event => {
+          if (event.key === "Escape" && event.currentTarget.open) {
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }
+        }}>
+          <summary className="btn-secondary w-full cursor-pointer list-none sm:w-auto [&::-webkit-details-marker]:hidden">
+            <SlidersHorizontal size={17} aria-hidden="true" />Mais filtros
+            <ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" />
+          </summary>
+          <div className="absolute right-3 z-20 mt-2 w-[calc(100%-1.5rem)] rounded-panel border border-line bg-surface p-3 shadow-soft sm:w-72">
+            {semesterFilter}
+          </div>
+        </details>
+      </div> : <div role="group" aria-label="Filtros" className={`grid items-start gap-3 ${admin || !semesterView ? "sm:grid-cols-2" : "sm:w-fit"}`}>
+        {admin ? instructorFilter : !semesterView && semesterFilter}
+        {shiftFilter}
+      </div>}
     </Card>
     {catalogError && <Notice message={"Não foi possível carregar os cadastros: " + catalogError} />}
-    {!catalogLoading && !catalogError && !semester && <Notice message="Selecione um semestre cadastrado para consultar a agenda." />}
+    {!catalogLoading && !catalogError && !semester && semesterView && <Notice message="Selecione um semestre cadastrado para consultar a agenda." />}
     {error && <Notice message={error} />}
     {(catalogLoading || loading) && <Busy />}
-    {ready && semester && <>
-      <div className="mb-3 flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs text-muted-ink" aria-label="Legenda da agenda">
-        <span className="border-l-2 border-skybrand-500 pl-2">Aula</span><span className="border-l-2 border-rose-500 pl-2">Conflito</span><span className="border-l-2 border-amber-500 pl-2">Dia especial</span><span>— Sem aula registrada; disponibilidade não confirmada.</span>
+    {ready && (semesterView
+      ? semester && <SemesterMonths semester={semester} items={teachers.flatMap(teacher => teacherActivities(visibleActivities, teacher.id))}
+          unit="aula" onMonth={openMonth} />
+      : <>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-ink" aria-label="Legenda da agenda">
+        <span className="border-l-4 border-sky-300 pl-2">{admin ? "Ocupado" : "Aula"}</span>
+        <span className="border-l-4 border-rose-300 pl-2">Conflito</span>
+        <span className="border-l-4 border-amber-300 pl-2">Dia especial</span>
+        <span className="inline-flex items-center gap-1">
+          — Sem registro
+          <InfoTooltip label="O que significa sem registro?">A falta de registro não confirma a disponibilidade do instrutor.</InfoTooltip>
+        </span>
       </div>
-      <InstructorSchedule personal={!admin} onDate={selectDate} teachers={teachers} occupations={(items ?? []).filter(item => !shiftId || String(item.shiftId) === shiftId)} shifts={data.shifts.filter(shift => !shiftId || String(shift.id) === shiftId)} semester={semester} anchor={anchor} view={view}
-        renderActivity={(item, continuous) => <Activity item={item} continuous={continuous} onSelect={item => { setManaging(false); setSelected(item); }} />} onMonth={month => { selectDate(month); setView("month"); }} />
-    </>}
-    {semester && shiftId && <p className="mb-3 text-sm text-muted-ink">O filtro de turno se aplica à grade presencial; as aulas EAD são exibidas separadamente.</p>}
-    {semester && <OnlineLessons semester={semester} teacherId={teacherId} from={view === "week" ? week : view === "month" ? monthStart : undefined} to={view === "week" ? nextDate(week, 6) : view === "month" ? nextDate(monthEnd, -1) : undefined} refreshKey={revision} />}
-    {selected && <Modal title={managing ? "Gerenciar alocação" : "Detalhes da atividade"} onClose={() => setSelected(null)}><dl className="grid sm:grid-cols-2 gap-3 text-sm">
-      {[["Instrutor efetivo", selected.actualTeacherName], ["Turma", selected.actualClassGroupName], ["Ambiente", selected.roomName], ["Data", dateBR(selected.date)],
-        ["Turno", selected.shiftName ? selected.shiftName + " · " + selected.startsAt.slice(11, 16) + "–" + selected.endsAt.slice(11, 16) : "Não identificado"],
-        ["Curso", selected.courseName], ["UC", selected.curricularUnitName], ["Capacidade", selected.curricularCapabilityDescription],
-        ["Estado", occupationStatusNames[selected.status] ?? statusText(selected.status)], ["Reserva", selected.bookingStatus ? statusText(selected.bookingStatus) : null],
-        ["Origem", sourceNames[selected.source] ?? "Registro de ocupação"], ["Calendário", special(selected) || "Sem situação especial informada"],
-        ["Empréstimo", selected.isBorrowed ? "Instrutor efetivo de empréstimo aprovado" : null],
-        ["Conflitos", selected.conflicts.length ? selected.conflicts.map((entry) => conflictNames[entry] ?? "Inconsistência").join(", ") : "Nenhum indicado"]]
-        .filter((pair) => pair[1] && (!managing || ["Turma", "Ambiente", "Data", "Turno"].includes(pair[0]!))).map(([label, value]) => <div key={label}><dt className="font-semibold text-ink">{label}</dt><dd>{value}</dd></div>)}
-    </dl>
-    {managing && (admin || selected.originalTeacherId === user.id) && <div ref={managementRef} className="mt-5 border-t border-line pt-5"><OccupationManager key={selected.id} occ={selected} actions={activityActions} onSaved={async () => {
-      setSelected(null);
-      setManaging(false);
-      setRevision(value => value + 1);
-      await onChanged?.();
-    }} /></div>}
-    {!managing && <div className="flex flex-wrap gap-2 mt-5">{activityActions}</div>}</Modal>}
+      <InstructorSchedule key={view} personal={!admin} onDate={selectDate} teachers={teachers} occupations={visibleActivities} shifts={data.shifts.filter(shift => !shiftId || String(shift.id) === shiftId)} semester={semester} anchor={anchor} view={view}
+        renderActivity={(item, continuous, inGrid) => <Activity item={item} continuous={continuous} compact={admin && inGrid}
+          standardStatuses={!admin || inGrid} onSelect={item => { setManaging(false); setSelected(item); }} />} />
+    </>)}
+    {onlineSemester && shiftId && <p className="mb-3 text-sm text-muted-ink">O filtro de turno se aplica à grade presencial; as aulas EAD são exibidas separadamente.</p>}
+    {onlineSemester && <OnlineLessons semester={onlineSemester} teacherId={teacherId} from={view === "week" ? week : view === "month" ? monthStart : undefined} to={view === "week" ? nextDate(week, 6) : view === "month" ? nextDate(monthEnd, -1) : undefined} refreshKey={revision} />}
+    {selected && <Modal title={managing ? "Gerenciar alocação" : "Detalhes da ocupação"} onClose={() => {
+      if (!moveBusy) { setSelected(null); setManaging(false); }
+    }}>
+      {!managing ? <>
+        <OccupationDetails item={selected} />
+        <div className="mt-5 flex flex-wrap gap-2">{activityActions}</div>
+      </> : admin ? <AdminAllocationManager key={selected.id} item={selected} busy={moveBusy} onBusyChange={setMoveBusy}
+        actions={relatedActions} onBack={() => setManaging(false)} onSaved={allocationSaved} />
+      : selected.originalTeacherId === user.id && <>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          {[["Turma", selected.actualClassGroupName], ["Ambiente", selected.roomName], ["Data", dateBR(selected.date)],
+            ["Turno", selected.shiftName ? `${selected.shiftName} · ${selected.startsAt.slice(11, 16)}–${selected.endsAt.slice(11, 16)}` : "Não identificado"],
+          ].filter(([, value]) => value).map(([label, value]) => <div key={label}>
+            <dt className="font-semibold text-ink">{label}</dt><dd>{value}</dd>
+          </div>)}
+        </dl>
+        <div ref={managementRef} className="mt-5 border-t border-line pt-5">
+          <OccupationManager key={selected.id} occ={selected} actions={activityActions} onSaved={allocationSaved} />
+        </div>
+      </>}
+    </Modal>}
   </>;
 }

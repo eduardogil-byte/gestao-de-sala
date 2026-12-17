@@ -376,6 +376,13 @@ public static partial class ApiEndpoints
         return Result();
     }
 
+    private static Task<BookingRequest> PlanningBooking(AppDbContext db, PlanProposal proposal) =>
+        PlanningBooking(db, proposal.Assignment, new PlanningLine(proposal.CurricularCapabilityId ?? 0,
+            proposal.WorkloadHours ?? 0, proposal.RoomId, proposal.NeedsStudentComputers,
+            proposal.Resources.Select(r => new BookingResourceInput(r.ResourceCatalogItemId, r.Quantity)).ToList(),
+            StudentsPerComputer: proposal.StudentsPerComputer, MinTier: proposal.MinTier, MinRamGb: proposal.MinRamGb,
+            SoftwareIds: proposal.Software.Select(s => s.SoftwareId).ToList()));
+
     private static async Task<BookingRequest> PlanningBooking(AppDbContext db, TeachingAssignment assignment, PlanningLine line)
     {
         var ids = (line.Resources ?? []).Select(r => r.ResourceCatalogItemId).ToArray();

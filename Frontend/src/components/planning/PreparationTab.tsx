@@ -118,7 +118,7 @@ function Shifts({ admin }: { admin: boolean }) {
 }
 
 const severityClass = (severity: string) => severity === "Impedimento" ? "block" : severity === "Atenção" ? "warning" : severity === "Informativo" ? "info" : "unknown";
-const actionLabel = (target: PlanningTarget | "shifts") => target === "shifts" ? "Ir para seção" : target === "academic" ? "Abrir turmas" : target === "teachers" ? "Abrir instrutores" : target === "rooms" ? "Abrir Ambientes" : "Abrir Cursos";
+const actionLabel = (target: PlanningTarget | "shifts") => target === "shifts" ? "Ir para seção" : target === "academic" ? "Abrir turmas" : target === "teachers" ? "Abrir usuários" : target === "rooms" ? "Abrir Ambientes" : "Abrir Cursos";
 
 function Checks({ semester, units, issues, onAction }: { semester: Semester; units: Record<number, ClassUnits | null>; issues: Issue[]; onAction?: (target: PlanningTarget | "shifts") => void }) {
   const { data } = useData();

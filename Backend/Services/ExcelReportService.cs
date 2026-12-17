@@ -19,7 +19,11 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
         CancellationToken cancellationToken)
     {
         using var workbook = new XLWorkbook();
-        Information(workbook, report, filters);
+        var semesterIds = new[] { filters.SemesterId, filters.SecondSemesterId }.OfType<int>().Distinct().ToArray();
+        var semesters = semesterIds.Length == 0 ? new Dictionary<int, string>() :
+            await db.Semesters.AsNoTracking().Where(x => semesterIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        Information(workbook, report, filters, semesters);
         var created = report switch
         {
             InstitutionalReport.Ambientes => await Rooms(workbook, filters, cancellationToken),
@@ -27,12 +31,17 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
             InstitutionalReport.Catalogo => await Catalog(workbook, cancellationToken),
             InstitutionalReport.Ocupacoes => await Occupations(workbook, filters, cancellationToken),
             InstitutionalReport.Planejamento => await Planning(workbook, filters, cancellationToken),
-            InstitutionalReport.Indicadores => await Indicators(workbook, filters, cancellationToken),
-            InstitutionalReport.Comparacao => await Comparison(workbook, filters, cancellationToken),
+            InstitutionalReport.Indicadores => await Indicators(workbook, filters, semesters, cancellationToken),
+            InstitutionalReport.Comparacao => await Comparison(workbook, filters, semesters),
             _ => throw new ReportRequestException("Relatório inválido.")
         };
         if (!created) throw new ReportEmptyException("Não há registros para os filtros selecionados.");
-        foreach (var sheet in workbook.Worksheets) sheet.Columns().AdjustToContents(8, 50);
+        foreach (var sheet in workbook.Worksheets)
+        {
+            if (sheet.AutoFilter.Range is { } headers)
+                sheet.Range(4, 1, sheet.LastRowUsed()!.RowNumber(), headers.ColumnCount()).SetAutoFilter();
+            sheet.Columns().AdjustToContents(8, 50);
+        }
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         var stamp = filters.SemesterId is int sem ? $"_semestre-{sem}" : "";
@@ -48,8 +57,21 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
             .ThenInclude(x => x.Software).ThenInclude(x => x.Software).OrderBy(x => x.Name).Take(MaxRows + 1).ToListAsync(ct);
         Limit(rooms.Count);
         Limit(rooms.Sum(x => x.Resources.Count + x.ComputerGroups.Count + x.ComputerGroups.Sum(g => g.Software.Count)));
-        var roomSheet = Sheet(book, "Ambientes", ["Código", "Nome", "Tipo", "Localização", "Capacidade física", "Ativo"]);
-        foreach (var room in rooms) Row(roomSheet, [room.Code, room.Name, room.Kind.ToString(), room.Location, room.Seats, room.Active]);
+        var capacityByRoom = new Dictionary<int, decimal?>();
+        if (filters.SemesterId is int semesterId && rooms.Count > 0)
+        {
+            var indicators = await OccupancyIndicators.ForSemester(db, semesterId, filters.RoomId, Thresholds())
+                ?? throw new ReportRequestException("Semestre não encontrado.");
+            capacityByRoom = indicators.Rooms.ToDictionary(x => x.RoomId, x => x.CapacityHours);
+        }
+        var roomHeaders = new List<string> { "Código", "Nome", "Tipo", "Localização", "Capacidade de alunos", "Ativo" };
+        if (filters.SemesterId is not null) roomHeaders.Add("Capacidade no semestre (h)");
+        var roomSheet = Sheet(book, "Ambientes", roomHeaders.ToArray());
+        foreach (var room in rooms)
+        {
+            object?[] row = [room.Code, room.Name, room.Kind.ToString(), room.Location, room.Seats, room.Active];
+            Row(roomSheet, filters.SemesterId is null ? row : [..row, capacityByRoom.GetValueOrDefault(room.Id)]);
+        }
         var resourceSheet = Sheet(book, "Recursos", ["Código do ambiente", "Ambiente", "Recurso", "Categoria", "Quantidade", "Operacionais", "Descrição", "Conservação", "Especificações", "Voltagem", "Garantia até", "Licença até"]);
         foreach (var r in rooms.SelectMany(x => x.Resources.Select(y => (Room: x, Resource: y))))
             Row(resourceSheet, [r.Room.Code, r.Room.Name, r.Resource.Name, r.Resource.Type, r.Resource.Quantity,
@@ -136,64 +158,81 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
         var (from, to) = DateRange(filters);
         var query = OccupancyIndicators.EffectiveOccupations(db).Where(x => x.StartsAt >= from && x.StartsAt < to);
         if (filters.RoomId is int roomId) query = query.Where(x => x.RoomId == roomId);
-        var items = await query.Include(x => x.Room).OrderBy(x => x.StartsAt)
-            .Take(MaxRows + 1).ToListAsync(ct);
-        Limit(items.Count);
         var shifts = await db.Shifts.AsNoTracking().ToDictionaryAsync(x => x.Id, ct);
         if (filters.ShiftId is int shiftId)
         {
             if (!shifts.TryGetValue(shiftId, out var selectedShift))
                 throw new ReportRequestException("Turno não encontrado.");
-            items = items.Where(x => TimeOnly.FromDateTime(x.StartsAt) == selectedShift.StartsAt &&
-                TimeOnly.FromDateTime(x.EndsAt) == selectedShift.EndsAt).ToList();
+            var startsAt = selectedShift.StartsAt.ToTimeSpan();
+            var endsAt = selectedShift.EndsAt.ToTimeSpan();
+            query = query.Where(x => x.StartsAt.TimeOfDay == startsAt && x.EndsAt.TimeOfDay == endsAt);
         }
-        var loanIds = items.Select(x => x.Id).ToArray();
-        var loans = await db.Loans.AsNoTracking().Where(x => loanIds.Contains(x.RoomOccupationId) && x.Status == LoanStatus.Aprovado)
-            .Select(x => new { x.RoomOccupationId, x.Borrower.DisplayName }).ToListAsync(ct);
+        var items = await query.Include(x => x.Room).OrderBy(x => x.StartsAt)
+            .Take(MaxRows + 1).ToListAsync(ct);
+        Limit(items.Count);
+        var occupationIds = items.Select(x => x.Id).ToArray();
+        var loanRows = await db.Loans.AsNoTracking()
+            .Where(x => occupationIds.Contains(x.RoomOccupationId) && x.Status == LoanStatus.Aprovado)
+            .OrderByDescending(x => x.ApprovedAtUtc).ThenByDescending(x => x.Id)
+            .Select(x => new { x.RoomOccupationId, x.BookingRequestId, x.Borrower.DisplayName }).ToListAsync(ct);
+        var loans = loanRows.GroupBy(x => x.RoomOccupationId).ToDictionary(x => x.Key, x => x.First());
         var teacherIds = items.Where(x => x.TeacherId != null).Select(x => x.TeacherId!).Distinct().ToArray();
-        var bookingIds = items.Where(x => x.BookingRequestId != null).Select(x => x.BookingRequestId!.Value).Distinct().ToArray();
+        var bookingIds = items.Select(x => x.BookingRequestId).OfType<int>()
+            .Concat(loans.Values.Select(x => x.BookingRequestId)).Distinct().ToArray();
         var weeklyIds = items.Where(x => x.WeeklyClassId != null).Select(x => x.WeeklyClassId!.Value).Distinct().ToArray();
+        var meetingIds = items.Select(x => x.ScheduleUnitMeetingId).OfType<int>().Distinct().ToArray();
+        var proposalIds = items.Select(x => x.PlanProposalId).OfType<int>().Distinct().ToArray();
         var bookings = await db.Bookings.AsNoTracking().Where(x => bookingIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.TeacherId, x.ClassGroupId,
+                Unit = x.CurricularUnit == null ? null : x.CurricularUnit.Name,
+                Capability = x.CurricularCapability == null ? null : x.CurricularCapability.Description })
             .ToDictionaryAsync(x => x.Id, ct);
         var weekly = await db.WeeklyClasses.AsNoTracking().Where(x => weeklyIds.Contains(x.Id))
-            .Select(x => new { x.Id, x.Assignment.TeacherId, x.Assignment.ClassGroupId, x.Assignment.CurricularUnitId })
+            .Select(x => new { x.Id, x.Assignment.TeacherId, x.Assignment.ClassGroupId,
+                Unit = x.Assignment.CurricularUnit == null ? null : x.Assignment.CurricularUnit.Name })
+            .ToDictionaryAsync(x => x.Id, ct);
+        var meetings = await db.ScheduleUnitMeetings.AsNoTracking().Where(x => meetingIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.Plan.TeacherId, x.Plan.ClassGroupId, Unit = x.Plan.Offering.CurricularUnit.Name })
+            .ToDictionaryAsync(x => x.Id, ct);
+        var proposals = await db.PlanProposals.AsNoTracking().Where(x => proposalIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.Assignment.TeacherId, x.Assignment.ClassGroupId,
+                Unit = x.Assignment.CurricularUnit == null ? null : x.Assignment.CurricularUnit.Name,
+                Capability = x.LocalCapabilityDescription ?? (x.CurricularCapability == null ? null : x.CurricularCapability.Description) })
             .ToDictionaryAsync(x => x.Id, ct);
         var resolvedTeacherIds = teacherIds.Concat(bookings.Values.Select(x => x.TeacherId))
-            .Concat(weekly.Values.Select(x => x.TeacherId)).Distinct().ToArray();
+            .Concat(weekly.Values.Select(x => x.TeacherId))
+            .Concat(meetings.Values.Select(x => x.TeacherId).OfType<string>())
+            .Concat(proposals.Values.Select(x => x.TeacherId)).Distinct().ToArray();
         var teachers = await db.Users.AsNoTracking().Where(x => resolvedTeacherIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.DisplayName, ct);
         var classIds = items.Where(x => x.ClassGroupId != null).Select(x => x.ClassGroupId!.Value)
             .Concat(bookings.Values.Where(x => x.ClassGroupId != null).Select(x => x.ClassGroupId!.Value))
-            .Concat(weekly.Values.Select(x => x.ClassGroupId)).Distinct().ToArray();
+            .Concat(weekly.Values.Select(x => x.ClassGroupId))
+            .Concat(meetings.Values.Select(x => x.ClassGroupId))
+            .Concat(proposals.Values.Select(x => x.ClassGroupId)).Distinct().ToArray();
         var classes = await db.Classes.AsNoTracking().Where(x => classIds.Contains(x.Id))
             .Select(x => new { x.Id, x.Name, Course = x.Course == null ? null : x.Course.Name })
             .ToDictionaryAsync(x => x.Id, ct);
-        var unitIds = bookings.Values.Where(x => x.CurricularUnitId != null).Select(x => x.CurricularUnitId!.Value)
-            .Concat(weekly.Values.Where(x => x.CurricularUnitId != null).Select(x => x.CurricularUnitId!.Value)).Distinct().ToArray();
-        var units = await db.CurricularUnits.AsNoTracking().Where(x => unitIds.Contains(x.Id))
-            .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-        var capIds = bookings.Values.Where(x => x.CurricularCapabilityId != null).Select(x => x.CurricularCapabilityId!.Value).Distinct().ToArray();
-        var caps = await db.CurricularCapabilities.AsNoTracking().Where(x => capIds.Contains(x.Id))
-            .ToDictionaryAsync(x => x.Id, x => x.Description, ct);
         var sheet = Sheet(book, "Ocupações", ["Data", "Dia", "Turno", "Início", "Fim", "Código ambiente", "Ambiente", "Instrutor", "Turma", "Curso", "UC", "Capacidade", "Tipo", "Situação"]);
         foreach (var x in items)
         {
             var date = DateOnly.FromDateTime(x.StartsAt);
             var matchingShifts = shifts.Values.Where(s => s.StartsAt <= TimeOnly.FromDateTime(x.StartsAt) && s.EndsAt >= TimeOnly.FromDateTime(x.EndsAt)).ToArray();
             var shift = matchingShifts.Length == 1 ? matchingShifts[0].Name : "Turno não identificado";
-            bookings.TryGetValue(x.BookingRequestId ?? -1, out var booking);
-            weekly.TryGetValue(x.WeeklyClassId ?? -1, out var weeklyClass);
-            var teacherId = booking?.TeacherId ?? weeklyClass?.TeacherId ?? x.TeacherId;
-            var classId = booking?.ClassGroupId ?? weeklyClass?.ClassGroupId ?? x.ClassGroupId;
-            var unitId = booking?.CurricularUnitId ?? weeklyClass?.CurricularUnitId;
-            var courseName = classId is int groupId && classes.TryGetValue(groupId, out var classInfo) ? classInfo.Course : null;
+            var loan = loans.GetValueOrDefault(x.Id);
+            var booking = bookings.GetValueOrDefault(loan?.BookingRequestId ?? x.BookingRequestId ?? -1);
+            var weeklyClass = loan is null ? weekly.GetValueOrDefault(x.WeeklyClassId ?? -1) : null;
+            var meeting = loan is null ? meetings.GetValueOrDefault(x.ScheduleUnitMeetingId ?? -1) : null;
+            var proposal = loan is null ? proposals.GetValueOrDefault(x.PlanProposalId ?? -1) : null;
+            var teacherId = booking?.TeacherId ?? weeklyClass?.TeacherId ?? meeting?.TeacherId ?? proposal?.TeacherId ?? x.TeacherId;
+            var classId = loan is not null ? booking?.ClassGroupId :
+                booking?.ClassGroupId ?? weeklyClass?.ClassGroupId ?? meeting?.ClassGroupId ?? proposal?.ClassGroupId ?? x.ClassGroupId;
+            var classGroup = classId is int id ? classes.GetValueOrDefault(id) : null;
             Row(sheet, [date, DayName(date.DayOfWeek), shift,
                 TimeOnly.FromDateTime(x.StartsAt), TimeOnly.FromDateTime(x.EndsAt), x.Room.Code, x.Room.Name,
-                loans.FirstOrDefault(l => l.RoomOccupationId == x.Id)?.DisplayName ??
-                    (teacherId is not null && teachers.TryGetValue(teacherId, out var teacherName) ? teacherName : null),
-                classId is int id && classes.TryGetValue(id, out var classRow) ? classRow.Name : null,
-                courseName, unitId is int curricularUnitId && units.TryGetValue(curricularUnitId, out var unitName) ? unitName : null,
-                booking?.CurricularCapabilityId is int capabilityId && caps.TryGetValue(capabilityId, out var capability) ? capability : null,
+                loan?.DisplayName ?? (teacherId is not null ? teachers.GetValueOrDefault(teacherId) : null),
+                classGroup?.Name, classGroup?.Course, booking?.Unit ?? weeklyClass?.Unit ?? meeting?.Unit ?? proposal?.Unit,
+                booking?.Capability ?? proposal?.Capability,
                 x.Kind.ToString(), x.DayStatus.ToString()]);
         }
         return items.Count > 0;
@@ -210,50 +249,79 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
             .Select(x => new { Semester = x.SemesterPlan.Semester.Name,
                 Teacher = x.Assignment.Teacher.DisplayName, Class = x.Assignment.ClassGroup.Name,
                 Course = x.Assignment.ClassGroup.Course!.Name, UC = x.Assignment.CurricularUnit!.Name,
-                Capability = x.CurricularCapability == null ? null : x.CurricularCapability.Description,
-                Room = x.Room == null ? "Sem sala (EAD)" : x.Room.Name, Shift = x.Shift.Name, x.StartDate, x.EndDate, x.Status,
-                x.DecidedAtUtc, x.RejectionReason, x.SemesterPlan.Published })
+                Module = x.Assignment.CurricularUnit == null ? null : x.Assignment.CurricularUnit.CourseModule.Name,
+                UnitHours = x.Assignment.CurricularUnit == null ? null : x.Assignment.CurricularUnit.PlannedHours,
+                Capability = x.LocalCapabilityDescription ?? (x.CurricularCapability == null ? null : x.CurricularCapability.Description),
+                CapabilityHours = x.CurricularCapability == null ? (decimal?)null : x.CurricularCapability.RequiredHours,
+                Contents = x.CurricularCapability == null ? null : x.CurricularCapability.Contents,
+                Room = x.Room == null ? (x.IsEad ? "EAD" : "Sem ambiente") : x.Room.Name,
+                Shift = x.Shift.Name, x.StartDate, x.EndDate, x.Status, x.WorkloadHours, x.WeekdaysMask,
+                x.Assignment.ClassGroup.Students, x.DecidedAtUtc, x.RejectionReason, x.SemesterPlan.Published })
             .ToListAsync(ct);
         Limit(rows.Count);
-        var sheet = Sheet(book, "Planejamento", ["Semestre", "Instrutor", "Turma", "Curso", "UC", "Capacidade", "Ambiente proposto", "Turno", "Início", "Fim", "Estado da proposta", "Decidida em (UTC)", "Motivo rejeição", "Plano publicado"]);
+        var sheet = Sheet(book, "Planejamento", ["Semestre", "Instrutor", "Turma", "Curso", "UC", "Capacidade",
+            "Ambiente proposto", "Turno", "Início", "Fim", "Estado da proposta", "Decidida em (UTC)", "Motivo rejeição",
+            "Plano publicado", "Módulo", "CH da UC (h)", "CH da capacidade (h)", "CH planejada (h)", "Conteúdos",
+            "Alunos", "Dias da semana"]);
         foreach (var x in rows) Row(sheet, [x.Semester, x.Teacher, x.Class, x.Course, x.UC, x.Capability,
-            x.Room, x.Shift, x.StartDate, x.EndDate, x.Status.ToString(), x.DecidedAtUtc, x.RejectionReason, x.Published]);
+            x.Room, x.Shift, x.StartDate, x.EndDate, x.Status.ToString(), x.DecidedAtUtc, x.RejectionReason, x.Published,
+            x.Module, x.UnitHours, x.CapabilityHours, x.WorkloadHours ?? x.CapabilityHours, x.Contents, x.Students,
+            x.WeekdaysMask is int days ? Weekdays(days) : null]);
         return rows.Count > 0;
     }
 
-    private async Task<bool> Indicators(XLWorkbook book, ReportFilters filters, CancellationToken ct)
+    private async Task<bool> Indicators(XLWorkbook book, ReportFilters filters, IReadOnlyDictionary<int, string> semesters, CancellationToken ct)
     {
         if (filters.SemesterId is not int semesterId) throw new ReportRequestException("Selecione um semestre.");
         var result = await OccupancyIndicators.ForSemester(db, semesterId, filters.RoomId, Thresholds());
         if (result is null) throw new ReportRequestException("Semestre não encontrado.");
-        var sheet = Sheet(book, "Resumo", ["Semestre ID", "De", "Até", "Ambientes analisados", "Capacidade (h)", "Ocupadas físicas (h)", "Ocupadas na capacidade (h)", "Disponíveis (h)", "Utilização (%)", "Ambientes capacidade desconhecida", "Conflitos", "Classificação", "Avisos"]);
-        Row(sheet, [result.SemesterId, result.From, result.To, result.Rooms.Count, result.CapacityHours,
+        Limit(result.Rooms.Count);
+        Limit(result.Rooms.Sum(x => x.Shifts.Count));
+        var sheet = Sheet(book, "Resumo", ["Semestre", "De", "Até", "Ambientes analisados", "Capacidade (h)", "Ocupadas físicas (h)",
+            "Ocupadas na oferta (h)", "Disponíveis (h)", "Utilização (%)", "Ambientes sem capacidade comprovada", "Conflitos",
+            "Classificação", "Avisos", "Dias-ambiente ocupados na oferta", "Dias-ambiente livres", "Turnos livres"]);
+        Row(sheet, [semesters.GetValueOrDefault(semesterId), result.From, result.To, result.Rooms.Count, result.CapacityHours,
             result.PhysicalOccupiedHours, result.OccupiedWithinCapacityHours, result.AvailableHours,
-            result.OccupancyPercent, result.RoomsWithUnknownCapacity, result.ConflictPairs,
-            result.Classification, string.Join("; ", result.Warnings)]);
-        var rooms = Sheet(book, "Ambientes", ["Código", "Ambiente", "Tipo", "Capacidade (h)", "Ocupadas físicas (h)", "Ocupadas na capacidade (h)", "Disponíveis (h)", "Utilização (%)", "Dias ocupados", "Turnos ocupados", "Gargalo/oportunidade", "Conflitos", "Fora da capacidade (h)", "Avisos"]);
-        var codes = await db.Rooms.AsNoTracking().Where(x => result.Rooms.Select(r => r.RoomId).Contains(x.Id))
+            result.OccupancyPercent, result.RoomsWithUnknownCapacity, result.ConflictPairs, ClassificationLabel(result.Classification),
+            string.Join("; ", result.Warnings), result.OccupiedEligibleRoomDays, result.UnoccupiedRoomDays, result.UnoccupiedSlots]);
+        var rooms = Sheet(book, "Ambientes", ["Código", "Ambiente", "Tipo", "Capacidade (h)", "Ocupadas físicas (h)",
+            "Ocupadas na oferta (h)", "Disponíveis (h)", "Utilização (%)", "Dias com ocupação", "Turnos ocupados",
+            "Classificação", "Conflitos", "Fora da oferta (h)", "Avisos", "Dias ocupados na oferta", "Dias livres na oferta", "Turnos livres"]);
+        var shifts = Sheet(book, "Turnos", ["Código", "Ambiente", "Turno", "Capacidade (h)", "Ocupadas físicas (h)",
+            "Disponíveis (h)", "Utilização (%)", "Turnos ocupados", "Turnos livres", "Classificação", "Avisos"]);
+        var roomIds = result.Rooms.Select(x => x.RoomId).ToArray();
+        var codes = await db.Rooms.AsNoTracking().Where(x => roomIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.Code, ct);
-        foreach (var x in result.Rooms) Row(rooms, [codes.GetValueOrDefault(x.RoomId), x.RoomName, x.Kind.ToString(), x.CapacityHours,
-            x.PhysicalOccupiedHours, x.OccupiedWithinCapacityHours, x.AvailableHours, x.OccupancyPercent,
-            x.DaysWithOccupations, x.OccupiedSlots, x.Classification, x.ConflictPairs, x.OutsideCapacityHours,
-            string.Join("; ", x.Warnings)]);
+        foreach (var x in result.Rooms.OrderByDescending(x => x.OccupancyPercent).ThenBy(x => x.RoomName))
+        {
+            var code = codes.GetValueOrDefault(x.RoomId);
+            Row(rooms, [code, x.RoomName, x.Kind.ToString(), x.CapacityHours, x.PhysicalOccupiedHours,
+                x.OccupiedWithinCapacityHours, x.AvailableHours, x.OccupancyPercent, x.DaysWithOccupations, x.OccupiedSlots,
+                ClassificationLabel(x.Classification), x.ConflictPairs, x.OutsideCapacityHours, string.Join("; ", x.Warnings),
+                x.OccupiedEligibleDays, x.UnoccupiedDays, x.UnoccupiedSlots]);
+            foreach (var shift in x.Shifts)
+                Row(shifts, [code, x.RoomName, shift.ShiftName, shift.CapacityHours, shift.OccupiedHours,
+                    shift.AvailableHours, shift.OccupancyPercent, shift.OccupiedSlots, shift.UnoccupiedSlots,
+                    ClassificationLabel(shift.Classification), string.Join("; ", shift.Warnings)]);
+        }
         FormatPercent(sheet, 9);
         FormatPercent(rooms, 8);
+        FormatPercent(shifts, 7);
         return result.Rooms.Count > 0;
     }
 
-    private async Task<bool> Comparison(XLWorkbook book, ReportFilters filters, CancellationToken ct)
+    private async Task<bool> Comparison(XLWorkbook book, ReportFilters filters, IReadOnlyDictionary<int, string> semesters)
     {
         if (filters.SemesterId is not int firstId || filters.SecondSemesterId is not int secondId || firstId == secondId)
             throw new ReportRequestException("Selecione dois semestres distintos.");
         var first = await OccupancyIndicators.ForSemester(db, firstId, filters.RoomId, Thresholds());
         var second = await OccupancyIndicators.ForSemester(db, secondId, filters.RoomId, Thresholds());
         if (first is null || second is null) throw new ReportRequestException("Semestre não encontrado.");
-        var sheet = Sheet(book, "Comparação", ["Semestre ID", "De", "Até", "Ambientes", "Capacidade (h)", "Ocupadas (h)", "Disponíveis (h)", "Utilização (%)", "Classificação", "Ambientes capacidade desconhecida"]);
-        foreach (var x in new[] { first, second }) Row(sheet, [x.SemesterId, x.From, x.To, x.Rooms.Count,
+        var sheet = Sheet(book, "Comparação", ["Semestre", "De", "Até", "Ambientes", "Capacidade (h)", "Ocupadas físicas (h)",
+            "Disponíveis (h)", "Utilização (%)", "Classificação", "Ambientes sem capacidade comprovada", "Ocupadas na oferta (h)"]);
+        foreach (var x in new[] { first, second }) Row(sheet, [semesters.GetValueOrDefault(x.SemesterId), x.From, x.To, x.Rooms.Count,
             x.CapacityHours, x.PhysicalOccupiedHours, x.AvailableHours, x.OccupancyPercent,
-            x.Classification, x.RoomsWithUnknownCapacity]);
+            ClassificationLabel(x.Classification), x.RoomsWithUnknownCapacity, x.OccupiedWithinCapacityHours]);
         var diff = first.OccupancyPercent is decimal a && second.OccupancyPercent is decimal b ? b - a : (decimal?)null;
         var summary = Sheet(book, "Variação", ["Variação em pontos percentuais", "Calculável"]);
         Row(summary, [diff, diff.HasValue ? "Sim" : "Não: denominador desconhecido"]);
@@ -288,19 +356,19 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
         return sheet;
     }
 
-    private static void Information(XLWorkbook workbook, InstitutionalReport report, ReportFilters filters)
+    private static void Information(XLWorkbook workbook, InstitutionalReport report, ReportFilters filters,
+        IReadOnlyDictionary<int, string> semesters)
     {
         var sheet = workbook.Worksheets.Add("Informações");
         Row(sheet, ["Relatório", report.ToString()]);
         Row(sheet, ["Gerado em UTC", DateTime.UtcNow]);
-        Row(sheet, ["Semestre", filters.SemesterId]);
-        Row(sheet, ["Segundo semestre", filters.SecondSemesterId]);
+        if (filters.SemesterId is int semesterId) Row(sheet, ["Semestre", semesters.GetValueOrDefault(semesterId)]);
+        if (filters.SecondSemesterId is int secondId) Row(sheet, ["Segundo semestre", semesters.GetValueOrDefault(secondId)]);
         Row(sheet, ["Ambiente ID", filters.RoomId]);
         Row(sheet, ["Data inicial", filters.From]);
         Row(sheet, ["Data final", filters.To]);
         Row(sheet, ["Situação", filters.Status]);
-        Row(sheet, ["Observação", "Valores ausentes representam informação desconhecida; propostas não publicadas não são ocupações efetivas."]);
-        sheet.Columns().AdjustToContents(10, 80);
+        Row(sheet, ["Observação", "Células vazias indicam dados desconhecidos ou que não se aplicam."]);
     }
 
     private static void Row(IXLWorksheet sheet, object?[] values)
@@ -338,6 +406,17 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
     {
         if (count > MaxRows) throw new ReportRequestException("Relatório acima do limite de 10.000 linhas; refine os filtros.");
     }
+
+    private static string Weekdays(int mask) => string.Join(", ", Enumerable.Range(1, 7)
+        .Select(day => (DayOfWeek)(day % 7)).Where(day => (mask & (1 << (int)day)) != 0).Select(DayName));
+
+    private static string ClassificationLabel(string classification) => classification switch
+    {
+        "Bottleneck" => "Gargalo",
+        "Opportunity" => "Oportunidade",
+        "Intermediate" => "Adequado",
+        _ => "Indeterminado"
+    };
 
     private static string DayName(DayOfWeek day) => day switch
     { DayOfWeek.Monday => "Segunda-feira", DayOfWeek.Tuesday => "Terça-feira", DayOfWeek.Wednesday => "Quarta-feira",

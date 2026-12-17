@@ -8,7 +8,6 @@ import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 test("períodos e filtros preservam navegação, seleção e temas em desktop e celular", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   const navigation = "document.querySelector('[aria-label=\"Navegação entre períodos\"]')";
-  const weekLabel = "Fevereiro · Semana 5/5 / Março · Semana 1/5";
   const screenshots = await mkdtemp(join(tmpdir(), "salagest-period-filters-"));
   try {
     await evaluate("adminTest.reset('timeline')");
@@ -23,9 +22,12 @@ test("períodos e filtros preservam navegação, seleção e temas em desktop e 
       assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`), false);
 
     await evaluate("document.querySelector('[aria-controls=timeline-filters]').click()");
-    await evaluate("adminTest.select('Tipo de ambiente', 'Laboratorio'); adminTest.select('Ambiente', '10'); adminTest.select('Instrutor', 't0'); adminTest.select('Turno', '1'); adminTest.select('Tipo de ocupação', 'Aula')");
+    await evaluate("document.querySelector('[placeholder=\"Buscar instrutor\"]').focus()");
+    await waitFor("!!document.querySelector('[aria-label=\"Instrutores encontrados\"] [role=option]')");
+    await evaluate("[...document.querySelectorAll('[aria-label=\"Instrutores encontrados\"] [role=option]')].find(option => option.textContent === 'Docente 0').click()");
+    await evaluate("adminTest.select('Tipo de ambiente', 'Laboratorio'); adminTest.select('Ambiente', '10'); adminTest.select('Turno', '1'); adminTest.select('Tipo de ocupação', 'Aula')");
     await waitFor("document.querySelector('table')?.innerText.includes('Turma sintética')");
-    const values = "[...document.querySelectorAll('#timeline-filters select')].map(s => s.value)";
+    const values = "[...document.querySelectorAll('#timeline-filters select, #timeline-filters input')].map(s => s.value)";
     let selected = await evaluate<string[]>(values);
     const requests = await evaluate("adminTest.calls.length");
     for (const width of [1366, 360]) {
@@ -56,19 +58,19 @@ test("períodos e filtros preservam navegação, seleção e temas em desktop e 
     assert.equal(await evaluate("adminTest.calls.length"), requests);
     await evaluate("document.querySelector('[aria-label=\"Período anterior\"]').click()");
     await waitFor(`${navigation}.textContent.includes('21/02/2027 a 27/02/2027')`);
-    selected = ["", ...selected.slice(1)];
+    selected = [...selected.slice(0, -1), ""];
     assert.deepEqual(await evaluate(values), selected);
     assert.equal(await evaluate("document.body.innerText.includes('Os demais filtros foram mantidos')"), true);
     await evaluate("document.querySelector('[aria-label=\"Próximo período\"]').click()");
     await waitFor(`${navigation}.textContent.includes('28/02/2027 a 06/03/2027')`);
     await evaluate("document.querySelector('[aria-controls=timeline-filters]').click()");
-    await evaluate("adminTest.click('Limpar filtros')");
+    await evaluate("adminTest.click('Limpar todos os filtros')");
     await waitFor(`${values}.every(value => value === '')`);
 
     await evaluate("adminTest.reset('instructor')");
-    await waitFor(`${navigation}?.previousElementSibling.textContent === ${JSON.stringify(weekLabel)}`);
+    await waitFor(`${navigation}?.textContent.includes('28/02/2027 a 06/03/2027')`);
     await evaluate("document.querySelector('[aria-label=\"Próximo período\"]').click()");
-    await waitFor(`${navigation}.previousElementSibling.textContent === 'Março · Semana 2/5'`);
+    await waitFor(`${navigation}.textContent.includes('07/03/2027 a 13/03/2027')`);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
     console.log(`Capturas dos períodos e filtros: ${screenshots}`);
   } finally { await close(); }
@@ -80,11 +82,12 @@ test("cronograma simplificado preserva período, recupera falhas e oferece lista
   const selected = "[...document.querySelectorAll('#timeline-filters select')].map(s => s.value)";
   try {
     await evaluate("adminTest.reset('timeline')");
-    await waitFor("document.body.innerText.includes('Ver mês')");
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("document.querySelector('[aria-controls=timeline-filters]').click(); adminTest.select('Turno', '1')");
     await waitFor("[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === 'Turno').querySelector('select').value === '1'");
     await evaluate("adminTest.click('Limpar filtros')");
-    await waitFor(`${selected}[0] === '1' && ${selected}.slice(1).every(value => value === '')`);
+    await waitFor(`${selected}.every(value => value === '')`);
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Selecionar semestre\"]').value"), "1");
     assert.equal(await evaluate("document.body.innerText.includes('Selecione um semestre cadastrado.')"), false);
     await evaluate("adminTest.select('Turno', '1')");
     await evaluate("adminTest.select('Turno', '')");
@@ -106,7 +109,7 @@ test("cronograma simplificado preserva período, recupera falhas e oferece lista
         if (width === 360) {
           assert.equal(await evaluate("document.querySelector('[aria-label=\"Lista semanal por dia\"]').getClientRects().length > 0"), true);
           assert.equal(await evaluate("document.querySelector('[aria-label=\"Lista semanal por dia\"]').innerText.includes('Turma sintética')"), true);
-          assert.equal(await evaluate("document.querySelector('[aria-label=\"Legenda do cronograma\"]').innerText.includes('disponibilidade não confirmada')"), true);
+          assert.equal(await evaluate("document.querySelector('[aria-label=\"Legenda do cronograma\"]').innerText.includes('Sem registro')"), true);
           await evaluate("document.querySelector('input[type=checkbox]').click()");
           assert.equal(await evaluate("document.querySelector('[aria-label=\"Lista semanal por dia\"]').querySelectorAll('section').length"), 1);
           assert.equal(await evaluate("document.querySelector('[aria-label=\"Lista semanal por dia\"]').textContent.includes('Turma sintética')"), true);

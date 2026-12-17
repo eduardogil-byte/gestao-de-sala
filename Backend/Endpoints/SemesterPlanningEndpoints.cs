@@ -470,11 +470,7 @@ public static partial class ApiEndpoints
                     ? await RequirementQuery(db).FirstOrDefaultAsync(r => r.CurricularCapabilityId == capabilityId) : null;
                 var unitResources = await db.CurricularUnitResourceRequirements.Include(r => r.ResourceCatalogItem)
                     .Where(r => r.CurricularUnitId == assignment.CurricularUnitId).ToListAsync();
-                var booking = await PlanningBooking(db, assignment, new PlanningLine(proposal.CurricularCapabilityId ?? 0,
-                    proposal.WorkloadHours ?? 0, proposal.RoomId, proposal.NeedsStudentComputers,
-                    proposal.Resources.Select(r => new BookingResourceInput(r.ResourceCatalogItemId, r.Quantity)).ToList(),
-                    StudentsPerComputer: proposal.StudentsPerComputer, MinTier: proposal.MinTier, MinRamGb: proposal.MinRamGb,
-                    SoftwareIds: proposal.Software.Select(s => s.SoftwareId).ToList()));
+                var booking = await PlanningBooking(db, proposal);
                 var need = Need(booking);
                 var result = PlanningEnvironment(booking, requirement, room, proposal.EndDate, need, unitResources,
                     await BookingSoftwareNames(db, need), proposal.UseResourceOverrides);

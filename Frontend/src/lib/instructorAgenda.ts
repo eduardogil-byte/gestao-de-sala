@@ -20,6 +20,10 @@ function checkRows(value: unknown): AgendaOccupation[] {
   return value;
 }
 
+export function loadInstructorPeriodAgenda(range: { from: string; to: string }, signal: AbortSignal, reader: Reader, teacherId = "") {
+  return reader(agendaPath(range, { teacherId }), signal).then(checkRows);
+}
+
 export function semesterChunks(semester: Semester) {
   const result: { from: string; to: string }[] = [];
   const end = nextDate(semester.endDate, 1);

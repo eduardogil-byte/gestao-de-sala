@@ -22,9 +22,9 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await evaluate("adminTest.reset('teachers')");
     await waitFor("!!document.querySelector('button[aria-label=\"Abrir perfil de Docente 0\"]')");
     assert.equal(await evaluate("document.body.innerText.includes('Ver perfil') || !!document.querySelector('[role=dialog]')"), false);
-    await evaluate("document.querySelector('button[aria-label=\"Informações sobre os instrutores\"]').click()");
+    await evaluate("document.querySelector('button[aria-label=\"Informações sobre as contas\"]').click()");
     await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Selecione um instrutor')");
-    await evaluate("adminTest.input('Buscar docente', 'Docente 0')");
+    await evaluate("adminTest.input('Buscar usuário', 'Docente 0')");
     await waitFor("document.querySelector('table tbody').children.length === 1");
     await evaluate("document.querySelector('table tbody tr td:nth-child(2)').click()");
     await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Formação registrada')");
@@ -35,21 +35,21 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await evaluate("document.querySelector('details summary').click()");
     await waitFor("document.querySelector('details')?.open && document.body.innerText.includes('UC sintética')");
     await evaluate("adminTest.click('Editar')");
-    await waitFor("!!document.querySelector('[role=dialog] form[aria-label=\"Editar dados do docente\"]')");
+    await waitFor("!!document.querySelector('[role=dialog] form[aria-label=\"Editar conta\"]')");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 2);
     assert.equal(await evaluate("[...document.querySelectorAll('input')].find(item => item.closest('label')?.textContent.includes('Matrícula')).required"), false);
-    await evaluate("adminTest.input('Nome do docente', 'Docente renomeado'); adminTest.input('E-mail', 'novo@example.test'); adminTest.input('Matrícula', '12345')");
+    await evaluate("adminTest.input('Nome', 'Docente renomeado'); adminTest.input('E-mail', 'novo@example.test'); adminTest.input('Matrícula', '12345')");
     await checkLayouts('dados');
     await evaluate("adminTest.click('Salvar dados')");
-    await waitFor("adminTest.pending.some(item => item.path === '/api/teachers/t0' && item.method === 'PUT')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/teachers/t0').body"),
-      { name: 'Docente renomeado', email: 'novo@example.test', registrationNumber: '12345' });
-    await evaluate("adminTest.reply('/api/teachers/t0', { error: 'Já existe um docente com essa matrícula.' }, 409)");
+    await waitFor("adminTest.pending.some(item => item.path === '/api/accounts/t0' && item.method === 'PUT')");
+    assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/accounts/t0').body"),
+      { name: 'Docente renomeado', email: 'novo@example.test', registrationNumber: '12345', role: 'Professor' });
+    await evaluate("adminTest.reply('/api/accounts/t0', { error: 'Já existe um docente com essa matrícula.' }, 409)");
     await waitFor("document.body.innerText.includes('Já existe um docente com essa matrícula.')");
     await evaluate("adminTest.click('Cancelar')");
     await waitFor("document.querySelectorAll('[role=dialog]').length === 3");
     await evaluate("adminTest.click('Descartar alterações')");
-    await waitFor("!document.querySelector('form[aria-label=\"Editar dados do docente\"]') && document.querySelectorAll('[role=dialog]').length === 1");
+    await waitFor("!document.querySelector('form[aria-label=\"Editar conta\"]') && document.querySelectorAll('[role=dialog]').length === 1");
     await evaluate("adminTest.click('Editar informações')");
     await waitFor("document.querySelector('textarea') === document.activeElement");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 2);
@@ -108,7 +108,7 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     await evaluate("document.querySelector('[role=dialog] button[aria-label=Fechar]').click()");
     await waitFor("!document.querySelector('[role=dialog]')");
-    await evaluate("adminTest.click('Cadastrar instrutor')");
+    await evaluate("adminTest.click('Cadastrar usuário')");
     await waitFor("!!document.querySelector('[role=dialog] input[type=password]')");
     await evaluate("adminTest.input('Matrícula (opcional)', 'MAT-99')");
     await checkLayouts('cadastro');
@@ -118,12 +118,12 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
       { name: 'Instrutor de teste', email: 'instrutor@example.test', password: 'Example123!', registrationNumber: 'MAT-99', role: 'Professor' });
     await evaluate("adminTest.reply('/api/auth/register', {role: 'Professor'}, 201)");
     await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('Instrutor cadastrado')");
-    await evaluate("adminTest.input('Buscar docente', 'ADM-1')");
+    await evaluate("adminTest.input('Buscar usuário', 'ADM-1')");
     await waitFor("document.querySelector('table tbody').children.length === 1 && document.querySelector('table tbody').textContent.includes('Administrador')");
     assert.equal(await evaluate("document.querySelector('table tbody').textContent.includes('ADM-1')"), true);
-    await evaluate("adminTest.click('Cadastrar instrutor')");
+    await evaluate("adminTest.click('Cadastrar usuário')");
     await waitFor("!!document.querySelector('[role=dialog] select')");
-    await evaluate("adminTest.select('Tipo de conta', 'Admin')");
+    await evaluate("adminTest.select('Perfil de acesso', 'Admin')");
     await waitFor("document.body.innerText.includes('Criar administrador')");
     await checkLayouts('cadastro-admin');
     await evaluate("adminTest.input('Nome', 'Administrador novo'); adminTest.input('E-mail', 'gestor@example.test'); adminTest.input('Matrícula (opcional)', 'ADM-2'); adminTest.input('Senha inicial', 'Example123!'); adminTest.click('Criar administrador')");
@@ -135,7 +135,7 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await evaluate("adminTest.reset('teachers', 'Professor')");
     await waitFor("document.body.innerText.includes('Meu perfil') && document.body.innerText.includes('Habilitações')");
     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Informações profissionais\"]') || document.body.innerText.includes('Formação registrada')"), false);
-    assert.equal(await evaluate("document.body.innerText.includes('Cadastrar instrutor') || !!document.querySelector('input[type=search]')"), false);
+    assert.equal(await evaluate("document.body.innerText.includes('Cadastrar usuário') || !!document.querySelector('input[type=search]')"), false);
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 0);
     assert.equal(await evaluate("document.querySelectorAll('textarea').length"), 0);
     assert.equal(await evaluate("document.body.innerText.includes('Editar informações') || document.body.innerText.includes('Gerenciar habilitações')"), false);

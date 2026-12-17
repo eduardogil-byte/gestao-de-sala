@@ -52,6 +52,7 @@
 - Pedido explícito do responsável: o cadastro deve permitir matrícula e tipo Instrutor ou Administrador; a listagem deve exibir ambos os campos.
 - Complementa DD-SG03: somente Admin cadastra contas, escolhendo exatamente Professor ou Admin. Clientes antigos sem tipo continuam criando Professor. Matrícula permanece opcional, única quando informada e limitada a 30 caracteres.
 - O diretório administrativo `/api/accounts` inclui os dois tipos e é exclusivo de Admin. `/api/teachers` continua retornando somente instrutores para preservar atribuições e reservas. Esta alteração não permite trocar o tipo nem editar administradores existentes. Sem mudança no esquema do banco.
+- Complemento solicitado: a tela **Usuários** passa a exibir **Perfil de acesso** e permite que administradores editem contas, inclusive de outros administradores, em `PUT /api/accounts/{id}`. A troca é auditada e encerra as sessões da conta. O próprio perfil e o perfil/e-mail da conta configurada para inicialização são protegidos. A promoção de instrutor com registros de atribuição, grade, reserva, ocupação ou empréstimo é bloqueada porque essas consultas dependem do diretório de instrutores. A listagem e a edição legadas de instrutores mantêm os contratos existentes.
 
 ## Turnos padrão (2026-12-08)
 
@@ -89,7 +90,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 | D-02 | Conflito docente e CH inconsistente | Bloquear ou avisar? Bloquear publicação com UC incompleta? |
 | D-04 | Carga docente | 800h é limite geral ou varia por vínculo? |
 | D-05 | Calendário | Datas oficiais e calendários particulares por turma? |
-| D-06 | CPF e LGPD | É indispensável? Quem consulta/exporta? Exige avaliação do DPO. |
+| D-06 | CPF e LGPD | A aplicação usa matrícula na importação de docentes. A exclusão de CPFs já gravados depende da aplicação autorizada da migration. |
 | D-07 | Abrangência | Uma ou várias unidades? Integração institucional futura? |
 | D-08 | Perfis futuros do planejamento | A separação definitiva entre gestor e coordenador permanece pendente; SG-22 usa Admin. |
 | D-09 | Blocos | Uma oferta pode usar vários ambientes em períodos distintos? |
@@ -235,7 +236,7 @@ Acrescentar: data, ID, situação (`Confirmada`, `Proposta`, `Em aberto`), respo
 
 - Data: 2026-11-30. Situação: **Proposta** (aguarda confirmação do responsável pelo produto).
 - A edição de nome, e-mail e matrícula do docente é restrita ao Admin. A matrícula é opcional (pedido do produto em 2026-11-30), texto de até 30 caracteres e única quando informada. Trocar o e-mail muda o login e encerra as sessões do docente.
-- Em aberto: formato oficial e inclusão na importação/exportação. A migration `TeacherRegistrationNumber` precisa ser aplicada no ambiente autorizado.
+- A importação de docentes exige a matrícula já cadastrada e atualiza a conta correspondente. Matrícula segue opcional no cadastro e ausente da exportação genérica. A migration `TeacherRegistrationNumber` precisa ser aplicada no ambiente autorizado.
 
 ## Planejamento — formulário e modais (2026-12-02)
 

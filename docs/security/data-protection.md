@@ -8,8 +8,7 @@ Documento técnico de apoio à avaliação institucional. Não é política de p
 | --- | --- | --- | --- |
 | Nome e identificador interno | `AspNetUsers` (`AppUser`); identificar autor, professor e relações históricas | O próprio usuário vê seu nome; professores autenticados consultam nomes para operações pedagógicas; Admin administra cadastros. APIs de reserva e agenda aplicam as regras de titularidade existentes | Exportação de docentes é restrita a Admin e inclui ID interno/nome. Sem logging de corpo de requisição configurado no app. |
 | E-mail e nome de usuário | `AspNetUsers`; login local e contato/identificação da conta | `/api/me` devolve ao próprio usuário. `/api/teachers` fornece e-mail somente a Admin; professores recebem ID e nome para listas funcionais | Exportação genérica de docentes exclui e-mail. Não registrar credenciais ou corpos de autenticação. |
-| Matrícula do docente | `AspNetUsers.RegistrationNumber`, opcional e única quando informada; identificação institucional | `/api/teachers` fornece somente a Admin, que também é o único a editar | Não incluída na exportação nem na importação. Alterações são registradas na auditoria junto de nome e e-mail |
-| CPF | `AspNetUsers.Cpf`, normalizado para dígitos e com índice único filtrado para valores não nulos; vinculação e deduplicação na importação SG-26 | Não é devolvido por endpoints comuns. A prévia de importação Admin mascara os dígitos e mensagens de validação não repetem o valor | Excluído da exportação SG-27. Não é usado como identidade de sessão/SSO. Hoje é armazenado sem criptografia de campo; ver decisão D-06 e proposta abaixo. |
+| Matrícula do docente | `AspNetUsers.RegistrationNumber`, opcional e única no cadastro; obrigatória para atualizar docentes pela planilha | `/api/teachers`, prévia e relatório de erros da importação disponibilizam a matrícula somente a Admin | A exportação genérica de docentes omite a matrícula. Alterações no cadastro são registradas na auditoria junto de nome e e-mail |
 | Formação, habilidades, conhecimentos e habilitações | Campos de perfil em `AppUser` e tabelas de vínculos docentes; cadastro e distribuição pedagógica | O perfil pedagógico individual é consultável pelo próprio professor ou Admin; alterações e vínculos são Admin. Habilitações também são usadas em telas/rotinas autorizadas | Exportação de docentes inclui esses dados e é exclusiva Admin. Auditoria de habilitações registra IDs e ação, não CPF. Texto livre deve ser limitado aos fins pedagógicos. |
 | Senhas, hashes, stamps e logins externos | Tabelas ASP.NET Core Identity; autenticação, lockout e vínculo OIDC | Serviços Identity e fluxos autenticados; nenhum endpoint de leitura os devolve | Login externo usa `AspNetUserLogins` com identificadores derivados; tokens do IdP não são persistidos pelo handler. Não exportar, logar ou copiar para auditoria. |
 | Perfil local (`Admin`/`Professor`) | Identity roles/user roles; autorização de rotas | Backend aplica `RequireAuthorization` e policies; a UI apenas orienta a navegação | Claims/grupos externos do SSO não concedem papéis locais. Separação futura de perfis permanece D-08 pendente. |
@@ -21,7 +20,7 @@ Documento técnico de apoio à avaliação institucional. Não é política de p
 
 - Autenticação local ASP.NET Core Identity e autorização no backend. SSO OIDC configurável segue desligado por padrão; a identidade federada precisa estar vinculada a uma conta local ativa e não concede papéis por e-mail, grupo ou cargo.
 - A listagem `/api/teachers` não devolve e-mail a professores. Admin mantém e-mail na tela administrativa. O perfil pedagógico usa a verificação de Admin ou do próprio titular.
-- Importação SG-26 aceita somente CSV/XLSX, limites padrão de 2 MiB/1.000 linhas, rejeita fórmulas/macros no Excel, não persiste upload, mascara CPF e confirma em transação após nova análise.
+- Importação SG-26 aceita somente CSV/XLSX, limites padrão de 2 MiB/1.000 linhas, rejeita fórmulas e macros e confirma em transação após nova análise. A planilha de docentes usa a coluna `Matricula` para localizar contas já cadastradas.
 - Exportação SG-27 é Admin, usa colunas explícitas e exclui CPF, e-mail e credenciais da aba de docentes. ClosedXML escreve texto como valor de texto, sem fórmula.
 - Auditoria seleciona snapshots mínimos; operações auditadas salvam na mesma transação/fluxo de persistência descrito na SG-20. A consulta de auditoria limita histórico de reservas/empréstimos aos envolvidos.
 - A aplicação não registra corpos HTTP em middleware próprio. Logs detalhados de SQL ou do provedor não foram adicionados nesta SG; configuração dos provedores de log e acesso aos logs é responsabilidade da implantação.
@@ -29,9 +28,7 @@ Documento técnico de apoio à avaliação institucional. Não é política de p
 
 ## CPF e D-06
 
-O CPF é normalizado para 11 dígitos, validado e protegido contra duplicidade por índice único. O armazenamento atual é texto sem criptografia de campo, pois buscas por igualdade, unicidade, migration de dados e gestão de chaves ainda não foram decididas. O acesso ao valor integral deve permanecer restrito aos fluxos administrativos que precisam dele; não adicioná-lo a listagens, exportações genéricas, mensagens ou auditoria.
-
-Proposta para avaliação institucional: confirmar necessidade e responsáveis de consulta; se criptografia de campo for aprovada, definir gestão/rotação e recuperação de chaves e manter um identificador de busca por HMAC separado para igualdade/deduplicação, com threat model e plano de migração reversível. Não usar hash simples de CPF como substituto: o espaço de valores é enumerável. Nenhuma transformação no banco foi feita nesta SG.
+O SalaGest deixou de coletar CPF. A migration `RemoveTeacherCpf` remove a coluna e o índice de bancos criados com versões anteriores. Sua aplicação exige autorização explícita porque apaga os valores existentes.
 
 ## Logs, auditoria e incidentes
 
@@ -41,4 +38,4 @@ Não anexar payloads de login, arquivos importados, tokens, senhas, connection s
 
 Não há prazos institucionais de retenção definidos aqui. Solicitações de consulta/correção devem ser encaminhadas pelo processo institucional responsável e aplicadas por cadastros autorizados. Antes de exclusão, anonimização ou alteração de vínculos históricos, avaliar obrigações aplicáveis, integridade referencial, reservas, planejamento, auditoria e necessidade de preservar autoria. Não excluir usuários ou históricos automaticamente; desativar acesso deve preservar as referências históricas.
 
-Decisões pendentes: D-06 (CPF e LGPD), D-08 (perfis de Coordenação/Gestão), finalidade e retenção de textos de perfil, responsáveis por atendimento a titulares, classificação/criptografia de backups, retenção e eventual saneamento de registros históricos.
+Decisões pendentes incluem D-08 (perfis de Coordenação/Gestão), finalidade e retenção de textos de perfil, responsáveis por atendimento a titulares, classificação/criptografia de backups, retenção e eventual saneamento de registros históricos.

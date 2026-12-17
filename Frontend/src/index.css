@@ -230,8 +230,7 @@ button:disabled {
 .instructor-schedule-group:not([open]) > summary .instructor-group-collapse {
   display: none;
 }
-.instructor-activity-label { display: block; min-width: 0; }
-.instructor-activity-label > :is(strong, .instructor-activity-room) {
+.instructor-activity-label {
   display: block;
   min-width: 0;
   overflow-wrap: anywhere;

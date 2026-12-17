@@ -297,7 +297,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await reset("teachers", "Admin");
       await waitFor("document.body.innerText.includes('Formação registrada')");
       assert.equal(await evaluate("document.body.innerText.includes('Habilitações') && document.body.innerText.includes('Capacidades vinculadas')"), true);
-      await evaluate("adminTest.input('Buscar docente', 'Docente 0')");
+      await evaluate("adminTest.input('Buscar usuário', 'Docente 0')");
       await waitFor("[...document.querySelectorAll('.card')].some(c => c.textContent.includes('Docentes exibidos') && c.textContent.includes('1'))");
       assert.equal(await evaluate("document.querySelector('table tbody').querySelectorAll('tr').length"), 1);
       await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -319,7 +319,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("document.body.innerText.includes('Perfil pedagógico atualizado')");
       await evaluate("document.querySelector('[role=dialog] button[aria-label=Fechar]').click()");
       await waitFor("!document.querySelector('[role=dialog]')");
-      await evaluate("adminTest.click('Cadastrar instrutor')");
+      await evaluate("adminTest.click('Cadastrar usuário')");
       await waitFor("!!document.querySelector('[role=dialog]')");
       await evaluate("adminTest.input('Nome', 'Docente de teste'); adminTest.input('E-mail', 'docente@example.test'); adminTest.input('Senha inicial', 'Example123!'); adminTest.click('Criar instrutor')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/auth/register')");
@@ -329,7 +329,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("document.body.innerText.includes('Formação registrada')");
       assert.equal(await evaluate("document.querySelector('table tbody').querySelectorAll('tr').length"), 1);
       assert.equal(await evaluate("document.body.innerText.includes('docente0@example.test')"), false);
-      assert.equal(await evaluate("document.body.innerText.includes('Cadastrar instrutor') || document.body.innerText.includes('Salvar perfil') || document.body.innerText.includes('Buscar docente')"), false);
+      assert.equal(await evaluate("document.body.innerText.includes('Cadastrar usuário') || document.body.innerText.includes('Salvar perfil') || document.body.innerText.includes('Buscar usuário')"), false);
       assert.equal(await evaluate("document.querySelectorAll('textarea').length === 0"), true);
       assert.equal(await evaluate("adminTest.calls.some(r => r.path.includes('/pedagogical-profile') && !r.path.includes('/t0/'))"), false);
     });
@@ -411,7 +411,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await evaluate("window.scrollTo(0, document.body.scrollHeight)");
       await capture("cronograma-desktop-grade");
       await evaluate("window.scrollTo(0, 0)");
-      assert.equal(await evaluate("document.querySelector('h1')?.textContent"), "Cronograma de ambientes");
+      assert.equal(await evaluate("document.querySelector('h1')?.textContent"), "Agenda dos ambientes");
       assert.equal(await evaluate("[...document.querySelectorAll('[role=status]')].some(item => item.textContent.includes('1 ocupação'))"), true);
       await evaluate("adminTest.select('Tipo de ambiente', 'Laboratorio')");
       assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === 'Tipo de ambiente').querySelector('select').value"), "Laboratorio");
@@ -420,7 +420,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal\"]') && document.querySelector('button[aria-pressed=true]')?.textContent.trim() === 'Mês'");
       await capture("cronograma-desktop-mes");
       await evaluate("adminTest.click('Semestre')");
-      await waitFor("document.body.innerText.includes('Maior número de ocupações no semestre')");
+      await waitFor("document.body.innerText.includes('Meses do semestre')");
       await capture("cronograma-desktop-semestre");
       assert.equal(await evaluate("document.body.innerText.includes('Semestre A')"), true);
       await command("Emulation.setDeviceMetricsOverride", { width: 768, height: 1024, deviceScaleFactor: 1, mobile: false });
@@ -430,17 +430,19 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await evaluate("adminTest.click('Semana')");
       await waitFor("document.body.innerText.includes('Ocupações da Semana')");
       await evaluate("document.querySelector('table button[aria-label^=\"Detalhes:\"]').click()");
-      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Remanejar esta ocupação')");
-      await evaluate("adminTest.click('Remanejar esta ocupação')");
+      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Gerenciar alocação')");
+      await evaluate("adminTest.click('Gerenciar alocação')");
+      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Situação deste dia')");
+      await evaluate("adminTest.input('Data', '2027-03-02')");
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Consultar prévia')");
       await evaluate("adminTest.click('Consultar prévia')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/occupations/5/move-preview')");
-      await reply("/api/occupations/5/move-preview", { allowed: false, origin: { roomId: 10 }, destination: { roomId: 10, date: "2027-03-01", shiftId: 1 }, blocks: ["Conflito sintético"], warnings: [], technicalClassification: "Unknown", technicalFindings: [] });
+      await reply("/api/occupations/5/move-preview", { allowed: false, origin: { roomId: 10 }, destination: { roomId: 10, date: "2027-03-02", shiftId: 1 }, blocks: ["Conflito sintético"], warnings: [], technicalClassification: "Unknown", technicalFindings: [] });
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Conflito sintético')");
       assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Confirmar remanejamento').disabled"), true);
       await evaluate("adminTest.click('Consultar prévia')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/occupations/5/move-preview')");
-      await reply("/api/occupations/5/move-preview", { allowed: true, origin: { roomId: 10, startsAt: "2027-03-01T08:00:00", endsAt: "2027-03-01T12:00:00" }, destination: { roomId: 10, roomName: "Laboratório sintético", date: "2027-03-01", shiftId: 1, shiftName: "Manhã" }, blocks: [], warnings: [], technicalClassification: "Unknown", technicalFindings: [] });
+      await reply("/api/occupations/5/move-preview", { allowed: true, origin: { roomId: 10, startsAt: "2027-03-01T08:00:00", endsAt: "2027-03-01T12:00:00" }, destination: { roomId: 10, roomName: "Laboratório sintético", date: "2027-03-02", shiftId: 1, shiftName: "Manhã" }, blocks: [], warnings: [], technicalClassification: "Unknown", technicalFindings: [] });
       await waitFor("!![...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Confirmar remanejamento' && !b.disabled)");
       await evaluate("adminTest.click('Confirmar remanejamento')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/occupations/5/move')");
@@ -452,7 +454,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("document.body.innerText.includes('Ocupações da Semana')");
       await evaluate("document.querySelector('table button[aria-label^=\"Detalhes:\"]').click()");
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Detalhes da ocupação')");
-      assert.equal(await evaluate("document.querySelector('[role=dialog]')?.innerText.includes('Remanejar esta ocupação')"), false);
+      assert.equal(await evaluate("document.querySelector('[role=dialog]')?.innerText.includes('Gerenciar alocação')"), false);
       assert.equal(await evaluate("adminTest.calls.some(r => r.method !== 'GET')"), false);
     });
     await t.test("oportunidades seleciona capacidade com Enter e anuncia seleção por texto", async () => {
@@ -531,24 +533,26 @@ test("integrações administrativas usam contratos existentes e preservam estado
         await capture(`${mode}-mobile`);
       }
     });
-    await t.test("importação de docentes abre no tipo correto e distingue criados, ignorados e erros", async () => {
+    await t.test("importação de docentes usa matrícula e distingue atualizados, ignorados e erros", async () => {
       await reset("import-docentes");
       await waitFor("document.querySelector('select.field')?.value === 'Docentes'");
-      await evaluate("(() => { const input = document.querySelector('input[type=file]'); const transfer = new DataTransfer(); transfer.items.add(new File(['Nome,CPF'], 'docentes.csv', {type:'text/csv'})); input.files = transfer.files; input.dispatchEvent(new Event('change', {bubbles:true})); })()");
+      assert.equal(await evaluate("document.body.innerText.includes('Informe a matrícula cadastrada na conta do docente')"), true);
+      await evaluate("(() => { const input = document.querySelector('input[type=file]'); const transfer = new DataTransfer(); transfer.items.add(new File(['Matricula,Nome'], 'docentes.csv', {type:'text/csv'})); input.files = transfer.files; input.dispatchEvent(new Event('change', {bubbles:true})); })()");
       await evaluate("adminTest.click('Analisar arquivo')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/imports/preview')");
-      const row = { line: 2, identifier: "***.***.***-00", status: "Invalido", changes: [], errors: ["Campo obrigatório ausente"] };
-      await reply("/api/imports/preview", { kind: "Docentes", fileName: "docentes.csv", total: 2, newCount: 1,
-        updateCount: 0, unchangedCount: 0, invalidCount: 1, duplicateCount: 0, token: "sintetico", rows: [row] });
+      const row = { line: 3, identifier: "Matrícula não localizada", status: "Invalido", changes: [], errors: ["Matrícula não encontrada"] };
+      const updated = { line: 2, identifier: "00042", status: "Atualizacao", changes: ["Nome"], errors: [] };
+      await reply("/api/imports/preview", { kind: "Docentes", fileName: "docentes.csv", total: 2, newCount: 0,
+        updateCount: 1, unchangedCount: 0, invalidCount: 1, duplicateCount: 0, token: "sintetico", rows: [updated, row] });
       await waitFor("document.body.innerText.includes('Prévia da importação')");
       await evaluate("[...document.querySelectorAll('label')].find(l => l.textContent.includes('Ignorar 1 linha')).querySelector('input').click()");
       await evaluate("adminTest.click('Confirmar importação')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/imports/confirm')");
-      await reply("/api/imports/confirm", { kind: "Docentes", total: 2, created: 1, updated: 0,
+      await reply("/api/imports/confirm", { kind: "Docentes", total: 2, created: 0, updated: 1,
         unchanged: 0, skipped: 1, errors: [row] });
       await waitFor("document.body.innerText.includes('Importação concluída')");
-      assert.equal(await evaluate("document.querySelector('[aria-label=\"Erros de validação\"]')?.textContent.includes('Campo obrigatório ausente')"), true);
-      assert.equal(await evaluate("[...document.querySelectorAll('.card')].some(c => c.textContent.includes('Criados') && c.textContent.includes('Ignorados'))"), true);
+      assert.equal(await evaluate("document.querySelector('[aria-label=\"Erros de validação\"]')?.textContent.includes('Matrícula não encontrada')"), true);
+      assert.equal(await evaluate("[...document.querySelectorAll('.card')].some(c => c.textContent.includes('Atualizados') && c.textContent.includes('Ignorados'))"), true);
       assert.equal(await evaluate("document.body.innerText.includes('A importação foi parcial')"), true);
     });
     console.log(`Capturas sintéticas: ${screenshotDir}`);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Bell, Check } from "lucide-react";
 import { post, read } from "../lib/api";
 import { resultMessage } from "../lib/utils";
@@ -28,7 +28,11 @@ export function NotificationItem({ row, onMark, openRelated, showHistory, toggle
   </div>;
 }
 
-export function Notifications({ openRelated, compact = false }: { openRelated: (type: string, id: number) => void; compact?: boolean }) {
+export function Notifications({ openRelated, renderHeader }: {
+  openRelated: (type: string, id: number) => void;
+  renderHeader?: (markAllButton: ReactNode) => ReactNode;
+}) {
+  const compact = Boolean(renderHeader);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [historyId, setHistoryId] = useState<number | null>(null);
@@ -74,17 +78,20 @@ export function Notifications({ openRelated, compact = false }: { openRelated: (
       setBusy(false);
     }
   }
-  const markAllButton = <button
-            className="btn-secondary"
-            disabled={busy || loading || !rows.some((r) => !r.readAtUtc)}
-            onClick={() => void markAll()}
-          >
-            <Check size={15} />
-            {busy ? "Marcando..." : "Marcar todas como lidas"}
-          </button>;
+  const markAllLabel = "Marcar todas como lidas";
+  const markAllButton = <button type="button"
+    className={compact ? "btn-secondary min-h-11 min-w-11 !p-2" : "btn-secondary"}
+    aria-label={compact ? markAllLabel : undefined}
+    title={compact ? markAllLabel : undefined}
+    aria-busy={busy}
+    disabled={busy || loading || !rows.some(row => !row.readAtUtc)}
+    onClick={() => void markAll()}>
+    <Check size={compact ? 18 : 15} aria-hidden="true" />
+    {!compact && (busy ? "Marcando..." : markAllLabel)}
+  </button>;
   return (
     <>
-      {compact ? <div className="p-3 border-b border-line">{markAllButton}</div> : <Title
+      {renderHeader ? renderHeader(markAllButton) : <Title
         title="Notificações" action={markAllButton}
         subtitle="Avisos sobre empréstimos, transferências e alterações que envolvem sua conta."
       />}

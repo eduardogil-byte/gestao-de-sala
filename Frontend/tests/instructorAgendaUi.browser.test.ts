@@ -57,7 +57,7 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
     await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     await evaluate("adminTest.click('Aceitar avisos e transferir')");
     await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/room')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:12,notifyTeachers:true,consecutiveOccupationIds:[5,6,7],acceptedTechnicalReasons:['Capacidade de alunos insuficiente']});
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:12,consecutiveOccupationIds:[5,6,7],acceptedTechnicalReasons:['Capacidade de alunos insuficiente']});
     await evaluate("adminTest.reply('/api/occupations/5/room',{error:'A sala ficou ocupada em 05/03/2027. Nenhuma reserva foi alterada.'},409)");
     await waitFor("document.querySelector('[role=alert]')?.textContent.includes('Nenhuma reserva foi alterada')");
     assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Gerenciar alocação')"),true);
@@ -130,7 +130,7 @@ test("gerenciamento na minha agenda transfere sala e preserva data, filtros e pe
     await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     await evaluate("adminTest.click('Transferir sala')");
     await waitFor("adminTest.pending.some(r=>r.path==='/api/occupations/5/room')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:11,notifyTeachers:true});
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/occupations/5/room').body"),{roomId:11});
     await evaluate("adminTest.reply('/api/occupations/5/room',{error:'A sala foi ocupada por outra reserva.'},409)");
     await waitFor("document.querySelector('[role=alert]')?.textContent.includes('A sala foi ocupada')");
     assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Gerenciar alocação')"),true);
@@ -178,13 +178,17 @@ test("agenda sugere instrutores ao digitar e apresenta turma e UC nos dois temas
     await evaluate("adminTest.reset('instructor', 'Admin', {'/api/shifts': [{id:1,name:'Manhã',startsAt:'08:00:00',endsAt:'12:00:00'},{id:2,name:'Tarde',startsAt:'13:00:00',endsAt:'17:00:00'}]})");
     await waitFor("!!document.querySelector('[role=combobox]')");
     await waitFor("document.querySelectorAll('.instructor-schedule-group').length === 14");
+    assert.equal(await evaluate("document.querySelector('details select')?.getClientRects().length"), 0);
+    await evaluate("document.querySelector('details summary').click()");
+    assert.equal(await evaluate("!!document.querySelector('details[open] select')"), true);
+    await evaluate("document.querySelector('details summary').click()");
     assert.equal(await evaluate("/Carga horária|Carga semanal|Carga semestral/.test(document.body.innerText)"), false);
     assert.equal(await evaluate("document.querySelector('.instructor-schedule-group').textContent.includes('Turma sintética') && document.querySelector('.instructor-schedule-group').textContent.includes('Laboratório sintético')"), true);
     assert.equal(await evaluate("document.body.innerText.includes('Consulte semana, mês ou semestre mantendo')"), false);
     assert.equal(await evaluate("!!document.querySelector('[role=listbox]')"), false);
-    await evaluate("adminTest.input('Buscar instrutor', 'inexistente')");
+    await evaluate("adminTest.input('Instrutor', 'inexistente')");
     await waitFor("document.body.innerText.includes('Nenhum instrutor encontrado')");
-    await evaluate("adminTest.input('Buscar instrutor', 'docente 0'); document.querySelector('[role=combobox]').focus()");
+    await evaluate("document.querySelector('[role=combobox]').focus(); adminTest.input('Instrutor', 'docente 0')");
     await waitFor("document.querySelectorAll('[role=option]').length === 1");
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -205,10 +209,10 @@ test("agenda sugere instrutores ao digitar e apresenta turma e UC nos dois temas
     assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('UC sintética')"), true);
     await evaluate("document.querySelector('[role=dialog] [aria-label=Fechar]').click()");
     await evaluate("adminTest.click('Mês')");
-    await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal de Docente 0\"]')");
+    await waitFor("!!document.querySelector('[aria-label=\"Grade mensal de Docente 0\"]')");
     assert.equal(await evaluate("document.querySelectorAll('.instructor-schedule-group').length"), 1);
-    await evaluate("document.querySelector('[aria-label=\"Calendário mensal de Docente 0\"] button:not(:disabled)').click()");
-    await waitFor("document.querySelector('[id^=instructor-day-]')?.textContent.includes('Aulas do dia')");
+    await evaluate("document.querySelector('[aria-label=\"Grade mensal de Docente 0\"] thead button:not(:disabled)').click()");
+    await waitFor("document.querySelector('#instructor-day-details')?.textContent.includes('Aulas do dia')");
     await evaluate("adminTest.click('Semestre')");
     await waitFor("document.querySelector('.instructor-schedule').textContent.includes('Distribuição no semestre')");
     assert.equal(await evaluate("/Carga horária|Carga semanal|Carga semestral/.test(document.body.innerText)"), false);
@@ -219,7 +223,7 @@ test("agenda sugere instrutores ao digitar e apresenta turma e UC nos dois temas
     for (const theme of ["light", "dark"]) for (const width of [375, 1280]) {
       await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
-      await evaluate("adminTest.input('Buscar instrutor', 'Docente')");
+      await evaluate("adminTest.input('Instrutor', 'Docente')");
       await waitFor("document.querySelectorAll('[role=option]').length === 14");
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
       const screenshot = await command('Page.captureScreenshot', { format: 'png' });
@@ -248,10 +252,10 @@ test("faixa contínua mantém detalhes de cada dia e separa mudanças de ambient
     await waitFor("!!document.querySelector('.instructor-schedule td[colspan=\"2\"]')");
     assert.equal(await evaluate("document.querySelectorAll('.instructor-schedule td[colspan=\"2\"] button').length"), 2);
     await evaluate("adminTest.click('Mês')");
-    await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal de Docente 0\"]')");
-    await evaluate("document.querySelector('[aria-label=\"Calendário mensal de Docente 0\"] button:not(:disabled)').click()");
-    await waitFor("!!document.querySelector('[id^=instructor-day-] .instructor-activity-label')");
-    assert.equal(await evaluate("document.querySelector('[id^=instructor-day-] .instructor-activity-label').textContent.includes('UC sintética')"), false);
+    await waitFor("!!document.querySelector('[aria-label=\"Grade mensal de Docente 0\"]')");
+    await evaluate("document.querySelector('[aria-label=\"Grade mensal de Docente 0\"] thead button:not(:disabled)').click()");
+    await waitFor("!!document.querySelector('#instructor-day-details .instructor-activity-label')");
+    assert.equal(await evaluate("document.querySelector('#instructor-day-details .instructor-activity-label').textContent.includes('UC sintética')"), false);
     await evaluate("adminTest.click('Semana')");
     await waitFor("!!document.querySelector('.instructor-schedule td[colspan=\"2\"]')");
     await evaluate("document.querySelectorAll('.instructor-schedule td[colspan=\"2\"] button')[1].click()");

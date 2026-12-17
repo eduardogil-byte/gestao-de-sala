@@ -272,6 +272,15 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
       window.history.pushState({ catalogReturnPage: p }, "", url);
     }
     if (page === "room-timeline" && timelineContext.current) timelineContext.current.scrollY = window.scrollY;
+    if (p === "room-timeline" && page !== p && timelineContext.current && timelineContext.current.view !== "semester") {
+      const today = localDate(new Date());
+      const saved = timelineContext.current;
+      const semester = data.semesters.find(item => String(item.id) === saved.semesterId);
+      timelineContext.current = {
+        ...saved, anchor: today, selectedDay: today, scrollY: 0,
+        semesterId: semester && semester.startDate <= today && today <= semester.endDate ? saved.semesterId : "",
+      };
+    }
     setAccountOpen(false);
     setRelated(null);
     setAgendaFocus(null);
@@ -281,7 +290,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     if (p === "imports") setImportKind("Ambientes");
     setPage(p as Page);
     setMenu(false);
-    if (p !== "room-timeline" || !timelineContext.current) scrollToTop();
+    if (p !== "room-timeline" || !timelineContext.current?.scrollY) scrollToTop();
   };
   const openTimeline = (semesterId: number, roomId: number, anchor?: string, shiftId?: number) => {
     timelineContext.current = null;
@@ -520,7 +529,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
               focus={agendaFocus}
             />
           ) : page === "room-timeline" ? (
-            <RoomTimeline user={user} openBookings={() => open("bookings")} initialFilter={timelineFilter} contextRef={timelineContext} />
+            <RoomTimeline user={user} initialFilter={timelineFilter} contextRef={timelineContext} />
           ) : page === "opportunities" && admin && opportunitiesEnabled ? (
             <RoomOpportunities initial={opportunityFilter} onTimeline={openTimeline} />
           ) : page === "imports" && admin ? (

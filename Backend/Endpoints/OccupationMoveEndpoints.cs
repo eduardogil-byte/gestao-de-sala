@@ -126,6 +126,23 @@ public static partial class ApiEndpoints
             }
         }).RequireAuthorization("Admin");
 
+        api.MapPost("/{id:int}/move-room-options", async (int id, OccupationMoveRoomOptionsInput input, AppDbContext db) =>
+        {
+            if (input.Date == DateOnly.MinValue || input.ShiftId <= 0) return Error("Informe a data e o turno de destino");
+            var occupation = await db.Occupations.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id);
+            if (occupation is null || occupation.CancelledAtUtc is not null) return Results.NotFound();
+            var rooms = await RoomQuery(db).Where(r => r.Active).OrderBy(r => r.Name).ThenBy(r => r.Id).ToListAsync();
+            var previews = await AssessMoves(db, occupation, input.Date, input.ShiftId,
+                rooms.Select(r => (r.Id, (Room?)r)).ToArray(), includeOccupantDetails: false);
+            return Results.Ok(rooms.Zip(previews, (room, option) => new
+            {
+                room.Id, room.Name, room.Location, room.Kind, room.Seats, room.Code,
+                Computers = room.ComputerGroups.Count > 0 && room.ComputerGroups.All(g => g.OperationalQuantity.HasValue)
+                    ? (int?)room.ComputerGroups.Sum(g => g.OperationalQuantity!.Value) : null,
+                option.Available, option.Preview
+            }).ToList());
+        }).RequireAuthorization("Admin");
+
         api.MapPost("/{id:int}/move-preview", async (int id, OccupationMovePreviewInput input,
             AppDbContext db) =>
         {
@@ -152,6 +169,10 @@ public static partial class ApiEndpoints
                 if (!assessment.Allowed)
                     return Results.Conflict(new { Error = "O destino mudou ou não atende às regras. Consulte a prévia novamente",
                         assessment.Blocks });
+                var acceptedReasons = input.AcceptedTechnicalReasons ?? [];
+                if (!assessment.TechnicalReasons.SequenceEqual(acceptedReasons, StringComparer.Ordinal))
+                    return Results.Conflict(new { Error = "Consulte a prévia e aceite os avisos técnicos atuais.",
+                        assessment.TechnicalReasons });
                 occupation.RoomId = input.RoomId;
                 occupation.StartsAt = assessment.Destination.StartsAt;
                 occupation.EndsAt = assessment.Destination.EndsAt;
@@ -171,7 +192,8 @@ public static partial class ApiEndpoints
                         $"{assessment.Origin.StartsAt:dd/MM/yyyy HH:mm}-{assessment.Origin.EndsAt:HH:mm} -> " +
                         $"{assessment.Destination.RoomName} ({assessment.Destination.RoomId}), " +
                         $"{assessment.Destination.StartsAt:dd/MM/yyyy HH:mm}-{assessment.Destination.EndsAt:HH:mm}" +
-                        (string.IsNullOrWhiteSpace(input.Reason) ? "" : $"; motivo: {input.Reason.Trim()}")
+                        (string.IsNullOrWhiteSpace(input.Reason) ? "" : $"; motivo: {input.Reason.Trim()}") +
+                        (acceptedReasons.Count == 0 ? "" : $"; Avisos aceitos: {string.Join("; ", acceptedReasons)}")
                 });
                 if (occupation.TeacherId is string teacherId)
                     AuditTrail.Notify(db, teacherId, UserId(current), "Aula remanejada",
@@ -440,7 +462,7 @@ public static partial class ApiEndpoints
                     var origin = origins[index];
                     var move = await AssessMove(db, origin,
                         new OccupationMovePreviewInput(destinationRoom.Id, dates[index], shiftId),
-                        occupiedIds, allowUnchanged: true);
+                        occupiedIds, allowUnchanged: true, allowTechnicalAcceptance: false);
                     blocks.AddRange(move.Blocks.Select(b => $"{capability.Description}, {dates[index]:dd/MM/yyyy}: {b}"));
                     moveWarnings.AddRange(move.Warnings.Select(w => $"{capability.Description}: {w}"));
                     findings.AddRange(move.TechnicalFindings);
@@ -501,12 +523,21 @@ public static partial class ApiEndpoints
 
     private static async Task<OccupationMovePreview> AssessMove(AppDbContext db,
         RoomOccupation occupation, OccupationMovePreviewInput input,
-        IReadOnlyCollection<int>? exceptOccupationIds = null, bool allowUnchanged = false)
+        IReadOnlyCollection<int>? exceptOccupationIds = null, bool allowUnchanged = false, bool allowTechnicalAcceptance = true)
+    {
+        var room = await RoomQuery(db).FirstOrDefaultAsync(r => r.Id == input.RoomId);
+        var options = await AssessMoves(db, occupation, input.Date, input.ShiftId, [(input.RoomId, room)],
+            exceptOccupationIds, allowUnchanged, allowTechnicalAcceptance: allowTechnicalAcceptance);
+        return options[0].Preview;
+    }
+
+    private static async Task<List<(OccupationMovePreview Preview, bool Available)>> AssessMoves(AppDbContext db,
+        RoomOccupation occupation, DateOnly date, int shiftId, IReadOnlyList<(int Id, Room? Room)> rooms,
+        IReadOnlyCollection<int>? exceptOccupationIds = null, bool allowUnchanged = false, bool includeOccupantDetails = true,
+        bool allowTechnicalAcceptance = true)
     {
         var blocks = new List<string>();
         var warnings = new List<string>();
-        var technicalFindings = new List<RequirementFinding>();
-        var technicalClassification = "Unknown";
         var sourceRoom = await db.Rooms.AsNoTracking().FirstOrDefaultAsync(r => r.Id == occupation.RoomId);
         var sourceShift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s =>
             s.StartsAt == TimeOnly.FromDateTime(occupation.StartsAt) &&
@@ -514,20 +545,13 @@ public static partial class ApiEndpoints
         var origin = new OccupationMoveSlot(occupation.RoomId, sourceRoom?.Name ?? "Ambiente não encontrado",
             DateOnly.FromDateTime(occupation.StartsAt), sourceShift?.Id, sourceShift?.Name,
             occupation.StartsAt, occupation.EndsAt);
-        var room = await RoomQuery(db).FirstOrDefaultAsync(r => r.Id == input.RoomId);
-        var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == input.ShiftId);
-        if (room is null) blocks.Add("Ambiente de destino não encontrado");
-        else if (!room.Active) blocks.Add("Ambiente de destino inativo");
+        var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
         if (shift is null) blocks.Add("Turno de destino não encontrado");
-        if (input.Date == DateOnly.MinValue) blocks.Add("Data de destino inválida");
+        if (date == DateOnly.MinValue) blocks.Add("Data de destino inválida");
         if (sourceShift is null) blocks.Add("A ocupação original não corresponde a um turno cadastrado");
         if (occupation.Kind == OccupationKind.Bloqueio) blocks.Add("Bloqueios não podem ser remanejados");
-        var startsAt = shift is null ? occupation.StartsAt : input.Date.ToDateTime(shift.StartsAt);
-        var endsAt = shift is null ? occupation.EndsAt : input.Date.ToDateTime(shift.EndsAt);
-        var destination = new OccupationMoveSlot(input.RoomId, room?.Name ?? "Ambiente não encontrado",
-            input.Date, shift?.Id, shift?.Name, startsAt, endsAt);
-        if (!allowUnchanged && occupation.RoomId == input.RoomId && occupation.StartsAt == startsAt && occupation.EndsAt == endsAt)
-            blocks.Add("A origem e o destino são iguais");
+        var startsAt = shift is null ? occupation.StartsAt : date.ToDateTime(shift.StartsAt);
+        var endsAt = shift is null ? occupation.EndsAt : date.ToDateTime(shift.EndsAt);
         var changesTime = occupation.StartsAt != startsAt || occupation.EndsAt != endsAt;
         if (occupation.ScheduleUnitMeetingId is not null)
             blocks.Add("Esta aula pertence à grade semestral publicada; altere apenas o ambiente pelo fluxo de transferência da sala");
@@ -542,7 +566,8 @@ public static partial class ApiEndpoints
         {
             planProposal = await db.PlanProposals.AsNoTracking().Include(p => p.Assignment)
                 .ThenInclude(a => a.ClassGroup).Include(p => p.Assignment)
-                .ThenInclude(a => a.Software).FirstOrDefaultAsync(p => p.Id == planProposalId);
+                .ThenInclude(a => a.Software).Include(p => p.Resources).Include(p => p.Software)
+                .FirstOrDefaultAsync(p => p.Id == planProposalId);
             if (planProposal is null || planProposal.Status != PlanProposalStatus.Publicada ||
                 planProposal.Assignment.TeacherId != occupation.TeacherId ||
                 planProposal.Assignment.ClassGroupId != occupation.ClassGroupId)
@@ -550,7 +575,7 @@ public static partial class ApiEndpoints
         }
         if (occupation.BookingRequestId is int bookingId)
         {
-            booking = await db.Bookings.AsNoTracking().Include(b => b.Software)
+            booking = await db.Bookings.AsNoTracking().Include(b => b.Software).Include(b => b.Resources).ThenInclude(r => r.ResourceCatalogItem)
                 .FirstOrDefaultAsync(b => b.Id == bookingId);
             if (booking is null || booking.Status != BookingStatus.Aprovada)
                 blocks.Add("A reserva vinculada não está aprovada ou não foi encontrada");
@@ -564,7 +589,7 @@ public static partial class ApiEndpoints
                 warnings.Add("Somente esta ocorrência será movida; as demais datas da reserva recorrente permanecem iguais");
             if (booking is not null)
                 warnings.Add("A solicitação original permanece no histórico; a ocupação efetiva passa a usar o destino informado");
-            if (changesTime && booking?.RecurringEadWeekday == (int)input.Date.DayOfWeek)
+            if (changesTime && booking?.RecurringEadWeekday == (int)date.DayOfWeek)
                 blocks.Add("A solicitação marca o dia de destino como EAD; altere a programação antes de mover a aula");
         }
         if (occupation.WeeklyClassId is int weeklyId)
@@ -590,7 +615,7 @@ public static partial class ApiEndpoints
             if (classGroup is null) blocks.Add("Turma vinculada não encontrada");
             else
             {
-                if (input.Date < classGroup.Semester.StartDate || input.Date > classGroup.Semester.EndDate)
+                if (date < classGroup.Semester.StartDate || date > classGroup.Semester.EndDate)
                     blocks.Add("Data fora do semestre da turma");
                 var assignmentUnitId = booking?.CurricularUnitId ?? planProposal?.Assignment.CurricularUnitId;
                 if (changesTime && assignmentUnitId is null && weekly is null)
@@ -598,16 +623,16 @@ public static partial class ApiEndpoints
                 if (changesTime && assignmentUnitId is int assignedUnitId && shift is not null &&
                     !await db.Assignments.AsNoTracking().AnyAsync(a => a.TeacherId == occupation.TeacherId &&
                         a.ClassGroupId == classId && a.CurricularUnitId == assignedUnitId &&
-                        a.EndedAtUtc == null && a.Weekday == (int)input.Date.DayOfWeek &&
+                        a.EndedAtUtc == null && a.Weekday == (int)date.DayOfWeek &&
                         a.PreferredShiftId == shift.Id))
                     blocks.Add("Data e turno não correspondem à atribuição pedagógica ativa");
-                if (changesTime && input.Date >= classGroup.Semester.StartDate &&
-                    input.Date <= classGroup.Semester.EndDate)
+                if (changesTime && date >= classGroup.Semester.StartDate &&
+                    date <= classGroup.Semester.EndDate)
                 {
-                    var events = await EventsFor(db, classGroup.SemesterId, input.Date, input.Date);
-                    var exceptions = await ExceptionsFor(db, classId, input.Date, input.Date);
-                    var calendar = AcademicCalendarRules.Preview(classGroup.Semester, input.Date,
-                        input.Date, 1 << (int)input.Date.DayOfWeek, classGroup, events, exceptions).Dates[0];
+                    var events = await EventsFor(db, classGroup.SemesterId, date, date);
+                    var exceptions = await ExceptionsFor(db, classId, date, date);
+                    var calendar = AcademicCalendarRules.Preview(classGroup.Semester, date,
+                        date, 1 << (int)date.DayOfWeek, classGroup, events, exceptions).Dates[0];
                     if (!calendar.CountsAsPresential)
                         blocks.Add($"Calendário da turma impede aula presencial: {calendar.Reason}");
                 }
@@ -616,42 +641,104 @@ public static partial class ApiEndpoints
         else if (changesTime)
             warnings.Add("Sem turma vinculada, não há calendário pedagógico para validar esta data");
 
-        if (room is not null)
+        if (changesTime && occupation.DayStatus != ClassDayStatus.Letivo)
+            blocks.Add("A ocupação está marcada como EAD ou não letiva; altere a programação antes de mudar data ou turno");
+        if (!changesTime && occupation.DayStatus != ClassDayStatus.Letivo)
+            warnings.Add("A situação EAD ou não letiva da ocupação permanece inalterada; ela não libera a sala");
+
+        var capabilityId = booking?.CurricularCapabilityId ?? planProposal?.CurricularCapabilityId;
+        var requirement = capabilityId is int linkedCapabilityId
+            ? await RequirementQuery(db).FirstOrDefaultAsync(r => r.CurricularCapabilityId == linkedCapabilityId) : null;
+        if (booking?.CurricularUnitId is not null) await ApplyAssignmentNeeds(db, booking);
+        var planningRequest = booking is null && planProposal is not null && allowTechnicalAcceptance
+            ? await PlanningBooking(db, planProposal) : null;
+        var pedagogicalRequest = planningRequest ?? (booking?.CurricularUnitId is not null ? booking : null);
+        var requestNeed = pedagogicalRequest is null ? null : Need(pedagogicalRequest);
+        var unitResources = pedagogicalRequest?.CurricularUnitId is int unitId
+            ? await UnitResourcesQuery(db, unitId).ToListAsync() : [];
+        var softwareNames = requestNeed is null ? [] : await BookingSoftwareNames(db, requestNeed);
+        var need = booking is not null ? Need(booking) : weekly is not null ? Need(weekly.Assignment) :
+            planProposal is not null ? Need(planProposal.Assignment) :
+            classGroup is not null ? new RoomNeed(Math.Max(1, classGroup.Students), false,
+                false, false, HardwareTier.Basico, Array.Empty<int>(), 0, false) : null;
+        var conflicts = shift is not null && date != DateOnly.MinValue
+            ? await ReservationRules.ConflictsAsync(db, rooms.Where(r => r.Room is not null).Select(r => r.Id).ToArray(),
+                startsAt, endsAt, occupation.TeacherId, occupation.ClassGroupId, occupation.Id, exceptOccupationIds)
+            : new Dictionary<int, string>();
+        var results = new List<(OccupationMovePreview Preview, bool Available)>(rooms.Count);
+        foreach (var (roomId, room) in rooms)
         {
-            if ((booking?.CurricularCapabilityId ?? planProposal?.CurricularCapabilityId) is int capabilityId)
+            var roomBlocks = new List<string>(blocks);
+            var roomWarnings = new List<string>(warnings);
+            var technical = new List<RequirementFinding>();
+            var technicalReasons = new List<string>();
+            var classification = "Unknown";
+            if (room is null) roomBlocks.Add("Ambiente de destino não encontrado");
+            else if (!room.Active) roomBlocks.Add("Ambiente de destino inativo");
+            if (!allowUnchanged && occupation.RoomId == roomId && !changesTime)
+                roomBlocks.Add("A origem e o destino são iguais");
+            var conflict = conflicts.GetValueOrDefault(roomId);
+            var available = roomBlocks.Count == 0 && conflict is null;
+
+            if (room is not null)
             {
-                var requirement = await RequirementQuery(db).FirstOrDefaultAsync(r => r.CurricularCapabilityId == capabilityId);
-                var technical = EnvironmentCompatibility.Evaluate(requirement, room,
-                    booking?.Students ?? planProposal!.Assignment.ClassGroup.Students, input.Date);
-                technicalClassification = technical.Classification;
-                technicalFindings.AddRange(technical.Findings);
-                if (technical.Classification != "Compatible")
-                    blocks.Add("Compatibilidade técnica do ambiente de destino não comprovada");
-            }
-            else
-            {
-                RoomNeed? need = booking is not null ? Need(booking) :
-                    weekly is not null ? Need(weekly.Assignment) :
-                    planProposal is not null ? Need(planProposal.Assignment) :
-                    classGroup is not null ? new RoomNeed(Math.Max(1, classGroup.Students), false,
-                        false, false, HardwareTier.Basico, Array.Empty<int>(), 0, false) : null;
-                if (need is not null)
+                if (pedagogicalRequest is not null && requestNeed is not null)
                 {
-                    var mismatch = RoomCompatibility.Incompatibility(room, need);
-                    if (mismatch is not null) blocks.Add($"Ambiente inadequado: {mismatch}");
+                    var assessment = planningRequest is not null
+                        ? PlanningEnvironment(planningRequest, requirement, room, date, requestNeed, unitResources,
+                            softwareNames, planProposal!.UseResourceOverrides)
+                        : BookingEnvironment(pedagogicalRequest, requirement, room, date, requestNeed, unitResources, softwareNames);
+                    classification = assessment.Classification;
+                    technical.AddRange(assessment.Findings);
+                    if (allowTechnicalAcceptance)
+                    {
+                        var reasons = BookingTechnicalException.Pedagogical(requirement, room, assessment, requestNeed);
+                        if (classification != "Compatible" && reasons is null)
+                            roomBlocks.Add("A sala não atende aos requisitos técnicos da atividade.");
+                        else
+                            technicalReasons.AddRange((reasons ?? []).Concat(technical.Where(f => f.Status == "Warning").Select(f => f.Detail)));
+                        if (classification == "Compatible" && technical.All(f => f.Requirement is "active" or "seats"))
+                            classification = "Unknown";
+                    }
+                    else if (classification != "Compatible")
+                        roomBlocks.Add("Compatibilidade técnica do ambiente de destino não comprovada");
                 }
-                warnings.Add("Requisitos técnicos detalhados não comprovados para esta ocupação");
-            }
-            if (shift is not null && input.Date != DateOnly.MinValue)
-            {
-                var conflict = await ReservationRules.ConflictAsync(db, room.Id, startsAt, endsAt,
-                    occupation.TeacherId, occupation.ClassGroupId, exceptOccupationId: occupation.Id,
-                    exceptOccupationIds: exceptOccupationIds);
-                if (conflict is not null)
+                else if (capabilityId is not null)
                 {
-                    blocks.Add(conflict);
+                    var assessment = EnvironmentCompatibility.Evaluate(requirement, room,
+                        booking?.Students ?? planProposal!.Assignment.ClassGroup.Students, date);
+                    classification = assessment.Classification;
+                    technical.AddRange(assessment.Findings);
+                    if (classification != "Compatible")
+                        roomBlocks.Add("Compatibilidade técnica do ambiente de destino não comprovada");
+                }
+                else
+                {
+                    if (need is not null)
+                    {
+                        var mismatch = RoomCompatibility.Incompatibility(room, need, date);
+                        if (mismatch is not null)
+                        {
+                            var reasons = allowTechnicalAcceptance ? BookingTechnicalException.Common(room, need, date) : null;
+                            if (reasons is null) roomBlocks.Add($"Ambiente inadequado: {mismatch}");
+                            else
+                            {
+                                technicalReasons.AddRange(reasons);
+                                if (room.Seats < need.Students)
+                                    technical.Add(new("seats", "UnmetCritical", $"Lugares: {room.Seats}; alunos: {need.Students}"));
+                            }
+                        }
+                    }
+                    roomWarnings.Add("Requisitos técnicos detalhados não comprovados para esta ocupação");
+                }
+            }
+            if (conflict is not null)
+            {
+                roomBlocks.Add(conflict);
+                if (includeOccupantDetails)
+                {
                     var roomOccupant = await db.Occupations.AsNoTracking().FirstOrDefaultAsync(o =>
-                        o.Id != occupation.Id && o.CancelledAtUtc == null && o.RoomId == room.Id &&
+                        o.Id != occupation.Id && o.CancelledAtUtc == null && o.RoomId == roomId &&
                         o.StartsAt < endsAt && startsAt < o.EndsAt);
                     if (roomOccupant is not null)
                     {
@@ -664,17 +751,19 @@ public static partial class ApiEndpoints
                             .Where(u => u.Id == teacherId).Select(u => u.DisplayName).FirstOrDefaultAsync();
                         var className = occupantClassId is null ? null : await db.Classes.AsNoTracking()
                             .Where(c => c.Id == occupantClassId).Select(c => c.Name).FirstOrDefaultAsync();
-                        blocks.Add($"Ocupante do ambiente: {teacherName ?? "instrutor não informado"}; " +
+                        roomBlocks.Add($"Ocupante do ambiente: {teacherName ?? "instrutor não informado"}; " +
                             $"turma: {className ?? "não informada"}");
                     }
                 }
             }
+
+            var destination = new OccupationMoveSlot(roomId, room?.Name ?? "Ambiente não encontrado",
+                date, shift?.Id, shift?.Name, startsAt, endsAt);
+            var preview = new OccupationMovePreview(occupation.Id, origin, destination, roomBlocks.Count == 0,
+                roomBlocks, roomWarnings, classification, technical, [occupation.Id],
+                technicalReasons.Distinct(StringComparer.Ordinal).OrderBy(reason => reason, StringComparer.Ordinal).ToArray());
+            results.Add((preview, available));
         }
-        if (changesTime && occupation.DayStatus != ClassDayStatus.Letivo)
-            blocks.Add("A ocupação está marcada como EAD ou não letiva; altere a programação antes de mudar data ou turno");
-        if (!changesTime && occupation.DayStatus != ClassDayStatus.Letivo)
-            warnings.Add("A situação EAD ou não letiva da ocupação permanece inalterada; ela não libera a sala");
-        return new OccupationMovePreview(occupation.Id, origin, destination, blocks.Count == 0,
-            blocks, warnings, technicalClassification, technicalFindings, [occupation.Id]);
+        return results;
     }
 }
