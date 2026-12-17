@@ -164,7 +164,7 @@ export function InstitutionalImport({ initialKind = "Ambientes" }: { initialKind
 
   return (
     <div className="space-y-6">
-      <Title title="Importar Dados" subtitle="Analise o arquivo antes de confirmar. A prévia não altera os cadastros." />
+      <Title title="Importar Dados" />
       <Card className="p-4 sm:p-5 space-y-4">
         <SectionHeading title="Arquivo e tipo de cadastro" />
         <div className="grid gap-4 md:grid-cols-2">
