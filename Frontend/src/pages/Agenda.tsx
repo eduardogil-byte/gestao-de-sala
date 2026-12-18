@@ -130,6 +130,7 @@ export function Agenda({
     <>
       <Title
         title="Agenda dos ambientes"
+        subtitle="Consulte a ocupação semanal de cada ambiente e escolha um horário."
         action={
           admin ? (
             <button

@@ -293,6 +293,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     <>
       <Title
         title="Ambientes"
+        subtitle="Consulte os ambientes, suas capacidades e seus recursos técnicos."
         action={admin ? <>
             <button className="btn-primary" disabled={opening} onClick={() => void open()}>
               <Plus size={17} /> Novo ambiente

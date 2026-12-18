@@ -85,6 +85,7 @@
 [data-theme="light"] :is(main, [role="dialog"]) :is(.text-slate-400, .text-slate-500) {
   color: var(--color-muted-ink);
 }
+[data-theme="light"],
 [data-theme="light"] * {
   scrollbar-color: var(--color-scroll-thumb) var(--color-canvas);
 }

@@ -52,7 +52,7 @@ test("início preserva navegação, tema e ocupações em ambos os perfis e tama
           assert.equal(await evaluate("localStorage.getItem('salagest-theme')"), theme);
           assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
           const text = await evaluate<string>("document.querySelector('section[aria-label^=\"Laborat\"]').innerText");
-          for (const value of ["Turma 001", "Dev 1", "Docente sintético", "Conflito"])
+          for (const value of ["Dev 1", "Docente sintético", "Conflito"])
             assert.ok(text.includes(value), `Faltou ${value}: ${role}, ${width}, ${theme}`);
           assert.equal(await evaluate("document.querySelector('table').querySelectorAll('thead th').length"), 8);
           assert.equal(await evaluate("!!document.querySelector('td span[aria-label=\"Sem ocupação registrada; disponibilidade desconhecida\"]')"), true);

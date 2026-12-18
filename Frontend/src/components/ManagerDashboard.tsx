@@ -4,7 +4,7 @@ import { useData } from "../lib/data";
 import { comparisonPath, indicatorErrorMessage, indicatorPath, isSemesterIndicators, orderedRooms, settleCurrent, shiftDistribution, variationPoints,
   type RoomIndicator, type SemesterComparison, type SemesterIndicators } from "../lib/occupancyIndicators";
 import { dateBR, localDate, roomKind } from "../lib/utils";
-import { Busy, Card, Field, FilterBar, MetricCard, Modal, Notice, SectionHeading } from "./UI";
+import { Busy, Card, Field, FilterBar, MetricCard, Modal, Notice, SectionHeading, Title } from "./UI";
 import { OperatingShiftEditor } from "./OperatingShiftEditor";
 import { OccupancyBar } from "./OccupancyBar";
 
@@ -211,13 +211,11 @@ export function ManagerDashboard({ onTimeline, onOpportunity, onExport, onAgenda
     return () => { active = false; };
   }, [compareKey, semesterId, secondId, roomId]);
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold tracking-tight text-ink">Visão Geral</h1>
-      <div className="flex flex-wrap gap-2">
-        {onAgenda && <button type="button" className="btn-primary" onClick={onAgenda}>Ver agenda</button>}
-        <button type="button" className="btn-secondary" disabled={!semesterId} onClick={() => onExport(Number(semesterId), secondId ? Number(secondId) : null, roomId ? Number(roomId) : null)}>Exportar relatórios</button>
-      </div>
-    </div>
+    <Title title="Visão geral" subtitle="Acompanhe a ocupação dos ambientes e os indicadores do semestre."
+      action={<>
+          {onAgenda && <button type="button" className="btn-primary" onClick={onAgenda}>Ver agenda</button>}
+          <button type="button" className="btn-secondary" disabled={!semesterId} onClick={() => onExport(Number(semesterId), secondId ? Number(secondId) : null, roomId ? Number(roomId) : null)}>Exportar relatórios</button>
+      </>} />
     <FilterBar actions={<>
       <button type="button" className="btn-quiet" disabled={!semesterId || loading} onClick={() => setIndicatorRevision((value) => value + 1)}>Atualizar</button>
 

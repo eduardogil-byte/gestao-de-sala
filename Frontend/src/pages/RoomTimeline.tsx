@@ -451,6 +451,7 @@ export function RoomTimeline({ user, openBookings, initialFilter, contextRef }: 
 
   return <>
     <Title title="Cronograma de ambientes"
+      subtitle="Veja a ocupação dos ambientes ao longo do período."
       action={<div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" onClick={openBookings}>Reservas</button>
         {admin && <button type="button" className="btn-secondary" disabled={!range || exportBusy} onClick={() => setExportOpen(true)}>{exportBusy ? "Gerando Excel..." : "Exportar"}</button>}</div>} />
     {exportError && <div className="mb-4"><Notice type="error" message={exportError} onClose={() => setExportError("")} /></div>}

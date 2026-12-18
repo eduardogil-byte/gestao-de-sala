@@ -382,7 +382,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   return (
     <>
       <div ref={headingRef} tabIndex={-1}>
-      <Title title={title} subtitle={level === "course" ? "Catálogo Pedagógico" : undefined}
+      <Title title={title} subtitle={level === "course" ? "Catálogo Pedagógico" : level === "module" ? "Módulos do curso selecionado." : level === "unit" ? "Unidades curriculares do módulo selecionado." : "Capacidades da unidade curricular selecionada."}
         action={canManage ? <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <button className="btn-primary" onClick={() => beginForm()} disabled={busy !== "" || loading || !!loadError}>
           <Plus aria-hidden="true" size={16} /> {level === "unit" || level === "capability" ? "Nova" : "Novo"} {levelNames[level]}

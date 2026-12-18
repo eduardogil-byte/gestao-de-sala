@@ -7,7 +7,7 @@ import { dateLabel, formatNumber, preparationIssues, useClassUnits, useSemesterA
 import { PreparationTab } from "../components/planning/PreparationTab";
 import { ReservationsTab } from "../components/planning/ReservationsTab";
 import { PlanningComposer, ProposalRejectionReason, type PlanningEdit } from "../components/planning/PlanningComposer";
-import { Badge, Field, Modal, useConfirmation } from "../components/UI";
+import { Badge, Field, Modal, Title, useConfirmation } from "../components/UI";
 import type { Semester, User } from "../types";
 import "../components/planning/origin.css";
 import "../components/planning/planning.css";
@@ -127,10 +127,8 @@ export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
     <option value="">Selecione</option>{data.semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
   </select></label>;
   return <div className="sgp"><div className="courses-page planning-page">
-    <header className="planning-heading"><div>
-      <h1>Planejamento Semestral</h1>
-      </div>
-    </header>
+    <Title title={admin ? "Planejamento semestral" : "Meu planejamento"}
+      subtitle={admin ? "Revise e acompanhe os planejamentos de cada semestre." : "Acompanhe e envie seus planejamentos do semestre."} />
     {admin && <div className="planning-tabs" role="tablist" aria-label="Áreas do planejamento" onKeyDown={onKeyDown}>{tabs.map((item) =>
       <button type="button" role="tab" id={`planning-tab-${item.id}`} key={item.id} aria-selected={tab === item.id} aria-controls={`planning-panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1} onClick={() => setTab(item.id)}>{item.label}</button>)}</div>}
     {!semester && <><div className="planning-context">{semesterSelector}</div><p className="planning-empty">{data.semesters.length ? "Selecione um semestre para consultar o planejamento." : "Cadastre um semestre para iniciar o planejamento."}</p></>}
