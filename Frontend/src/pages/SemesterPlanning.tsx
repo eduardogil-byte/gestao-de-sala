@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, History as HistoryIcon, ListChecks, Undo2, X } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { dateBR, localDate, resultMessage } from "../lib/utils";
-import { dateLabel, formatNumber, preparationIssues, useClassUnits, useSemesterAgenda, type PlanningTab, type PlanningTarget } from "../components/planning/data";
-import { PreparationTab } from "../components/planning/PreparationTab";
+import { dateLabel, formatNumber, useSemesterAgenda, type PlanningTarget } from "../components/planning/data";
 import { ReservationsTab } from "../components/planning/ReservationsTab";
 import { usePlanningFilters } from "../components/planning/usePlanningFilters";
 import { PlanningComposer, ProposalRejectionReason, type PlanningEdit } from "../components/planning/PlanningComposer";
@@ -103,27 +102,13 @@ type PageProps = { user: User; reloadAgenda: () => Promise<void>; onOpen?: (targ
 
 export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
   const { data } = useData();
-  const admin = user.roles.includes("Admin");
-  const tabs: { id: PlanningTab; label: string }[] = [
-    { id: "reservations", label: admin ? "Para revisar" : "Meus planejamentos" },
-    ...(admin ? [{ id: "preparation" as const, label: "Preparação" }] : [])
-  ];
   const [semesterChoice, setSemesterId] = useState("");
-  const [tab, setTab] = useState<PlanningTab>("reservations");
   const today = localDate(new Date());
   const semesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate));
   const current = semesters.find(item => item.startDate.slice(0, 10) <= today && item.endDate.slice(0, 10) >= today);
   const defaultSemester = current ?? semesters.find(item => item.startDate.slice(0, 10) > today) ?? semesters.at(-1);
   const semesterId = semesterChoice || String(defaultSemester?.id ?? "");
   const semester = data.semesters.find((item) => String(item.id) === semesterId);
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = tabs.findIndex((item) => item.id === tab);
-    const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
-    if (next < 0) return;
-    event.preventDefault();
-    setTab(tabs[next].id);
-    document.getElementById(`planning-tab-${tabs[next].id}`)?.focus();
-  };
   const semesterSelector = <label><span>Semestre</span><select aria-label="Selecionar semestre do planejamento" value={semesterId} onChange={(event) => setSemesterId(event.target.value)}>
     <option value="">Selecione</option>{data.semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
   </select></label>;
@@ -132,16 +117,14 @@ export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
       <h1>Planejamento Semestral</h1>
       </div>
     </header>
-    {admin && <div className="planning-tabs" role="tablist" aria-label="Áreas do planejamento" onKeyDown={onKeyDown}>{tabs.map((item) =>
-      <button type="button" role="tab" id={`planning-tab-${item.id}`} key={item.id} aria-selected={tab === item.id} aria-controls={`planning-panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1} onClick={() => setTab(item.id)}>{item.label}</button>)}</div>}
     {!semester && <><div className="planning-context">{semesterSelector}</div><p className="planning-empty">{data.semesters.length ? "Selecione um semestre para consultar o planejamento." : "Cadastre um semestre para iniciar o planejamento."}</p></>}
-    {semester && <SemesterPlan key={semesterId} semester={semester} user={user} reloadAgenda={reloadAgenda} onOpen={onOpen} tab={tab} semesterSelector={semesterSelector} />}
+    {semester && <SemesterPlan key={semesterId} semester={semester} user={user} reloadAgenda={reloadAgenda} onOpen={onOpen} semesterSelector={semesterSelector} />}
   </div></div>;
 }
 
 // Each selection owns its form, filters and pending requests, including A → B → A.
-function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelector }: PageProps & {
-  semester: Semester; tab: PlanningTab; semesterSelector: ReactNode;
+function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector }: PageProps & {
+  semester: Semester; semesterSelector: ReactNode;
 }) {
   const semesterId = String(semester.id);
   const { data, reload } = useData();
@@ -193,7 +176,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
   const [statusFilter, setStatusFilter] = useState("");
   useEffect(() => {
     setSelectedIds([]); setReviewGroup(null); setReviewError("");
-  }, [teacherFilter, classFilter, roomFilter, statusFilter, tab]);
+  }, [teacherFilter, classFilter, roomFilter, statusFilter]);
   const [reason, setReason] = useState<Record<number, string>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
   const [publicationIds, setPublicationIds] = useState<number[] | null>(null);
@@ -328,19 +311,17 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
   }
 
   const agenda = useSemesterAgenda(semester, user);
-  const units = useClassUnits(semester, admin);
-  const issues = preparationIssues(data, semester, units);
   const proposals = plan?.proposals ?? [];
   const approvedProposals = proposals.filter((item) => item.status === "Aprovada");
   const approved = approvedProposals.length;
   useEffect(() => {
-    if (!focusPublication.current || !ready || busy || approved === 0 || tab !== "reservations") return;
+    if (!focusPublication.current || !ready || busy || approved === 0) return;
     const frame = requestAnimationFrame(() => {
       publicationButton.current?.focus();
       focusPublication.current = false;
     });
     return () => cancelAnimationFrame(frame);
-  }, [ready, busy, approved, tab, approvalNotice]);
+  }, [ready, busy, approved, approvalNotice]);
   const pending = proposals.filter((item) => item.status !== "Retirada" && item.status !== "Publicada" && item.status !== "Aprovada").length;
   const pendingSummary = pending === 1 ? "1 proposta continua pendente" : `${pending} propostas continuam pendentes`;
   const selected = visible.filter(item => admin && item.status === "Enviada" && selectedIds.includes(item.id));
@@ -392,8 +373,6 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
       operationPending.current = false;
     }
   }
-  const panel = (id: PlanningTab, content: ReactNode) =>
-    <div className="planning-tab-panel" role={admin ? "tabpanel" : "region"} id={`planning-panel-${id}`} aria-labelledby={admin ? `planning-tab-${id}` : undefined} aria-label={!admin ? "Meus planejamentos" : undefined} hidden={tab !== id}>{content}</div>;
   const unavailable = <p className="planning-empty">{loading ? "Aguarde o carregamento do planejamento." : ready ? "Crie o planejamento para organizar as aulas deste semestre." : "Planejamento não carregado."}</p>;
   const choose = (label: string, value: string, onChange: (value: string) => void, empty: string, options: [string | number, string][], disabled = busy) =>
     <label><span>{label}</span><select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}><option value="">{empty}</option>{options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>;
@@ -429,7 +408,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
 
   const filterCount = [teacherFilter, classFilter, roomFilter, statusFilter].filter(Boolean).length;
   const { button: filtersButton, popover: filtersPopover } = usePlanningFilters({
-    id: "planning-filters-panel", label: "Filtros dos planejamentos", count: filterCount, enabled: ready && !!plan && tab === "reservations",
+    id: "planning-filters-panel", label: "Filtros dos planejamentos", count: filterCount, enabled: ready && !!plan,
     onClear: () => { setTeacherFilter(""); setClassFilter(""); setRoomFilter(""); setStatusFilter(""); },
     onApply: () => { if (planningList.current) planningList.current.open = true; },
     children: <>
@@ -686,15 +665,16 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
     </Modal>;
 
   return <>
-    <div className="planning-context">{semesterSelector}{tab === "reservations" && createPlanButton}</div>
+    <div className="planning-context">{semesterSelector}{createPlanButton}</div>
     {success && <div className="environment-notice" role="status"><Check size={16} /> {success}<button type="button" aria-label="Dispensar aviso" onClick={() => setSuccess("")}><X size={15} /></button></div>}
     {error && publicationIds === null && <div className="sgp-alert" role="alert"><span>{error}</span><button type="button" aria-label="Dispensar erro" onClick={() => setError("")}><X size={15} /></button></div>}
     {loading && <p role="status" className="sr-only">Carregando planejamento...</p>}
     {!loading && !loaded && <button type="button" className="course-secondary sgp-retry" onClick={() => void load(semesterId)}>Tentar novamente</button>}
-    {admin && panel("preparation", <PreparationTab semester={semester} user={user} units={units} issues={issues} onOpen={onOpen} />)}
-    {panel("reservations", <><ReservationsTab composerVisible={composerVisible} semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} onOpenBookings={onOpen && (id => onOpen("bookings", id))}>
+    <div className="planning-tab-panel" id="planning-panel-reservations" role="region" aria-label={admin ? "Planejamentos para revisão" : "Meus planejamentos"}>
+      <ReservationsTab composerVisible={composerVisible} semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} onOpenBookings={onOpen && (id => onOpen("bookings", id))}>
       {proposalArea}{publicationArea}
-    </ReservationsTab>{planHistory}</>)}
+      </ReservationsTab>{planHistory}
+    </div>
     {publicationPreview}
     {selectionReview}
     {admin && ready && plan && returning && <Modal title="Devolver para correção" width="max-w-lg" onClose={() => { if (!busy) setReturning(null); }}>

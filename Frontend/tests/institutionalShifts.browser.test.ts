@@ -6,8 +6,10 @@ test("admin altera horários dos turnos; professor não acessa a configuração"
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   try {
     await evaluate("adminTest.reset('academic')");
-    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Horários dos turnos'&&!b.disabled)");
-    await evaluate("adminTest.click('Horários dos turnos')");
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Turnos institucionais'&&!b.disabled)");
+    await evaluate("adminTest.click('Turnos institucionais')");
+    assert.equal(await evaluate("!!document.querySelector('[role=dialog] input')"), false);
+    await evaluate("document.querySelector('button[aria-label=\"Alterar horário do turno\"]').click()");
     await waitFor("!!document.querySelector('[role=dialog] input[type=time]')");
     assert.equal(await evaluate("document.querySelector('[role=dialog] input[type=time]').value"),'08:00');
     for (const theme of ['light','dark']) for (const width of [375,1280]) {
@@ -28,10 +30,33 @@ test("admin altera horários dos turnos; professor não acessa a configuração"
     await waitFor("adminTest.pending.some(r=>r.path==='/api/shifts/1')");
     await evaluate("adminTest.catalog['/api/shifts'][0].endsAt='12:30:00'; adminTest.reply('/api/shifts/1',null,204)");
     await waitFor("document.body.textContent.includes('Horário do turno atualizado')");
-    await evaluate("adminTest.click('Fechar')");
+    assert.equal(await evaluate("!!document.querySelector('[role=dialog] input[type=number]')"), false);
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('4 h (padrão do planejamento)')"), true);
+    await evaluate("document.querySelector('button[aria-label=\"Alterar horas pedagógicas\"]').click()");
+    await waitFor("!!document.querySelector('[role=dialog] input[type=number]')");
+    assert.equal(await evaluate("document.querySelector('[role=dialog] input[type=number]').value"), "4");
+    for (const theme of ['light','dark']) for (const width of [375,1280]) {
+      await command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===375});
+      await evaluate(`document.documentElement.dataset.theme='${theme}'`);
+      assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth<=document.querySelector('[role=dialog]').clientWidth+1"),true);
+    }
+    await evaluate("adminTest.input('Horas pedagógicas','0'); adminTest.click('Salvar horas')");
+    await waitFor("document.body.textContent.includes('Informe um valor entre')");
+    assert.equal(await evaluate("adminTest.pending.length"), 0);
+    await evaluate("adminTest.input('Horas pedagógicas','3.5'); adminTest.click('Salvar horas')");
+    await waitFor("adminTest.pending.some(r=>r.path==='/api/shifts/1/pedagogical-hours')");
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/shifts/1/pedagogical-hours').body"), { hours: 3.5 });
+    await evaluate("adminTest.reply('/api/shifts/1/pedagogical-hours',{error:'Turno utilizado por uma grade publicada'},409)");
+    await waitFor("document.body.textContent.includes('Turno utilizado por uma grade publicada')");
+    await evaluate("adminTest.click('Salvar horas')");
+    await waitFor("adminTest.pending.some(r=>r.path==='/api/shifts/1/pedagogical-hours')");
+    await evaluate("adminTest.catalog['/api/shifts'][0].pedagogicalHours=3.5; adminTest.reply('/api/shifts/1/pedagogical-hours',null,204)");
+    await waitFor("document.body.textContent.includes('Horas pedagógicas atualizadas') && !document.querySelector('[role=dialog] input[type=number]')");
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('3,5 h')"), true);
+    await evaluate("document.querySelector('[role=dialog] button[aria-label=Fechar]').click()");
     await waitFor("!document.querySelector('[role=dialog]')");
     await evaluate("adminTest.reset('academic','Professor')");
     await waitFor("document.body.textContent.includes('Minhas turmas')");
-    assert.equal(await evaluate("document.body.textContent.includes('Horários dos turnos')"),false);
+    assert.equal(await evaluate("document.body.textContent.includes('Turnos institucionais')"),false);
   } finally { await close(); }
 });

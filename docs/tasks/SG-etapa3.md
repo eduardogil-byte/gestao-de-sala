@@ -58,7 +58,7 @@ Migration `20261129181815_MvpSemesterPlanning`, gerada pelo EF Core. Acrescenta 
 
 Somente após preparar e validar o SQL Server isolado pelo procedimento da Etapa 6B, aplicar migrations com a identidade de manutenção, provisionar massa sintética e iniciar a API atualizada com a identidade de aplicação. Não apontar este ensaio para SalaGestDb nem usar migrations automáticas no startup.
 
-1. Admin: em Turmas e semestres, confira instrutor por UC, modalidade e turno; configure horas pedagógicas em Planejamento → Preparação e cadastre um feriado pelo calendário do semestre.
+1. Admin: em Turmas e semestres, confira instrutor por UC, modalidade e turno; configure horas pedagógicas em Turnos institucionais e cadastre um feriado pelo calendário do semestre.
 2. Instrutor: abra Planejamento Semestral, selecione semestre e crie o planejamento se necessário. Em Propostas e reservas, escolha turma/UC e confira a CH das capacidades.
 3. Informe início e dias; ajuste a CH e abra Recursos adicionais apenas quando necessário. Clique Conferir datas e ambientes. O feriado deve ser descontado; cada capacidade começa após a anterior.
 4. Confira término, encontros, ambiente sugerido e justificativas. Um ambiente ocupado/incompatível não pode ser escolhido. Envie para revisão; a agenda ainda não recebe ocupações.

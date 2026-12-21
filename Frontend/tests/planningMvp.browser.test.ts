@@ -18,14 +18,12 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 1, proposals: [] });
     await evaluate("adminTest.catalog['/api/resource-catalog'] = [{id:9,name:'Projetor cadastrado',active:true}]");
     await reply('/api/semester-plans/1/history', []);
-    await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: "Turma sintética", unitName: "UC sintética", plannedHours: 8,
-      weekday: null, isEad: false, capabilities: [{ id: 40, description: "Desenvolver a capacidade", requiredHours: 8, remainingHours: 4, resources: [{resourceCatalogItemId:9,quantity:2}] }] }]);
-    await evaluate("document.getElementById('planning-tab-reservations').click()");
-    assert.equal(await evaluate("document.querySelector('.planning-composer-shell').open"), false);
+    assert.equal(await evaluate("!!document.querySelector('.planning-composer-shell')"), false);
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Criar planejamento'&&!b.disabled)");
     await evaluate("adminTest.click('Criar planejamento')");
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: "Turma sintética", unitName: "UC sintética", plannedHours: 8,
       weekday: null, isEad: false, capabilities: [{ id: 40, description: "Desenvolver a capacidade", requiredHours: 8, remainingHours: 4, resources: [{resourceCatalogItemId:9,quantity:2}] }] }]);
-    await waitFor("document.querySelector('.planning-composer-shell').open && !document.querySelector('.planning-list').open");
+    await waitFor("!!document.querySelector('.planning-composer-shell') && !document.querySelector('.planning-list').open");
     await waitFor("!!document.querySelector('.planning-composer input[type=number]')");
     assert.equal(await evaluate("document.querySelector('.planning-flow-steps [aria-current=step]').textContent.includes('Escolher a UC')"), true);
     assert.equal(await evaluate("document.querySelector('.planning-capability input').getClientRects().length"), 0);
@@ -149,9 +147,10 @@ test("calendário seleciona datas avulsas e respeita CH, feriados e cancelamento
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 1, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Criar planejamento'&&!b.disabled)");
+    await evaluate("adminTest.click('Criar planejamento')");
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: 'Turma', unitName: 'UC', plannedHours: 7,
       weekday: null, isEad: false, pedagogicalHours: 3, capabilities: [{ id: 40, description: 'Capacidade', requiredHours: 7 }] }]);
-    await evaluate("document.getElementById('planning-tab-reservations').click();document.querySelector('.planning-composer-shell').open=true");
     await evaluate("adminTest.click('Continuar')");
     await waitFor("document.body.innerText.includes('3 encontros estimados')");
     const suggested = { allowed:true, blocks:[], warnings:[], lines:[{ capabilityId:40, capabilityName:'Capacidade', hours:7,
@@ -225,9 +224,10 @@ test("cada capacidade mantém seu início e atualiza as datas sugeridas", { skip
     await reply('/api/semester-plans?semesterId=1', [{id:1}]);
     await reply('/api/semester-plans/1', {id:1,semesterId:1,published:false,revision:1,proposals:[]});
     await reply('/api/semester-plans/1/history', []);
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Criar planejamento'&&!b.disabled)");
+    await evaluate("adminTest.click('Criar planejamento')");
     await reply('/api/semester-plans/options?semesterId=1', [{id:30,classGroupId:20,className:'Turma',unitName:'UC',plannedHours:8,weekday:null,isEad:false,
       capabilities:[{id:40,description:'Primeira',requiredHours:4},{id:41,description:'Segunda',requiredHours:4}]}]);
-    await evaluate("document.getElementById('planning-tab-reservations').click();document.querySelector('.planning-composer-shell').open=true");
     await evaluate("adminTest.click('Continuar'); document.querySelectorAll('.planning-capability').forEach(item => item.open = true)");
     await reply('/api/semester-plans/1/prepare?includeRooms=false', suggestions('2027-01-11'));
     await waitFor("document.querySelectorAll('.planning-capability input[type=date]').length===2");
@@ -283,8 +283,10 @@ test("MVP: capacidade local em UC vazia, solicitação e decisão do catálogo",
   try {
     await evaluate("adminTest.reset('planning', 'Professor')");
     await load([]);
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Criar planejamento'&&!b.disabled)");
+    await evaluate("adminTest.click('Criar planejamento')");
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: "Turma sintética", unitName: "UC sem capacidades", plannedHours: 4, weekday: null, isEad: true, capabilities: [] }]);
-    await evaluate("document.querySelector('.planning-composer-shell').open = true; adminTest.click('Continuar')");
+    await evaluate("adminTest.click('Continuar')");
     await waitFor("document.body.innerText.includes('Esta UC ainda não tem capacidades')");
     await evaluate("adminTest.click('Nova capacidade')");
     await waitFor("document.activeElement?.matches('[role=dialog] input')");
