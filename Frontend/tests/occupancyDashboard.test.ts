@@ -60,22 +60,25 @@ test("horas fora da capacidade não entram na participação dos turnos", () => 
   assert.equal(bar.segments.reduce((sum, segment) => sum + segment.percent, 0), 90);
 });
 
-test("resumo identifica semestre, dias-ambiente, distribuição temporal e legenda acessível", async () => {
+test("resumo apresenta horas e ocupação por turno com a capacidade correspondente", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { OccupancyView } = await server.ssrLoadModule("/src/components/ManagerDashboard.tsx");
     const markup = renderToStaticMarkup(createElement(OccupancyView, { report: semesterReport, semesterName: "2027/1",
       roomCodes: { 1: "LAB-01", 2: "OF-02" }, onTimeline: () => {} }));
-    for (const text of ["Ocupação do semestre · 2027/1", "36,67%", "Dias-ambiente ocupados", "75 dias-ambiente possíveis", "43 dias-ambiente",
-      "Datas passadas", "Hoje", "Datas futuras", "15/03/2027", "30 p.p.", "Livre: 10%", "Alta ocupação: acima de 80%", "Dias livres: 20"])
+    for (const text of ["Ocupação do semestre · 2027/1", "36,67%", "Horas ocupadas", "Horas sem reserva", "Ocupação por turno",
+      "Horas ocupadas por mês", "Livre: 10 h", "Dias livres: 20", "Manhã: 20,83% de ocupação, 50 h ocupadas e 190 h sem reserva",
+      "Tarde: 100% de ocupação, 30 h ocupadas e 0 h sem reserva"])
       assert.ok(markup.includes(text), `Faltou ${text}`);
     assert.match(markup, /role="group" aria-label="Laboratório de Informática/);
     assert.match(markup, /Horas sem reserva/);
-    assert.match(markup, /Ambientes com pendências/);
+    assert.doesNotMatch(markup, /Ambientes com pendências|Distribuição das datas ocupadas|Dias-ambiente ocupados/);
     assert.doesNotMatch(markup, /<details[^>]* open/);
     assert.doesNotMatch(markup, /Oportunidades de utilização|>Gargalos</);
     assert.ok(markup.indexOf("LAB-01") < markup.indexOf("OF-02"));
-    assert.match(markup, /reservas em datas passadas não comprovam aulas realizadas/i);
+    const partial = renderToStaticMarkup(createElement(OccupancyView, { report, onTimeline: () => {} }));
+    assert.match(partial, /Capacidade incompleta/);
+    assert.doesNotMatch(partial, /Tarde: .*% de ocupação/);
   } finally { await server.close(); }
 });
 
@@ -165,13 +168,13 @@ test("sem ocupações e sem gráficos apresenta estados vazios sem inventar perc
       occupancyPercent: null, warnings: [] };
     const markup = renderToStaticMarkup(createElement(OccupancyView, { report: empty, onTimeline: () => {} }));
     assert.match(markup, /Nenhum ambiente cadastrado/);
-    assert.match(markup, /Sem distribuição por turno/);
-    assert.match(markup, /Sem distribuição mensal/);
+    assert.match(markup, /Sem dados por turno/);
+    assert.match(markup, /Sem dados mensais/);
     assert.doesNotMatch(markup, /0% · Baixa ocupação/);
   } finally { await server.close(); }
 });
 
-test("painel usa o relatório filtrado inteiro e destaca pendências antes dos ambientes", async () => {
+test("painel usa o relatório filtrado e mostra alertas junto ao ambiente", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { OccupancyView } = await server.ssrLoadModule("/src/components/ManagerDashboard.tsx");
@@ -181,8 +184,9 @@ test("painel usa o relatório filtrado inteiro e destaca pendências antes dos a
     assert.match(markup, /SALA-02 · Laboratório A/);
     assert.match(markup, /90% · Alta ocupação/);
     assert.match(markup, /10 h/);
-    assert.match(markup, /De 1 ambientes analisados/);
-    assert.ok(markup.indexOf("Precisa de atenção") < markup.indexOf('>Ambientes</h2>'));
+    assert.match(markup, /Pendências de Laboratório A/);
+    assert.match(markup, /Conflitos de ocupação: 2/);
+    assert.doesNotMatch(markup, /Precisa de atenção/);
     assert.doesNotMatch(markup, /Oficina sem configuração|Laboratório B|tipo refina esta lista/);
   } finally { await server.close(); }
 });
@@ -211,7 +215,8 @@ test("indicadores gerenciais aparecem só para Admin; visão do professor perman
       ...props, user: { id: "p", displayName: "Professor", email: "", roles: ["Professor"] },
     }));
     assert.match(admin, /<h1[^>]*>Visão Geral<\/h1>/);
-    assert.match(admin, /Ver agenda/);
+    assert.match(admin, /Comparar semestres/);
+    assert.doesNotMatch(admin, /Ver agenda|Exportar relatórios/);
     assert.doesNotMatch(admin, /Tipo de ambiente/);
     assert.doesNotMatch(admin, /Mais organização|Comece por aqui|Ambientes por tipo/);
     assert.doesNotMatch(teacher, /<h1[^>]*>Visão Geral<\/h1>/);

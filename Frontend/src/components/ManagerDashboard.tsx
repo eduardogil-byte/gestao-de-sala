@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { read } from "../lib/api";
 import { useData } from "../lib/data";
-import { comparisonPath, indicatorErrorMessage, indicatorPath, isSemesterIndicators, orderedRooms, settleCurrent, shiftDistribution, variationPoints,
+import { comparisonPath, indicatorErrorMessage, indicatorPath, isSemesterIndicators, orderedRooms, settleCurrent, shiftColor, shiftDistribution, variationPoints,
   type RoomIndicator, type SemesterComparison, type SemesterIndicators } from "../lib/occupancyIndicators";
-import { dateBR, localDate, roomKind } from "../lib/utils";
-import { Busy, Card, Field, FilterBar, MetricCard, Modal, Notice, SectionHeading } from "./UI";
+import { localDate, roomKind } from "../lib/utils";
+import { Busy, Card, Field, FilterBar, MetricCard, Modal, Notice } from "./UI";
 import { OccupancyBar } from "./OccupancyBar";
 import { InfoTooltip } from "./InfoTooltip";
 
@@ -46,7 +46,7 @@ function RoomLine({ room, code, onTimeline, semesterId, userId }: { room: RoomIn
   const alerts = roomAlerts(room);
   const signature = alerts.length ? JSON.stringify([...alerts].sort()) : "";
   const storageKey = `salagest-room-alert:${userId}:${semesterId}:${room.roomId}`;
-  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(storageKey) ?? "");
+  const [dismissed, setDismissed] = useState(() => typeof window === "undefined" ? "" : sessionStorage.getItem(storageKey) ?? "");
   const detailsRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (dismissed && dismissed !== signature) {
@@ -113,7 +113,6 @@ export function RoomDetails({ room, onTimeline, showShifts = true }: { room: Roo
 export function OccupancyView({ report, onTimeline, roomCodes = {}, semesterName, userId = "" }: { report: SemesterIndicators; onTimeline: (roomId: number) => void; onOpportunity?: (roomId: number) => void; roomCodes?: Record<number, string | null | undefined>; semesterName?: string; userId?: string }) {
   const rooms = orderedRooms(report.rooms);
   const shifts = shiftDistribution(report);
-  const maxShiftHours = Math.max(1, ...shifts.map((shift) => shift.occupied));
   const maxMonthHours = Math.max(1, ...report.months.map((month) => month.physicalOccupiedHours));
   return <div className="space-y-5">
     <Summary report={report} semesterName={semesterName} />
@@ -125,40 +124,44 @@ export function OccupancyView({ report, onTimeline, roomCodes = {}, semesterName
     </Card>
     <details className="card p-4 sm:p-5">
       <summary className="cursor-pointer min-h-11 py-3 font-semibold text-ink">Mais detalhes do semestre</summary>
-      <div className="mt-4 space-y-4">
-        <Card className="p-5"><SectionHeading title="Distribuição das datas ocupadas" subtitle={report.referenceDate ? `Data local da instituição: ${dateBR(report.referenceDate)}. Hoje é mostrado separadamente.` : "Data de referência não informada pela API."} />
-          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 mt-4 text-sm">
-            {[["Datas passadas", report.pastOccupiedRoomDays], ["Hoje", report.todayOccupiedRoomDays], ["Datas futuras", report.futureOccupiedRoomDays], ["Datas elegíveis sem ocupação", report.unoccupiedRoomDays]].map(([label, value]) =>
-              <div key={label} className="rounded-lg border border-line bg-canvas p-3"><dt className="text-muted-ink">{label}</dt><dd className="font-bold text-ink mt-1">{value == null ? "Não informado" : `${value} dias-ambiente`}</dd></div>)}
-          </dl><p className="muted mt-3">Reservas em datas passadas não comprovam aulas realizadas. Datas sem ocupação não incluem dias indisponíveis ou turnos não ofertados.</p>
-        </Card>
-        <Card className="p-5 space-y-2 text-sm text-muted-ink"><h3 className="section-title">Detalhes do cálculo</h3>
-          {report.warnings.map(warning => <p key={warning}>{warning}</p>)}
-          <p>Horas ocupadas registradas: {hours(report.physicalOccupiedHours)}.</p>
-          <p>Horas oferecidas: {hours(report.capacityHours)}. Horas sem reserva: {hours(report.availableHours)}.</p>
-          <p>Dias-ambiente ocupados: {report.occupiedRoomDays ?? "Não informado"}. Dias-ambiente somam datas distintas por ambiente.</p>
-          <p>{report.eligibleRoomDays ?? "Não informado"} dias-ambiente possíveis.</p>
-          <p>Alta ocupação: acima de {percent(report.thresholds.bottleneckPercent)}. Baixa ocupação: abaixo de {percent(report.thresholds.opportunityPercent)}.</p>
-          {report.outsideCapacityHours !== null && report.outsideCapacityHours > 0 && <p>Horas fora dos turnos e dias oferecidos: {hours(report.outsideCapacityHours)}. Não entram no percentual de ocupação.</p>}
-        </Card>
-        <div className="grid xl:grid-cols-2 gap-5">
-          <Card className="p-5"><h3 className="section-title">Ocupação por turno</h3>
-            <p className="text-xs text-muted-ink mt-1">Horas físicas dos turnos cadastrados. Capacidade e horas livres somente onde comprovadas.</p>
-            {shifts.length ? shifts.map((shift) => <div key={shift.id} className="py-3 border-b border-line last:border-0 text-sm">
-              <b>{shift.name}</b><p className="text-muted-ink mt-1">Ocupadas: {hours(shift.occupied)} · Disponíveis comprovadas: {shift.known ? hours(shift.available) : "Não comprovadas"}</p>
-              <progress className="w-full h-2 mt-2 accent-sky-600" value={shift.occupied} max={maxShiftHours} aria-label={`${shift.name}: ${hours(shift.occupied)} ocupadas`} />
-              {shift.unknown > 0 && <p className="text-xs text-ink">Capacidade parcial ou desconhecida em {shift.unknown} ambiente(s).</p>}
-            </div>) : <p className="text-sm text-muted-ink mt-4">Sem distribuição por turno cadastrada.</p>}
+      <div className="mt-3 grid gap-4 lg:grid-cols-2">
+          <Card className="p-4 sm:p-5">
+            <div className="flex items-center gap-2"><h3 className="section-title">Ocupação por turno</h3>
+              <InfoTooltip label="Detalhes do cálculo da ocupação">
+                <span className="block">Proporção de horas ocupadas na capacidade oferecida.</span>
+                <span className="mt-2 block">Capacidade do semestre: {hours(report.capacityHours)}.</span>
+                <span className="block">Alta ocupação: acima de {percent(report.thresholds.bottleneckPercent)}. Baixa: abaixo de {percent(report.thresholds.opportunityPercent)}.</span>
+                {report.outsideCapacityHours != null && report.outsideCapacityHours > 0 && <span className="mt-2 block">Fora da oferta: {hours(report.outsideCapacityHours)}.</span>}
+                {report.warnings.map(warning => <span key={warning} className="mt-2 block">{warning}</span>)}
+              </InfoTooltip></div>
+            {shifts.length ? shifts.map(shift => {
+              const within = shift.capacity - shift.available;
+              const known = shift.unknown === 0 && shift.capacity > 0 && within >= 0 && within <= shift.capacity;
+              const rate = known ? 100 * within / shift.capacity : null;
+              return <div key={shift.id} className="py-3 border-b border-line last:border-0 text-sm space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-ink">{shift.name}</span>
+                  {rate !== null ? <strong className="tabular-nums text-ink">{percent(rate)}</strong> : <span className="flex items-center gap-1 text-xs text-muted-ink">{shift.unknown > 0 ? "Capacidade incompleta" : "Sem horas oferecidas"}
+                    {shift.unknown > 0 && <InfoTooltip label={`Capacidade de ${shift.name}`} variant="warning">{shift.unknown} ambiente(s) sem capacidade comprovada.</InfoTooltip>}
+                  </span>}
+                </div>
+                {rate !== null ? <>
+                  <div role="img" aria-label={`${shift.name}: ${percent(rate)} de ocupação, ${hours(within)} ocupadas e ${hours(shift.available)} sem reserva`} className="flex h-3 overflow-hidden rounded-full border border-line" style={{ backgroundColor: "var(--color-shift-free)" }}>
+                    <div style={{ width: `${rate}%`, backgroundColor: shiftColor(shift.name) }} />
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-ink"><span>{hours(within)} ocupadas</span><span>{hours(shift.available)} sem reserva</span></div>
+                </> : <p className="text-xs text-muted-ink">{hours(shift.occupied)} registradas{shift.unknown > 0 && shift.known > 0 ? ` · ${hours(shift.available)} livres (parcial)` : ""}</p>}
+              </div>;
+            }) : <p className="text-sm text-muted-ink mt-4">Sem dados por turno.</p>}
           </Card>
-          <Card className="p-5"><h3 className="section-title">Evolução da ocupação</h3>
-            <p className="text-xs text-muted-ink mt-1">Horas programadas/ocupadas no período; datas futuras são registros, não aulas já realizadas.</p>
+          <Card className="p-4 sm:p-5"><div className="flex items-center gap-2"><h3 className="section-title">Horas ocupadas por mês</h3>
+            <InfoTooltip label="Sobre as horas ocupadas por mês">Horas de ocupação registradas, inclusive futuras.</InfoTooltip></div>
             {report.months.length ? report.months.map((month) => <div key={`${month.year}-${month.month}`} className="flex justify-between gap-3 py-3 border-b border-line last:border-0 text-sm">
               <div className="w-full"><div className="flex justify-between gap-3"><span className="capitalize">{new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date(month.year, month.month - 1, 1))}</span>
                 <b>{hours(month.physicalOccupiedHours)}</b></div>
-                <progress className="w-full h-2 mt-2 accent-sky-600" value={month.physicalOccupiedHours} max={maxMonthHours} aria-label={`${month.month}/${month.year}: ${hours(month.physicalOccupiedHours)}`} /></div>
-            </div>) : <p className="text-sm text-muted-ink mt-4">Sem distribuição mensal disponível.</p>}
+                <div role="img" aria-label={`${month.month}/${month.year}: ${hours(month.physicalOccupiedHours)} ocupadas`} className="mt-2 h-3 overflow-hidden rounded-full bg-canvas border border-line"><div className="h-full bg-[var(--color-action)]" style={{ width: `${month.physicalOccupiedHours / maxMonthHours * 100}%` }} /></div></div>
+            </div>) : <p className="text-sm text-muted-ink mt-4">Sem dados mensais.</p>}
           </Card>
-        </div>
       </div>
     </details>
   </div>;
