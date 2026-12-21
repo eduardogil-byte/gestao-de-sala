@@ -82,6 +82,26 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
     await waitFor("[...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Exportar Excel' && !b.disabled)");
     await evaluate("adminTest.select('Semestre', '1'); adminTest.click('Exportar Excel')");
     await waitFor("adminTest.calls.some(c => c.path === '/api/exports/Ambientes?semesterId=1')");
+    await waitFor("document.body.innerText.includes('Arquivo Excel enviado ao navegador')");
+
+    await evaluate("adminTest.select('Relatório', 'Softwares'); adminTest.select('Ambiente (opcional)', '10'); adminTest.click('Exportar Excel')");
+    await waitFor("adminTest.calls.some(c => c.path === '/api/exports/Softwares?roomId=10')");
+    await waitFor("document.body.innerText.includes('Arquivo Excel enviado ao navegador')");
+
+    await evaluate("adminTest.select('Relatório', 'Turmas')");
+    assert.equal(await evaluate("[...document.querySelectorAll('label span')].some(s => s.textContent === 'Ambiente (opcional)')"), false);
+    await evaluate("adminTest.select('Semestre', '');");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Exportar Excel')?.disabled"), true);
+    await evaluate("adminTest.select('Semestre', '1'); adminTest.click('Exportar Excel')");
+    await waitFor("adminTest.calls.some(c => c.path === '/api/exports/Turmas?semesterId=1')");
+    await waitFor("document.body.innerText.includes('Arquivo Excel enviado ao navegador')");
+
+    await evaluate("adminTest.select('Relatório', 'Docentes'); adminTest.click('Exportar Excel')");
+    await waitFor("adminTest.calls.some(c => c.path === '/api/exports/Docentes?semesterId=1')");
+    await waitFor("document.body.innerText.includes('Arquivo Excel enviado ao navegador')");
+    await evaluate("adminTest.select('Semestre (opcional)', ''); adminTest.click('Exportar Excel')");
+    await waitFor("adminTest.calls.some(c => c.path.replace(/\\?$/, '') === '/api/exports/Docentes')");
+    await waitFor("document.body.innerText.includes('Arquivo Excel enviado ao navegador')");
 
     for (const width of [390, 768, 1440]) {
       await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width < 500 });

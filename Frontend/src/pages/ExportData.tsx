@@ -7,11 +7,13 @@ import { comparisonPath, indicatorErrorMessage, indicatorPath, isSemesterIndicat
   type SemesterComparison, type SemesterIndicators } from "../lib/occupancyIndicators";
 import { resultMessage } from "../lib/utils";
 
-type Report = "Ambientes" | "Docentes" | "Catalogo" | "Ocupacoes" | "Planejamento" | "Indicadores" | "Comparacao";
+type Report = "Ambientes" | "Softwares" | "Docentes" | "Catalogo" | "Turmas" | "Ocupacoes" | "Planejamento" | "Indicadores" | "Comparacao";
 const choices: [Report, string, string][] = [
   ["Ambientes", "Ambientes e inventário", "Vagas, capacidade em horas no semestre e inventário."],
-  ["Docentes", "Docentes e habilitações", "Formação e vínculos pedagógicos. A carga horária fica na Agenda dos Instrutores."],
-  ["Catalogo", "Catálogo pedagógico", "Cursos, módulos, UCs, capacidades e cargas horárias."],
+  ["Softwares", "Softwares e licenças", "Instalações, versões, licenças e vencimentos por ambiente."],
+  ["Docentes", "Docentes e habilitações", "Formação, vínculos pedagógicos e carga horária por semestre."],
+  ["Catalogo", "Catálogo pedagógico", "Cursos, módulos, UCs, capacidades, cargas horárias e requisitos."],
+  ["Turmas", "Turmas e semestres", "Turmas, alunos, turnos, UCs e instrutores responsáveis."],
   ["Ocupacoes", "Ocupações efetivas", "Ocupações confirmadas no intervalo ou semestre escolhido."],
   ["Planejamento", "Capacidades do semestre", "Propostas com instrutor, turma, carga horária e período."],
   ["Indicadores", "Indicadores de ocupação", "Horas, dias e turnos livres por ambiente."],
@@ -19,7 +21,8 @@ const choices: [Report, string, string][] = [
 ];
 
 const maxRangeDays = 370;
-const semesterReports: Report[] = ["Ambientes", "Indicadores", "Planejamento", "Comparacao"];
+const semesterReports: Report[] = ["Ambientes", "Indicadores", "Planejamento", "Comparacao", "Turmas"];
+const roomReports: Report[] = ["Ambientes", "Softwares", "Ocupacoes", "Planejamento", "Indicadores", "Comparacao"];
 const dateFieldClass = "field [color-scheme:dark] [[data-theme=light]_&]:[color-scheme:light]";
 const hours = (value: number | null) => value === null ? "Não comprovada" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value)} h`;
 const percentage = (value: number | null, capacity: number | null) => value === null || capacity === null ? "Indeterminado" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value)}%`;
@@ -120,9 +123,9 @@ export function ExportData({ initial, onInstructorAgenda }: { initial?: { semest
   async function exportReport() {
     if (!canExport) return;
     const query = new URLSearchParams();
-    if ((needsSemester || report === "Ocupacoes") && semester) query.set("semesterId", semester);
+    if ((needsSemester || report === "Ocupacoes" || report === "Docentes") && semester) query.set("semesterId", semester);
     if (report === "Comparacao" && secondSemester) query.set("secondSemesterId", secondSemester);
-    if (report !== "Docentes" && report !== "Catalogo" && room) query.set("roomId", room);
+    if (roomReports.includes(report) && room) query.set("roomId", room);
     if (report === "Ocupacoes" && shift) query.set("shiftId", shift);
     if (needsRange && from) query.set("from", from);
     if (needsRange && to) query.set("to", to);
@@ -146,20 +149,20 @@ export function ExportData({ initial, onInstructorAgenda }: { initial?: { semest
             if (defaultSemester === secondSemester) setSecondSemester("");
           }
         }}>
-          <optgroup label="Cadastros">{choices.slice(0, 3).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
-          <optgroup label="Planejamento e ocupações">{choices.slice(3, 5).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
-          <optgroup label="Indicadores">{choices.slice(5).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
+          <optgroup label="Cadastros">{choices.slice(0, 5).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
+          <optgroup label="Planejamento e ocupações">{choices.slice(5, 7).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
+          <optgroup label="Indicadores">{choices.slice(7).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>
         </select>
       </Field>
       <p className="muted">{description}</p>
       {report === "Docentes" && onInstructorAgenda && <button type="button" className="btn-secondary" onClick={onInstructorAgenda}>Ver carga horária na agenda</button>}
       <FilterBar embedded>
-        {(needsSemester || report === "Ocupacoes") && <Field label={report === "Comparacao" ? "Primeiro semestre" : report === "Ocupacoes" ? "Semestre (opcional)" : "Semestre"}>
+        {(needsSemester || report === "Ocupacoes" || report === "Docentes") && <Field label={report === "Comparacao" ? "Primeiro semestre" : report === "Ocupacoes" || report === "Docentes" ? "Semestre (opcional)" : "Semestre"}>
           <select className="field" value={semester} disabled={busy} onChange={(e) => {
             setSemester(e.target.value);
             if (e.target.value === secondSemester) setSecondSemester("");
           }}>
-            <option value="">{report === "Ocupacoes" ? "Usar intervalo de datas" : "Selecione"}</option>
+            <option value="">{report === "Ocupacoes" ? "Usar intervalo de datas" : report === "Docentes" ? "Somente cadastro" : "Selecione"}</option>
             {data.semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </Field>}
@@ -184,7 +187,7 @@ export function ExportData({ initial, onInstructorAgenda }: { initial?: { semest
             </p>
           </div>
         </>}
-        {!["Docentes", "Catalogo"].includes(report) && <Field label="Ambiente (opcional)">
+        {roomReports.includes(report) && <Field label="Ambiente (opcional)">
           <select className="field" value={room} disabled={busy} onChange={(e) => setRoom(e.target.value)}>
             <option value="">Todos os ambientes</option>{data.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
