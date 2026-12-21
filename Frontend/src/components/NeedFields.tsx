@@ -14,34 +14,57 @@ export const defaultNeed: Need = {
   softwareIds: [],
 };
 
-export function NeedFields({ value, onChange, software, resourcePicker = false, showEquipmentRequirements = true, computerFields, actions, children }: {
-  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; showEquipmentRequirements?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode;
+type RequiredNeed = {
+  needsStudentComputers: boolean;
+  requiredComputers: number | null;
+  minTier: string;
+  minRamGb: number;
+  needsDedicatedGpu: boolean;
+  software: { id: number; name: string; source: string; requiredLicenses?: number | null }[];
+};
+const tiers = ["Basico", "Intermediario", "Alto"];
+
+export function NeedFields({ value, onChange, software, resourcePicker = false, showEquipmentRequirements = true, computerFields, actions, children, requiredNeed }: {
+  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; showEquipmentRequirements?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode; requiredNeed?: RequiredNeed;
 }) {
   const [adding, setAdding] = useState(false);
+  const [ramDraft, setRamDraft] = useState<string | null>(null);
   const set = <K extends keyof Need>(key: K, next: Need[K]) => onChange({ ...value, [key]: next });
-  const available = software.filter((item) => !value.softwareIds.includes(item.id));
+  const mandatorySoftware = requiredNeed?.software ?? [];
+  const softwareIds = [...new Set([...mandatorySoftware.map(item => item.id), ...value.softwareIds])];
+  const available = software.filter((item) => !softwareIds.includes(item.id));
+  const computersRequired = requiredNeed?.needsStudentComputers === true;
+  const hasComputers = computersRequired || value.needsStudentComputers;
+  const minimumTier = requiredNeed?.minTier ?? "Basico";
+  const minimumRam = requiredNeed?.minRamGb ?? 0;
+  const displayedTier = tiers.indexOf(value.minTier) < tiers.indexOf(minimumTier) ? minimumTier : value.minTier;
   return <div className="space-y-4">
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       {showEquipmentRequirements && <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />}
       {showEquipmentRequirements && <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />}
-      <Checkbox label={resourcePicker ? "Computador para alunos" : "Computadores para alunos"} checked={value.needsStudentComputers} onChange={(next) => resourcePicker
+      <Checkbox label={computersRequired ? `Computadores para alunos · ${requiredNeed?.requiredComputers ? `mín. ${requiredNeed.requiredComputers} (capacidade)` : "requisito da atividade"}` : resourcePicker ? "Computador para alunos" : "Computadores para alunos"} checked={hasComputers} disabled={computersRequired} onChange={(next) => resourcePicker
         ? set("needsStudentComputers", next)
         : onChange(next ? { ...value, needsStudentComputers: true } : { ...value, needsStudentComputers: false, minTier: "Basico", minRamGb: 0, needsDedicatedGpu: false })} />
-      {showEquipmentRequirements && <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu} onChange={(next) => set("needsDedicatedGpu", next)} disabled={!value.needsStudentComputers && (!resourcePicker || value.softwareIds.length === 0)} />}
+      {(showEquipmentRequirements || requiredNeed?.needsDedicatedGpu) && <Checkbox label={requiredNeed?.needsDedicatedGpu ? "GPU dedicada · atribuição" : "GPU dedicada"} checked={value.needsDedicatedGpu || !!requiredNeed?.needsDedicatedGpu} onChange={(next) => set("needsDedicatedGpu", next)} disabled={!!requiredNeed?.needsDedicatedGpu || (!hasComputers && (!resourcePicker || softwareIds.length === 0))} />}
     </div>
-    {(value.needsStudentComputers || (resourcePicker && value.softwareIds.length > 0)) && <div className="grid grid-cols-2 gap-3">
-      <Field label="Potência mínima"><select className="field" value={value.minTier} onChange={(event) => set("minTier", event.target.value)}>
-        <option value="Basico">Básico</option><option value="Intermediario">Intermediário</option><option value="Alto">Alto</option>
-      </select></Field>
-      <Field label="RAM mínima (GB)"><input className="field" type="number" min="0" max="512" step="1" placeholder="0" value={!resourcePicker && value.minRamGb === 0 ? "" : value.minRamGb} onChange={(event) => set("minRamGb", Number(event.target.value))} /></Field>
+    {(hasComputers || (resourcePicker && softwareIds.length > 0)) && <div className="grid grid-cols-2 gap-3">
+      <Field label="Potência mínima"><select className="field" value={displayedTier} onChange={(event) => set("minTier", event.target.value === minimumTier && requiredNeed ? "Basico" : event.target.value)}>
+        <option value="Basico" disabled={tiers.indexOf(minimumTier) > 0}>Básico</option><option value="Intermediario" disabled={tiers.indexOf(minimumTier) > 1}>Intermediário</option><option value="Alto">Alto</option>
+      </select>{minimumTier !== "Basico" && <span className="muted">Mínimo da atribuição</span>}</Field>
+      <Field label="RAM mínima (GB)"><input className="field" type="number" min={minimumRam} max={Math.max(512, minimumRam)} step="1" placeholder="0" readOnly={minimumRam >= 512} value={ramDraft ?? (!resourcePicker && value.minRamGb === 0 && minimumRam === 0 ? "" : Math.max(value.minRamGb, minimumRam))} onChange={(event) => {
+        setRamDraft(event.target.value);
+        set("minRamGb", Number(event.target.value) <= minimumRam && requiredNeed ? 0 : Number(event.target.value));
+      }} onBlur={() => setRamDraft(null)} />
+        {minimumRam > 0 && <span className="muted">Mínimo exigido: {minimumRam} GB</span>}</Field>
     </div>}
     {computerFields}
     {resourcePicker ? <div className="space-y-2">
       <p className="field-label">Softwares necessários</p>
-      {value.softwareIds.length ? <ul className="flex flex-wrap gap-2">{value.softwareIds.map((id) => {
-        const name = software.find((item) => item.id === id)?.name ?? `Software #${id}`;
+      {softwareIds.length ? <ul className="flex flex-wrap gap-2">{softwareIds.map((id) => {
+        const mandatory = mandatorySoftware.find(item => item.id === id);
+        const name = mandatory?.name ?? software.find((item) => item.id === id)?.name ?? `Software #${id}`;
         return <li key={id} className="pill border border-line bg-surface text-ink gap-2">{name}
-          <button type="button" aria-label={`Remover ${name}`} className="rounded p-1 hover:bg-white/10" onClick={() => set("softwareIds", value.softwareIds.filter((selected) => selected !== id))}><X size={14} aria-hidden="true" /></button>
+          {mandatory ? <span className="text-xs text-muted-ink">{mandatory.source}{mandatory.requiredLicenses != null ? ` · ${mandatory.requiredLicenses} licenças` : ""}</span> : <button type="button" aria-label={`Remover ${name}`} className="rounded p-1 hover:bg-white/10" onClick={() => set("softwareIds", value.softwareIds.filter((selected) => selected !== id))}><X size={14} aria-hidden="true" /></button>}
         </li>;
       })}</ul> : <p className="muted">Nenhum software selecionado.</p>}
       <div className="flex flex-wrap items-center gap-2">

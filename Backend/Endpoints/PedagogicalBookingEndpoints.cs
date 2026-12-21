@@ -148,7 +148,7 @@ public static partial class ApiEndpoints
                 .ToDictionary(x => x.CurricularCapabilityId);
             var resources = (await db.CurricularUnitResourceRequirements.AsNoTracking()
                 .Where(x => unitIds.Contains(x.CurricularUnitId))
-                .Select(x => new { x.CurricularUnitId, x.ResourceCatalogItem.Name, x.Quantity }).ToListAsync())
+                .Select(x => new { x.CurricularUnitId, x.ResourceCatalogItemId, x.ResourceCatalogItem.Name, x.ResourceCatalogItem.Category, x.Quantity }).ToListAsync())
                 .ToLookup(x => x.CurricularUnitId);
             var qualifications = await db.TeacherUnitQualifications.AsNoTracking()
                 .Where(x => x.TeacherId == teacherId && unitIds.Contains(x.CurricularUnitId))
@@ -160,7 +160,7 @@ public static partial class ApiEndpoints
                 x.CurricularUnitId, x.UnitName,
                 x.Weekday, x.PreferredShiftId,
                 QualificationWarning = !qualified.Contains((teacherId, x.CurricularUnitId!.Value)),
-                Resources = resources[x.CurricularUnitId!.Value].Select(r => new { r.Name, r.Quantity }),
+                Resources = resources[x.CurricularUnitId!.Value].Select(r => new { r.ResourceCatalogItemId, r.Name, r.Category, r.Quantity }),
                 Capabilities = capabilities.Where(c => c.CurricularUnitId == x.CurricularUnitId)
                     .Select(c => new { c.Id, c.Description, Requirements = BookingRequirementView(requirements.GetValueOrDefault(c.Id)) })
             }));
@@ -171,8 +171,8 @@ public static partial class ApiEndpoints
         !EnvironmentCompatibility.HasCriteria(requirement) || requirement is null ? null : new
         {
             requirement.RoomKind, requirement.RequiresProjector, requirement.RequiredComputers, requirement.MinRamGb,
-            Resources = requirement.Resources.Select(r => new { r.Name, r.Quantity }),
-            Software = requirement.Software.Select(s => new { s.Software.Name, s.RequiredLicenses })
+            Resources = requirement.Resources.Select(r => new { r.ResourceCatalogItemId, r.Name, Category = r.Type, r.Quantity }),
+            Software = requirement.Software.Select(s => new { s.SoftwareId, s.Software.Name, s.RequiredLicenses })
         };
 
     private static async Task<Dictionary<DateOnly, CalendarDateResult>> CalendarForBooking(

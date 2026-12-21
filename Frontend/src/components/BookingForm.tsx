@@ -11,11 +11,11 @@ import { SearchCombobox } from "./SearchCombobox";
 import { InfoTooltip } from "./InfoTooltip";
 import type { Booking, Need, ResourceCatalogItem, Shift, User } from "../types";
 
-type Resource = { name: string; quantity: number };
+type Resource = { resourceCatalogItemId?: number | null; name: string; category?: string; quantity: number };
 type ClassConflict = { date: string; startsAt: string; endsAt: string; roomName: string; teacherName: string | null; curricularUnitName: string | null; canReplace: boolean };
 type CapabilityRequirements = {
   roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null; minRamGb: number | null;
-  resources: Resource[]; software: { name: string; requiredLicenses: number | null }[];
+  resources: Resource[]; software: { softwareId?: number; name: string; requiredLicenses: number | null }[];
 };
 type PedagogicalOption = {
   classGroupId: number; className: string; students: number;
@@ -83,10 +83,10 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const [options, setOptions] = useState<PedagogicalOption[]>([]);
   const [optionsError, setOptionsError] = useState("");
   const [optionsBusy, setOptionsBusy] = useState(false);
-  const [lessonPlanLink, setLessonPlanLink] = useState(editing?.lessonPlanLink ?? "");
   const [need, setNeed] = useState<Need>(editing ? { needsProjector: editing.needsProjector, needsTeacherComputer: editing.needsTeacherComputer, needsStudentComputers: editing.needsStudentComputers, minTier: editing.minTier, minRamGb: editing.minRamGb, needsDedicatedGpu: editing.needsDedicatedGpu, softwareIds: editing.softwareIds } : { ...defaultNeed, needsProjector: false, needsTeacherComputer: false });
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [resources, setResources] = useState<NonNullable<Booking["resources"]>>(editing?.resources ?? []);
+  const [quantityDraft, setQuantityDraft] = useState<{ key: string; value: string } | null>(null);
   const [resourceCatalog, setResourceCatalog] = useState<ResourceCatalogItem[]>([]);
   const [resourceCatalogError, setResourceCatalogError] = useState("");
   const [resourceCatalogBusy, setResourceCatalogBusy] = useState(false);
@@ -157,6 +157,66 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const selectedUnit = classOptions.find((x) => String(x.curricularUnitId) === unitId);
   const capability = selectedUnit?.capabilities.find((item) => String(item.id) === capabilityId);
   const inherited = capability?.requirements;
+  const requirements = classAssignments.filter(item => item.curricularUnitId === Number(unitId));
+  const requiredSoftware = new Map<number, { id: number; name: string; source: string; requiredLicenses?: number | null }>();
+  for (const item of inherited?.software ?? []) {
+    const id = item.softwareId ?? data.software.find(software => software.name === item.name)?.id;
+    if (id != null) requiredSoftware.set(id, { id, name: item.name, source: "Capacidade", requiredLicenses: item.requiredLicenses });
+  }
+  for (const id of requirements.flatMap(item => item.softwareIds ?? [])) {
+    const existing = requiredSoftware.get(id);
+    requiredSoftware.set(id, existing ? { ...existing, source: existing.source === "Capacidade" ? "Capacidade / atribuição" : existing.source } :
+      { id, name: data.software.find(item => item.id === id)?.name ?? `Software #${id}`, source: "Atribuição" });
+  }
+  const assignmentRequiresComputers = requirements.some(item => item.needsStudentComputers || item.softwareIds?.length || item.minRamGb > 0 || item.needsDedicatedGpu || (item.minTier && item.minTier !== "Basico"));
+  const requiredNeed = {
+    needsStudentComputers: !!inherited?.requiredComputers || requiredSoftware.size > 0 || assignmentRequiresComputers,
+    requiredComputers: inherited?.requiredComputers ?? null,
+    minTier: requirements.some(item => item.minTier === "Alto") ? "Alto" : requirements.some(item => item.minTier === "Intermediario") ? "Intermediario" : "Basico",
+    minRamGb: Math.max(inherited?.minRamGb ?? 0, ...requirements.map(item => item.minRamGb ?? 0)),
+    needsDedicatedGpu: requirements.some(item => item.needsDedicatedGpu),
+    software: [...requiredSoftware.values()],
+  };
+  const resourceRows = new Map<string, { id: number | null; name: string; category: string; minimum: number; quantity: number; sources: string[] }>();
+  const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleUpperCase("pt-BR");
+  function addRequiredResource(resource: Resource, source: string) {
+    const matches = resourceCatalog.filter(item => normalize(item.name) === normalize(resource.name) &&
+      (!resource.category || normalize(item.category) === normalize(resource.category)));
+    const id = resource.resourceCatalogItemId ?? (matches.length === 1 ? matches[0].id : null);
+    const catalogItem = resourceCatalog.find(item => item.id === id);
+    const category = catalogItem?.category ?? resource.category ?? "";
+    const key = id != null ? String(id) : `${normalize(resource.name)}:${normalize(category)}`;
+    const existing = resourceRows.get(key);
+    const minimum = Math.max(resource.quantity, existing?.minimum ?? 0);
+    resourceRows.set(key, { id, name: catalogItem?.name ?? resource.name, category, minimum, quantity: minimum,
+      sources: [...new Set([...(existing?.sources ?? []), source])] });
+  }
+  for (const resource of selectedUnit?.resources ?? []) addRequiredResource(resource, "UC");
+  for (const resource of inherited?.resources ?? []) addRequiredResource(resource, "Capacidade");
+  if (inherited?.requiresProjector) addRequiredResource({ name: "Projetor", quantity: 1 }, "Capacidade");
+  if (requirements.some(item => item.needsProjector)) addRequiredResource({ name: "Projetor", quantity: 1 }, "Atribuição");
+  if (requirements.some(item => item.needsTeacherComputer)) addRequiredResource({ name: "PC do instrutor", quantity: 1 }, "Atribuição");
+  if (need.needsProjector && !inherited?.requiresProjector && !requirements.some(item => item.needsProjector)) addRequiredResource({ name: "Projetor", quantity: 1 }, "Reserva");
+  if (need.needsTeacherComputer && !requirements.some(item => item.needsTeacherComputer)) addRequiredResource({ name: "PC do instrutor", quantity: 1 }, "Reserva");
+  for (const resource of resources) {
+    const key = String(resource.resourceCatalogItemId);
+    const existing = resourceRows.get(key);
+    resourceRows.set(key, existing ? { ...existing, quantity: Math.max(existing.minimum, resource.quantity) } :
+      { id: resource.resourceCatalogItemId, name: resource.name, category: resource.category, minimum: 0, quantity: resource.quantity, sources: [] });
+  }
+  function changeResourceQuantity(row: { id: number | null; name: string; category: string; minimum: number }, quantity: number) {
+    if (row.id == null) return;
+    const id = row.id;
+    setDirty(true);
+    setResources(current => {
+      if (row.minimum > 0 && quantity <= row.minimum) return current.filter(item => item.resourceCatalogItemId !== id);
+      if (current.some(item => item.resourceCatalogItemId === id)) return current.map(item => item.resourceCatalogItemId === id ? { ...item, quantity } : item);
+      return [...current, { resourceCatalogItemId: id, name: row.name, category: row.category, quantity }];
+    });
+  }
+  const usesComputerRatio = need.needsStudentComputers || need.softwareIds.length > 0 || assignmentRequiresComputers || (requiredNeed.needsStudentComputers && (need.minRamGb > 0 || need.minTier !== "Basico" || need.needsDedicatedGpu));
+  const displayedRatio = !usesComputerRatio && requiredNeed.requiredComputers ? Math.min(20, Math.max(1, Math.ceil(students / requiredNeed.requiredComputers))) : perComputer;
+  const hasInheritedRequirements = !!inherited?.roomKind || requiredNeed.needsStudentComputers || [...resourceRows.values()].some(row => row.minimum > 0);
   const unitAssignments = classOptions.filter((x) => String(x.curricularUnitId) === unitId);
   const selectedUnitDay = uniqueShift(unitAssignments.map((x) => x.weekday));
   useEffect(() => {
@@ -295,12 +355,12 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           : selectedDates.length > 1 ? selectedDates.reduce((n, d) => n | (1 << asDay(d)), 0) : 0,
         repeatUntil: recurring ? repeatUntil : selectedDates.length > 1 ? selectedDates[selectedDates.length - 1] : null,
         recurringEadWeekday: recurring && eadDay !== "" ? Number(eadDay) : null,
-        studentsPerComputer: perComputer,
+        studentsPerComputer: displayedRatio,
         reason,
-        lessonPlanLink: lessonPlanLink || null,
+        lessonPlanLink: editing?.lessonPlanLink || null,
         turnExceptionConfirmed: exceptionConfirmed,
         resources: resources.map(({ resourceCatalogItemId, quantity }) => ({ resourceCatalogItemId, quantity })),
-        ...(!need.needsStudentComputers && need.softwareIds.length === 0
+        ...(!need.needsStudentComputers && need.softwareIds.length === 0 && !requiredNeed.needsStudentComputers
             ? { ...need, minRamGb: 0, minTier: "Basico", needsDedicatedGpu: false }
             : need),
       };
@@ -316,24 +376,6 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       setBusy(false);
     }
   }
-  const resourceSummary = [need.needsProjector && "Projetor", need.needsTeacherComputer && "Computador do instrutor",
-    need.needsStudentComputers && "Computadores para alunos",
-    (need.needsStudentComputers || need.softwareIds.length > 0) && need.minRamGb > 0 && `${need.minRamGb} GB RAM`,
-    (need.needsStudentComputers || need.softwareIds.length > 0) && need.needsDedicatedGpu && "GPU dedicada",
-    ...need.softwareIds.map(id => data.software.find(item => item.id === id)?.name ?? "Software selecionado")].filter(Boolean).join(", ");
-  const inheritedSummary = [inherited?.roomKind && roomKind(inherited.roomKind), inherited?.requiresProjector && "Projetor",
-    inherited?.requiredComputers && `${inherited.requiredComputers} computadores`, inherited?.minRamGb && `${inherited.minRamGb} GB RAM`,
-    ...(selectedUnit?.resources ?? []).map(item => `${item.quantity} × ${item.name}`),
-    ...(inherited?.resources ?? []).map(item => `${item.quantity} × ${item.name}`),
-    ...(inherited?.software ?? []).map(item => item.requiredLicenses ? `${item.name} (${item.requiredLicenses} licenças)` : item.name),
-    classAssignments.some(item => item.needsProjector) && "Projetor",
-    classAssignments.some(item => item.needsTeacherComputer) && "Computador do instrutor",
-    classAssignments.some(item => item.needsStudentComputers) && "Computadores para alunos",
-    classAssignments.some(item => item.needsDedicatedGpu) && "GPU dedicada",
-    ...classAssignments.filter(item => item.minRamGb > 0).map(item => `${item.minRamGb} GB RAM`),
-    ...classAssignments.filter(item => item.minTier !== "Basico" && item.minTier).map(item => `Desempenho ${item.minTier.toLocaleLowerCase("pt-BR")}`),
-    ...classAssignments.flatMap(item => (item.softwareIds ?? []).map(id => data.software.find(software => software.id === id)?.name ?? `Software #${id}`))
-  ].filter(Boolean);
   return (
     <form onSubmit={submit} onInvalidCapture={(event) => {
       let section = (event.target as HTMLElement).closest("details");
@@ -479,43 +521,46 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         <button type="button" className="btn-secondary" onClick={() => setCheckAttempt(value => value + 1)}>Verificar novamente</button></div>}
       </section>
       <section aria-label="Equipamentos, recursos e softwares" className="space-y-2">
-      {inheritedSummary.length > 0 && <p className="break-words text-sm text-muted-ink"><strong className="text-ink">Da UC, capacidade ou atribuição:</strong> {[...new Set(inheritedSummary)].join(", ")}</p>}
-      <details open={editing ? true : undefined}>
-      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-ink">Recursos adicionais (opcional)</summary>
+      <details open={editing || hasInheritedRequirements ? true : undefined}>
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-ink">{hasInheritedRequirements ? "Recursos e softwares" : "Recursos adicionais (opcional)"}</summary>
       <div className="space-y-3">
-      {resourceSummary && <p className="break-words text-sm text-muted-ink">Nesta reserva: {resourceSummary}</p>}
+      {inherited?.roomKind && <p className="text-sm text-ink">Tipo de ambiente: <strong>{roomKind(inherited.roomKind)}</strong> <span className="text-muted-ink">· Capacidade</span></p>}
       <div className="space-y-3">
-        <NeedFields value={need} onChange={(value) => { setDirty(true); setNeed(value); }} software={data.software} resourcePicker showEquipmentRequirements={false}
-          computerFields={(need.needsStudentComputers || need.softwareIds.length > 0) && (
+        <NeedFields value={need} requiredNeed={requiredNeed} onChange={(value) => { setDirty(true); setPerComputer(displayedRatio); setNeed(value); }} software={data.software} resourcePicker showEquipmentRequirements={false}
+          computerFields={(usesComputerRatio || requiredNeed.requiredComputers != null) && (
             <Field label="Alunos por computador (1, dupla ou grupo)">
-              <input type="number" className="field" min="1" max="20" value={perComputer}
-                onChange={(e) => setPerComputer(Number(e.target.value))} />
+              <input type="number" className="field" min="1" max="20" value={displayedRatio}
+                onChange={(e) => { setDirty(true); setNeed(current => ({ ...current, needsStudentComputers: true })); setPerComputer(Number(e.target.value)); }} />
             </Field>
           )}
           actions={<button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" aria-expanded={resourcesOpen} aria-controls="booking-resources"
             onClick={() => setResourcesOpen(true)}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>}>
       <div className="overflow-hidden rounded-panel border border-line">
         <table className="w-full table-fixed text-left text-sm text-ink">
-          <caption className="sr-only">Recursos adicionais da reserva</caption>
+          <caption className="sr-only">Recursos da reserva</caption>
           <thead className="bg-canvas"><tr className="border-b border-line">
             <th scope="col" className="p-3 font-semibold">Recurso</th>
             <th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Quantidade</th>
             <th scope="col" className="w-14 px-1 py-3"><span className="sr-only">Ações</span></th>
           </tr></thead>
           <tbody className="divide-y divide-line bg-surface">
-            {resources.map(resource => <tr key={resource.resourceCatalogItemId}>
+            {[...resourceRows.entries()].map(([key, resource]) => <tr key={key}>
               <th scope="row" className="break-words p-3 font-medium">{resource.name}
-                <span className="mt-1 block text-xs font-normal text-muted-ink">{resource.category}</span>
+                <span className="mt-1 block text-xs font-normal text-muted-ink">{[resource.category, ...resource.sources].filter(Boolean).join(" · ")}</span>
               </th>
               <td className="px-2 py-3"><label><span className="sr-only">Quantidade de {resource.name}</span>
-                <input className="field min-h-11 w-full" type="number" required min={1} max={100000} step={1} value={resource.quantity || ""}
-                  onChange={event => setResources(current => current.map(item => item.resourceCatalogItemId === resource.resourceCatalogItemId
-                    ? { ...item, quantity: Number(event.target.value) } : item))} />
+                <input className="field min-h-11 w-full" type="number" required min={resource.minimum || 1} max={100000} step={1} value={quantityDraft?.key === key ? quantityDraft.value : resource.quantity || ""}
+                  readOnly={resource.minimum > 0 && !resourceCatalog.some(item => item.id === resource.id && item.active) && !resources.some(item => item.resourceCatalogItemId === resource.id)}
+                  onChange={event => {
+                    setQuantityDraft({ key, value: event.target.value });
+                    changeResourceQuantity(resource, Number(event.target.value));
+                  }} onBlur={() => setQuantityDraft(null)} />
+                {resource.minimum > 0 && <span className="mt-1 block text-xs text-muted-ink">Mín. {resource.minimum}</span>}
               </label></td>
-              <td className="px-1 py-3"><button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover ${resource.name}`}
-                onClick={() => { setDirty(true); setResources(current => current.filter(item => item.resourceCatalogItemId !== resource.resourceCatalogItemId)); }}><Trash2 size={18} aria-hidden="true" /></button></td>
+              <td className="px-1 py-3">{resource.minimum === 0 && <button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover ${resource.name}`}
+                onClick={() => { setDirty(true); setResources(current => current.filter(item => item.resourceCatalogItemId !== resource.id)); }}><Trash2 size={18} aria-hidden="true" /></button>}</td>
             </tr>)}
-            {!resources.length && <tr><td colSpan={3} className="p-3 text-muted-ink">Nenhum recurso adicionado.</td></tr>}
+            {!resourceRows.size && <tr><td colSpan={3} className="p-3 text-muted-ink">Nenhum recurso adicionado.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -528,30 +573,19 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
           : <SearchCombobox label="Buscar equipamento ou recurso" value="" showAllOnFocus
             placeholder="Nome ou categoria do recurso" clearLabel="Limpar busca de recurso"
             resultsLabel="Equipamentos e recursos encontrados" emptyMessage="Nenhum equipamento ou recurso encontrado."
-            options={resourceCatalog.filter(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id))
+            options={resourceCatalog.filter(item => item.active && !resourceRows.has(String(item.id)))
               .map(item => ({ id: String(item.id), displayName: `${item.name} · ${item.category}` }))}
             onChange={value => {
-              const item = resourceCatalog.find(item => String(item.id) === value && item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id));
+              const item = resourceCatalog.find(item => String(item.id) === value && item.active && !resourceRows.has(String(item.id)));
               if (item) { setDirty(true); setResources(current => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]); setResourcesOpen(false); }
             }} />}
-        {!resourceCatalogBusy && !resourceCatalogError && !resourceCatalog.some(item => item.active && !resources.some(resource => resource.resourceCatalogItemId === item.id)) &&
+        {!resourceCatalogBusy && !resourceCatalogError && !resourceCatalog.some(item => item.active && !resourceRows.has(String(item.id))) &&
           <p className="muted">Nenhum outro equipamento ou recurso disponível no catálogo.</p>}
       </div>
       </Modal>}
         </NeedFields>
       </div>
       </div>
-      </details>
-      <details><summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-muted-ink">Informações adicionais</summary>
-      <Field label="Link do plano de ensino (opcional)">
-        <input
-          type="url"
-          className="field"
-          placeholder="https://..."
-          value={lessonPlanLink}
-          onChange={(e) => setLessonPlanLink(e.target.value)}
-        />
-      </Field>
       </details>
       </section>
       <div className="sticky bottom-0 z-10 space-y-2 border-t border-line bg-surface py-3">
