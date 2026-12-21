@@ -15,6 +15,7 @@ import { useData } from "../lib/data";
 import { post, put, read } from "../lib/api";
 import { RoomInventoryFields } from "../components/RoomInventoryFields";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { OperatingShiftEditor } from "../components/OperatingShiftEditor";
 import { ResourceCatalogManager } from "../components/ResourceCatalogManager";
 import { defaultOperatingShifts, type OfferedShift } from "../lib/operatingShifts";
 import { indicatorPath, isBottleneck, isSemesterIndicators, type SemesterIndicators } from "../lib/occupancyIndicators";
@@ -80,6 +81,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
   }, [filtersOpen]);
   const [semesterId, setSemesterId] = useState("");
+  const [operatingShiftsOpen, setOperatingShiftsOpen] = useState(false);
   const [editSemesterId, setEditSemesterId] = useState("");
   const [editShifts, setEditShifts] = useState<OfferedShift[] | null>(null);
   const [editShiftsError, setEditShiftsError] = useState("");
@@ -294,11 +296,17 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       <Title
         title="Ambientes"
         action={admin ? <>
+            <button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setOperatingShiftsOpen(true)}>
+              Turnos oferecidos
+            </button>
             <button className="btn-primary" disabled={opening} onClick={() => void open()}>
               <Plus size={17} /> Novo ambiente
             </button>
           </> : undefined}
       />
+      {admin && operatingShiftsOpen && <Modal title="Turnos oferecidos" onClose={() => setOperatingShiftsOpen(false)}>
+        <OperatingShiftEditor semesterId={semesterId ? Number(semesterId) : undefined} onSaved={() => setIndicatorRefresh(value => value + 1)} />
+      </Modal>}
       <div className="grid gap-3 sm:grid-cols-3 mb-5">
         <MetricCard label="Ambientes cadastrados" value={data.rooms.length} detail="Todos os tipos retornados pela API" icon={DoorOpen} />
         <MetricCard label="Ativos" value={data.rooms.filter((room) => room.active).length} detail="Situação cadastral" tone="emerald" />

@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { read } from "../lib/api";
 import { useData } from "../lib/data";
 import { comparisonPath, indicatorErrorMessage, indicatorPath, isSemesterIndicators, orderedRooms, settleCurrent, shiftDistribution, variationPoints,
   type RoomIndicator, type SemesterComparison, type SemesterIndicators } from "../lib/occupancyIndicators";
 import { dateBR, localDate, roomKind } from "../lib/utils";
 import { Busy, Card, Field, FilterBar, MetricCard, Modal, Notice, SectionHeading } from "./UI";
-import { OperatingShiftEditor } from "./OperatingShiftEditor";
 import { OccupancyBar } from "./OccupancyBar";
+import { InfoTooltip } from "./InfoTooltip";
 
 const hours = (value: number | null) => value === null ? "Não comprovada" :
   `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value)} h`;
@@ -14,13 +15,20 @@ const percent = (value: number | null) => value === null ? "Indeterminado" :
   `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value)}%`;
 const provenPercent = (capacity: number | null, value: number | null) => percent(capacity === null || capacity <= 0 || value === null || !Number.isFinite(value) ? null : value);
 const status = { Bottleneck: "Alta ocupação", Opportunity: "Baixa ocupação", Intermediate: "Ocupação moderada", Unknown: "Faltam dados para calcular" };
-const needsAttention = (room: RoomIndicator) => room.capacityHours === null || room.unclassifiedOccupations > 0 || room.conflictPairs > 0 || room.warnings.length > 0;
+function roomAlerts(room: RoomIndicator) {
+  return [...new Set([
+    ...(room.capacityHours === null ? ["Capacidade não comprovada"] : []),
+    ...(room.conflictPairs > 0 && !room.warnings.some(warning => warning.includes("sobrepostas")) ? [`Conflitos de ocupação: ${room.conflictPairs}`] : []),
+    ...(room.unclassifiedOccupations > 0 && !room.warnings.some(warning => warning.includes("sem turno")) ? [`Ocupações sem turno identificado: ${room.unclassifiedOccupations}`] : []),
+    ...room.warnings,
+  ])];
+}
 
 function Summary({ report, semesterName }: { report: SemesterIndicators; semesterName?: string }) {
   const cards: { label: string; value: string; detail?: string; tone: "blue" | "violet" | "amber" | "emerald" | "rose" | "slate" }[] = [
     { label: "Ocupação do semestre", value: report.capacityHours === null || report.capacityHours <= 0 || report.occupancyPercent === null || !Number.isFinite(report.occupancyPercent) ? "Faltam dados" : percent(report.occupancyPercent), detail: "Parte das horas oferecidas que está ocupada", tone: "blue" },
+    { label: "Horas ocupadas", value: hours(report.physicalOccupiedHours), detail: "Horas físicas registradas", tone: "blue" },
     { label: "Horas sem reserva", value: report.capacityHours === null || report.availableHours === null ? "Faltam dados" : hours(report.availableHours), detail: "Consulte a agenda para confirmar datas e horários", tone: "blue" },
-    { label: "Ambientes com pendências", value: String(report.rooms.filter(needsAttention).length), detail: `De ${report.rooms.length} ambientes analisados`, tone: "blue" },
   ];
   return <section aria-label="Resumo do semestre" className="space-y-3">
     <h2 className="sr-only">{`Ocupação do semestre${semesterName ? ` · ${semesterName}` : ""}`}</h2>
@@ -33,19 +41,46 @@ function Summary({ report, semesterName }: { report: SemesterIndicators; semeste
   </section>;
 }
 
-function RoomLine({ room, code, onTimeline }: { room: RoomIndicator; code?: string | null; onTimeline: (roomId: number) => void }) {
+function RoomLine({ room, code, onTimeline, semesterId, userId }: { room: RoomIndicator; code?: string | null; onTimeline: (roomId: number) => void; semesterId: number; userId: string }) {
   const known = room.capacityHours !== null && room.capacityHours > 0 && room.occupancyPercent !== null && Number.isFinite(room.occupancyPercent);
+  const alerts = roomAlerts(room);
+  const signature = alerts.length ? JSON.stringify([...alerts].sort()) : "";
+  const storageKey = `salagest-room-alert:${userId}:${semesterId}:${room.roomId}`;
+  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(storageKey) ?? "");
+  const detailsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (dismissed && dismissed !== signature) {
+      sessionStorage.removeItem(storageKey);
+      setDismissed("");
+    }
+  }, [dismissed, signature, storageKey]);
+  function dismissAlert() {
+    sessionStorage.setItem(storageKey, signature);
+    setDismissed(signature);
+    detailsRef.current?.focus();
+  }
   return <article className="border-b border-line py-4 space-y-3 last:border-b-0">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0"><h3 className="font-semibold text-ink [overflow-wrap:anywhere]">{code ? `${code} · ` : ""}{room.roomName}</h3><p className="text-sm text-muted-ink">{roomKind(room.kind)}</p></div>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1">
+          <h3 className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">{code ? `${code} · ` : ""}{room.roomName}</h3>
+          {signature && dismissed !== signature && <span className="inline-flex items-center gap-1">
+            <InfoTooltip label={`Pendências de ${room.roomName}`} variant="warning">
+              <span className="space-y-1">{alerts.map(alert => <span key={alert} className="block">{alert}</span>)}</span>
+            </InfoTooltip>
+            <button type="button" aria-label={`Ocultar alerta de ${room.roomName}`} className="btn-quiet inline-flex min-h-10 min-w-10 items-center justify-center !p-1" onClick={dismissAlert}><X size={16} aria-hidden="true" /></button>
+          </span>}
+        </div>
+        <p className="text-sm text-muted-ink">{roomKind(room.kind)}</p>
+      </div>
       <span className="pill bg-canvas text-ink">{known ? `${percent(room.occupancyPercent)} · ${status[room.classification]}` : "Faltam dados para calcular"}</span>
     </div>
     <OccupancyBar room={room} />
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-muted-ink">{known ? `${hours(room.availableHours)} sem reserva no semestre` : "Revise os turnos e o calendário deste ambiente."}</p>
+    <div className={`flex flex-wrap items-center gap-3 ${known ? "justify-between" : "justify-end"}`}>
+      {known && <p className="text-sm text-muted-ink">{hours(room.availableHours)} sem reserva no semestre</p>}
       <button type="button" className="btn-secondary" onClick={() => onTimeline(room.roomId)}>Ver agenda</button>
     </div>
-    <details className="text-sm"><summary className="cursor-pointer min-h-11 py-3 font-semibold text-muted-ink">Ver detalhes do ambiente</summary>
+    <details className="text-sm"><summary ref={detailsRef} className="cursor-pointer min-h-11 py-3 font-semibold text-muted-ink">Ver detalhes do ambiente</summary>
       <div className="space-y-3 pt-2"><RoomDetails room={room} showShifts={false} /></div>
     </details>
   </article>;
@@ -63,7 +98,7 @@ export function RoomDetails({ room, onTimeline, showShifts = true }: { room: Roo
       {room.occupiedEligibleDays != null && <span>Dias ocupados elegíveis: {room.occupiedEligibleDays}</span>}
       {room.unoccupiedSlots !== undefined && room.unoccupiedSlots !== null && <span>Turnos livres: {room.unoccupiedSlots}</span>}
       {room.outsideCapacityHours !== null && room.outsideCapacityHours > 0 && <span>Fora da capacidade letiva: {hours(room.outsideCapacityHours)}</span>}
-      {room.unclassifiedOccupations > 0 && <span>{room.unclassifiedOccupations} ocupação(ões) sem turno classificável</span>}
+      {roomAlerts(room).map(alert => <span key={alert}>{alert}</span>)}
       {onTimeline && <button type="button" className="text-skybrand-700 font-semibold underline focus-visible:outline focus-visible:outline-2" onClick={() => onTimeline(room.roomId)}>Ver cronograma</button>}
     </div>
     {showShifts && room.shifts.length > 0 && <div className="mt-2 grid gap-2 sm:grid-cols-3" aria-label={`Ocupação por turno de ${room.roomName}`}>
@@ -75,30 +110,18 @@ export function RoomDetails({ room, onTimeline, showShifts = true }: { room: Roo
   </>;
 }
 
-export function OccupancyView({ report, onTimeline, roomCodes = {}, semesterName, onConfigure }: { report: SemesterIndicators; onTimeline: (roomId: number) => void; onOpportunity?: (roomId: number) => void; roomCodes?: Record<number, string | null | undefined>; semesterName?: string; onConfigure?: (roomId: number) => void }) {
+export function OccupancyView({ report, onTimeline, roomCodes = {}, semesterName, userId = "" }: { report: SemesterIndicators; onTimeline: (roomId: number) => void; onOpportunity?: (roomId: number) => void; roomCodes?: Record<number, string | null | undefined>; semesterName?: string; userId?: string }) {
   const rooms = orderedRooms(report.rooms);
   const shifts = shiftDistribution(report);
   const maxShiftHours = Math.max(1, ...shifts.map((shift) => shift.occupied));
   const maxMonthHours = Math.max(1, ...report.months.map((month) => month.physicalOccupiedHours));
-  const pending = rooms.filter(needsAttention);
   return <div className="space-y-5">
     <Summary report={report} semesterName={semesterName} />
-    {(pending.length > 0 || report.warnings.length > 0) && <Card className="p-4 sm:p-5 space-y-3">
-      <h2 className="section-title">Precisa de atenção</h2>
-      {pending.map((room) => <div key={room.roomId} className="border-t border-line pt-3 text-sm space-y-2">
-        <p className="font-semibold text-ink">{room.roomName}</p>
-        {room.conflictPairs > 0 && <p className="text-ink">{room.conflictPairs} par(es) de ocupações com conflito. Confira a agenda.</p>}
-        {room.capacityHours === null && <p className="text-muted-ink">Faltam dados para calcular a ocupação. Revise os turnos e o calendário.</p>}
-        {room.unclassifiedOccupations > 0 && <p className="text-muted-ink">{room.unclassifiedOccupations} ocupação(ões) sem turno identificado.</p>}
-        {room.warnings.map((warning) => <p key={warning} className="text-muted-ink">{warning}</p>)}
-        <div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" onClick={() => onTimeline(room.roomId)}>Ver agenda</button>
-          {room.capacityHours === null && onConfigure && <button type="button" className="btn-secondary" onClick={() => onConfigure(room.roomId)}>Configurar turnos</button>}</div>
-      </div>)}
-      {report.warnings.map((warning) => <p key={warning} className="text-sm text-muted-ink">{warning}</p>)}
-    </Card>}
     <Card className="p-4 sm:p-5"><h2 className="section-title">Ambientes</h2>
       <p className="text-sm text-muted-ink mt-1">Ocupação no semestre selecionado. Consulte a agenda para escolher um horário.</p>
-      <div className="mt-2">{rooms.length ? rooms.map((room) => <RoomLine key={room.roomId} room={room} code={roomCodes[room.roomId]} onTimeline={onTimeline} />) : <p className="text-sm text-muted-ink py-4">Nenhum ambiente para exibir.</p>}</div>
+      <div role={rooms.length >= 5 ? "region" : undefined} aria-label={rooms.length >= 5 ? "Lista de ambientes" : undefined}
+        tabIndex={rooms.length >= 5 ? 0 : undefined} className={`mt-2 ${rooms.length >= 5 ? "max-h-[min(70dvh,36rem)] overflow-y-auto pr-2 rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" : ""}`}>
+        {rooms.length ? rooms.map((room) => <RoomLine key={`${report.semesterId}:${room.roomId}`} room={room} code={roomCodes[room.roomId]} onTimeline={onTimeline} semesterId={report.semesterId} userId={userId} />) : <p className="text-sm text-muted-ink py-4">Nenhum ambiente para exibir.</p>}</div>
     </Card>
     <details className="card p-4 sm:p-5">
       <summary className="cursor-pointer min-h-11 py-3 font-semibold text-ink">Mais detalhes do semestre</summary>
@@ -110,6 +133,7 @@ export function OccupancyView({ report, onTimeline, roomCodes = {}, semesterName
           </dl><p className="muted mt-3">Reservas em datas passadas não comprovam aulas realizadas. Datas sem ocupação não incluem dias indisponíveis ou turnos não ofertados.</p>
         </Card>
         <Card className="p-5 space-y-2 text-sm text-muted-ink"><h3 className="section-title">Detalhes do cálculo</h3>
+          {report.warnings.map(warning => <p key={warning}>{warning}</p>)}
           <p>Horas ocupadas registradas: {hours(report.physicalOccupiedHours)}.</p>
           <p>Horas oferecidas: {hours(report.capacityHours)}. Horas sem reserva: {hours(report.availableHours)}.</p>
           <p>Dias-ambiente ocupados: {report.occupiedRoomDays ?? "Não informado"}. Dias-ambiente somam datas distintas por ambiente.</p>
@@ -159,11 +183,9 @@ export function ComparisonView({ first, second, firstName, secondName }: Semeste
   </Card>;
 }
 
-export function ManagerDashboard({ onTimeline, onOpportunity, onExport, onAgenda, admin = false }: { onTimeline: (semesterId: number, roomId: number) => void; onOpportunity: (semesterId: number, roomId: number) => void; onExport: (semesterId: number, secondSemesterId: number | null, roomId: number | null) => void; onAgenda?: () => void; admin?: boolean }) {
+export function ManagerDashboard({ onTimeline, onOpportunity, userId = "" }: { onTimeline: (semesterId: number, roomId: number) => void; onOpportunity: (semesterId: number, roomId: number) => void; onExport: (semesterId: number, secondSemesterId: number | null, roomId: number | null) => void; onAgenda?: () => void; admin?: boolean; userId?: string }) {
   const { data, revision } = useData();
-  const [configuring, setConfiguring] = useState(false);
-  const [configurationRoomId, setConfigurationRoomId] = useState("");
-  const [indicatorRevision, setIndicatorRevision] = useState(0);
+  const [comparisonOpen, setComparisonOpen] = useState(false);
   const [semesterId, setSemesterId] = useState("");
   const [roomId, setRoomId] = useState("");
   const [secondId, setSecondId] = useState("");
@@ -186,8 +208,8 @@ export function ManagerDashboard({ onTimeline, onOpportunity, onExport, onAgenda
       setSemesterId(String((data.semesters.find((s) => s.startDate <= today && today <= s.endDate) ?? data.semesters[0]).id));
     }
   }, [data.semesters, semesterId]);
-  const key = `${semesterId}|${roomId}|${revision}|${indicatorRevision}`;
-  const compareKey = `${semesterId}|${secondId}|${roomId}|${revision}|${indicatorRevision}`;
+  const key = `${semesterId}|${roomId}|${revision}`;
+  const compareKey = `${semesterId}|${secondId}|${roomId}|${revision}`;
   useEffect(() => {
     let active = true;
     if (!semesterId) return;
@@ -201,7 +223,7 @@ export function ManagerDashboard({ onTimeline, onOpportunity, onExport, onAgenda
   }, [key, semesterId, roomId]);
   useEffect(() => {
     let active = true;
-    if (!semesterId || !secondId || semesterId === secondId) return;
+    if (!comparisonOpen || !semesterId || !secondId || semesterId === secondId) return;
     setCompareLoading(true); setCompareError(""); setComparison(null); setComparedKey("");
     const request = read<unknown>(comparisonPath(Number(semesterId), Number(secondId), roomId ? Number(roomId) : undefined))
       .then((value) => { const result = value as SemesterComparison; if (!result || !isSemesterIndicators(result.first) || !isSemesterIndicators(result.second)) throw new Error("A API retornou uma comparação incompleta."); return result; });
@@ -209,19 +231,10 @@ export function ManagerDashboard({ onTimeline, onOpportunity, onExport, onAgenda
       (value) => { setComparison(value); setComparedKey(compareKey); },
       (reason) => setCompareError(indicatorErrorMessage(reason)), () => setCompareLoading(false));
     return () => { active = false; };
-  }, [compareKey, semesterId, secondId, roomId]);
+  }, [comparisonOpen, compareKey, semesterId, secondId, roomId]);
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold tracking-tight text-ink">Visão Geral</h1>
-      <div className="flex flex-wrap gap-2">
-        {onAgenda && <button type="button" className="btn-primary" onClick={onAgenda}>Ver agenda</button>}
-        <button type="button" className="btn-secondary" disabled={!semesterId} onClick={() => onExport(Number(semesterId), secondId ? Number(secondId) : null, roomId ? Number(roomId) : null)}>Exportar relatórios</button>
-      </div>
-    </div>
-    <FilterBar actions={<>
-      <button type="button" className="btn-quiet" disabled={!semesterId || loading} onClick={() => setIndicatorRevision((value) => value + 1)}>Atualizar</button>
-
-    </>}>
+    <h1 className="text-2xl font-bold tracking-tight text-ink">Visão Geral</h1>
+    <FilterBar actions={<button type="button" className="btn-secondary ml-auto" aria-haspopup="dialog" disabled={!semesterId || data.semesters.length < 2} onClick={() => setComparisonOpen(true)}>Comparar semestres</button>}>
       <Field label="Semestre"><select className="field" value={semesterId} onChange={(e) => { setSemesterId(e.target.value); if (e.target.value === secondId) setSecondId(""); }}>
         <option value="">Selecione</option>{data.semesters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select></Field>
@@ -229,26 +242,24 @@ export function ManagerDashboard({ onTimeline, onOpportunity, onExport, onAgenda
         <option value="">Todos</option>{data.rooms.map((r) => <option key={r.id} value={r.id}>{r.code ? `${r.code} · ` : ""}{r.name}</option>)}
       </select></Field>
     </FilterBar>
-    {admin && configuring && semesterId && <Modal title="Turnos oferecidos por ambiente" onClose={() => setConfiguring(false)}>
-      <OperatingShiftEditor key={semesterId} semesterId={Number(semesterId)} roomId={configurationRoomId} onSaved={() => setIndicatorRevision((value) => value + 1)} />
-    </Modal>}
     {error && <Notice type="error" message={error} />}
     {loading && <Busy />}
-    {report && loadedKey === key && !loading && !error && <OccupancyView report={report} onConfigure={admin ? (selectedRoom) => { setConfigurationRoomId(String(selectedRoom)); setConfiguring(true); } : undefined}
+    {report && loadedKey === key && !loading && !error && <OccupancyView report={report} userId={userId}
       semesterName={data.semesters.find((semester) => String(semester.id) === semesterId)?.name}
       roomCodes={Object.fromEntries(data.rooms.map((room) => [room.id, room.code]))}
       onTimeline={(selectedRoom) => onTimeline(Number(semesterId), selectedRoom)} onOpportunity={(selectedRoom) => onOpportunity(Number(semesterId), selectedRoom)} />}
-    <details className="card p-4 sm:p-5"><summary className="cursor-pointer min-h-11 py-3 font-semibold text-ink">Comparar semestres</summary>
-    <div className="pt-3"><Field label="Comparar com outro semestre"><select className="field" value={secondId} onChange={(e) => setSecondId(e.target.value)}>
+    {comparisonOpen && <Modal title="Comparar semestres" width="max-w-3xl" onClose={() => setComparisonOpen(false)}>
+    <div className="space-y-4">
+    <p className="text-sm text-muted-ink">Semestre de referência: <strong className="text-ink">{data.semesters.find((s) => String(s.id) === semesterId)?.name}</strong></p>
+    <Field label="Comparar com"><select className="field" value={secondId} onChange={(e) => setSecondId(e.target.value)}>
       <option value="">Selecione</option>{data.semesters.filter((s) => String(s.id) !== semesterId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-    </select></Field></div>
+    </select></Field>
     {secondId && compareLoading && <Busy />}
     {secondId && compareError && <Notice type="error" message={compareError} />}
     {secondId && comparison && comparedKey === compareKey && !compareLoading && !compareError && <ComparisonView {...comparison}
       firstName={data.semesters.find((s) => String(s.id) === semesterId)?.name ?? semesterId}
       secondName={data.semesters.find((s) => String(s.id) === secondId)?.name ?? secondId} />}
-    {!secondId && <p className="text-sm text-muted-ink mt-3">{data.semesters.length < 2 ? "Não há outro semestre cadastrado para comparar." : "Selecione outro semestre para comparar."}</p>}
-    </details>
-    {admin && <details className="card p-4 sm:p-5"><summary className="cursor-pointer min-h-11 py-3 font-semibold text-ink">Configurações</summary><button type="button" className="btn-secondary mt-3" disabled={!semesterId} onClick={() => { setConfigurationRoomId(roomId); setConfiguring(true); }}>Configurar turnos oferecidos</button></details>}
+    </div>
+    </Modal>}
   </div>;
 }

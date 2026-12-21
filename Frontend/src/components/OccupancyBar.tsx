@@ -8,13 +8,13 @@ export function OccupancyBar({ room }: { room: RoomIndicator }) {
   const tooltipId = useId();
   const bar = stackedOccupation(room);
   if (!bar) return <p className="text-sm text-muted-ink">Distribuição sem base comprovada de capacidade.</p>;
-  const summary = [...bar.segments.map((segment) => `${segment.name}: ${number(segment.percent)} pontos percentuais`),
-    `Livre: ${number(bar.freePercent)}%`].join("; ");
+  const summary = [...bar.segments.map((segment) => `${segment.name}: ${number(segment.hours)} h`),
+    `Livre: ${number(room.availableHours!)} h`].join("; ");
   const shift = room.shifts.find(item => item.shiftId === active);
   const show = (id: number) => ({ onMouseEnter: () => setActive(id), onFocus: () => setActive(id), onBlur: () => setActive(null), onClick: () => setActive(id), "aria-describedby": active === id ? tooltipId : undefined });
   return <div className="relative space-y-3" onMouseLeave={event => { if (!event.currentTarget.contains(document.activeElement)) setActive(null); }} onKeyDown={event => { if (event.key === "Escape") setActive(null); }}>
-    {shift && <div id={tooltipId} role="tooltip" className="absolute bottom-full left-0 z-20 w-full max-w-sm rounded-lg border border-line bg-surface p-3 text-sm text-ink shadow-lg">
-      <p className="font-semibold">{shift.shiftName} · Taxa individual: {shift.capacityHours !== null && shift.capacityHours > 0 && shift.occupancyPercent !== null ? `${number(shift.occupancyPercent)}%` : "Não informada"}</p>
+    {shift && <div id={tooltipId} role="tooltip" className="pointer-events-none absolute left-0 top-0 z-20 w-full max-w-sm rounded-lg border border-line bg-surface p-3 text-sm text-ink shadow-lg">
+      <p className="font-semibold">{shift.shiftName} · Ocupação: {shift.capacityHours !== null && shift.capacityHours > 0 && shift.occupancyPercent !== null ? `${number(shift.occupancyPercent)}%` : "Não informada"}</p>
       <p className="mt-1">{number(shift.occupiedHours)} h ocupadas · {shift.availableHours === null ? "Horas disponíveis não informadas" : `${number(shift.availableHours)} h disponíveis`}</p>
     </div>}
     <div role="group" aria-label={`${room.roomName} · ${summary}`} className="flex min-h-6 overflow-hidden rounded-full border border-line">
@@ -25,9 +25,9 @@ export function OccupancyBar({ room }: { room: RoomIndicator }) {
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-ink" aria-label="Distribuição na capacidade total">
       {bar.segments.map((segment) => <li key={segment.id}><button type="button" {...show(segment.id)} className="flex min-h-11 items-center gap-2 rounded px-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
         <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: shiftColor(segment.name) }} />
-        {segment.name}: {number(segment.percent)} p.p. · {number(segment.hours)} h
+        {segment.name}: {number(segment.hours)} h
       </button></li>)}
-      <li className="flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 rounded-sm border border-line" style={{ backgroundColor: "var(--color-shift-free)" }} />Livre: {number(bar.freePercent)}%</li>
+      <li className="flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 rounded-sm border border-line" style={{ backgroundColor: "var(--color-shift-free)" }} />Livre: {number(room.availableHours!)} h</li>
     </ul>
   </div>;
 }
