@@ -549,7 +549,10 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
           ) : page === "schedules" && admin ? (
             <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
-            <SemesterPlanning user={user} reloadAgenda={reloadAgenda} onOpen={(target) => open(target)} />
+            <SemesterPlanning user={user} reloadAgenda={reloadAgenda} onOpen={(target, bookingId) => {
+              open(target);
+              if (target === "bookings" && bookingId != null) setRelated({ page: "bookings", id: bookingId });
+            }} />
           ) : page === "bookings" ? (
             <Bookings user={user} reloadAgenda={reloadAgenda}
               focusId={related?.page === "bookings" ? related.id : null} />

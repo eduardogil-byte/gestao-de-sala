@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, History as HistoryIcon, ListChecks, SlidersHorizontal, Undo2, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Check, ChevronDown, History as HistoryIcon, ListChecks, Undo2, X } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { dateBR, localDate, resultMessage } from "../lib/utils";
 import { dateLabel, formatNumber, preparationIssues, useClassUnits, useSemesterAgenda, type PlanningTab, type PlanningTarget } from "../components/planning/data";
 import { PreparationTab } from "../components/planning/PreparationTab";
 import { ReservationsTab } from "../components/planning/ReservationsTab";
+import { usePlanningFilters } from "../components/planning/usePlanningFilters";
 import { PlanningComposer, ProposalRejectionReason, type PlanningEdit } from "../components/planning/PlanningComposer";
 import { Badge, Field, Modal, useConfirmation } from "../components/UI";
 import type { Semester, User } from "../types";
@@ -98,7 +99,7 @@ function ProposalDetailsSummary({ item, context }: { item: Proposal; context?: {
   </>;
 }
 
-type PageProps = { user: User; reloadAgenda: () => Promise<void>; onOpen?: (target: PlanningTarget) => void };
+type PageProps = { user: User; reloadAgenda: () => Promise<void>; onOpen?: (target: PlanningTarget, bookingId?: number) => void };
 
 export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
   const { data } = useData();
@@ -162,39 +163,6 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
   const [composerVisible, setComposerVisible] = useState(false);
   const planningList = useRef<HTMLDetailsElement>(null);
   const [composerVersion, setComposerVersion] = useState(0);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersRef = useRef<HTMLDivElement>(null);
-  const filtersButtonRef = useRef<HTMLButtonElement>(null);
-  const [filtersPosition, setFiltersPosition] = useState({ left: 12, top: 12 });
-  useLayoutEffect(() => {
-    if (!filtersOpen) return;
-    const place = () => {
-      const button = filtersButtonRef.current!.getBoundingClientRect();
-      const panel = filtersRef.current!.getBoundingClientRect();
-      setFiltersPosition({
-        left: Math.max(12, Math.min(button.right - panel.width, window.innerWidth - panel.width - 12)),
-        top: Math.max(12, Math.min(button.bottom + 8, window.innerHeight - panel.height - 12)),
-      });
-    };
-    place();
-    filtersRef.current?.querySelector("select")?.focus();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
-  }, [filtersOpen]);
-  useEffect(() => {
-    if (!filtersOpen) return;
-    const outside = (event: Event) => {
-      if (!filtersRef.current?.contains(event.target as Node) && !filtersButtonRef.current?.contains(event.target as Node)) setFiltersOpen(false);
-    };
-    const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); setFiltersOpen(false); filtersButtonRef.current?.focus(); }
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("focusin", outside);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("focusin", outside); document.removeEventListener("keydown", escape); };
-  }, [filtersOpen]);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [detailError, setDetailError] = useState("");
   const [returning, setReturning] = useState<{ proposalId: number; name: string; reason: string } | null>(null);
@@ -460,13 +428,17 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
     onClick={() => void beginPlanning()}>Criar planejamento</button>;
 
   const filterCount = [teacherFilter, classFilter, roomFilter, statusFilter].filter(Boolean).length;
-  const filtersPopover = filtersOpen && <div ref={filtersRef} id="planning-filters-panel" role="region" aria-label="Filtros dos planejamentos" style={filtersPosition}
-    className="planning-filters-popover fixed z-30 w-80 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain space-y-4 rounded-panel border border-line bg-surface p-4 text-ink shadow-soft"><div className="planning-modal-fields grid gap-4" role="group" aria-label="Filtros das propostas">
+  const { button: filtersButton, popover: filtersPopover } = usePlanningFilters({
+    id: "planning-filters-panel", label: "Filtros dos planejamentos", count: filterCount, enabled: ready && !!plan && tab === "reservations",
+    onClear: () => { setTeacherFilter(""); setClassFilter(""); setRoomFilter(""); setStatusFilter(""); },
+    onApply: () => { if (planningList.current) planningList.current.open = true; },
+    children: <>
     {admin && filter("Instrutor", teacherFilter, setTeacherFilter, "Todos", data.teachers.map((item) => [item.id, item.displayName]))}
     {filter("Turma", classFilter, setClassFilter, "Todas", data.classes.filter((item) => item.semesterId === semester.id).map((item) => [item.id, item.name]))}
     {filter("Ambiente", roomFilter, setRoomFilter, "Todos", data.rooms.map((item) => [item.id, item.name]))}
     {filter("Situação", statusFilter, setStatusFilter, "Todas", Object.entries(statusLabel).filter(([status]) => status !== "Retirada"))}
-    </div><div className="flex items-center justify-between gap-3 border-t border-line pt-3"><button type="button" className="btn-quiet" disabled={!filterCount} onClick={() => { setTeacherFilter(""); setClassFilter(""); setRoomFilter(""); setStatusFilter(""); }}>Limpar filtros</button><button type="button" className="btn-primary" onClick={() => { setFiltersOpen(false); if (planningList.current) planningList.current.open = true; filtersButtonRef.current?.focus(); }}>Concluir</button></div></div>;
+    </>,
+  });
   const proposalArea = <div className="planning-main-flow">
     {filtersPopover}
     {!(ready && plan) ? <section className="courses-panel planning-section">{unavailable}</section> : <>
@@ -490,7 +462,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
           {editingId && <button type="button" className="course-secondary" disabled={busy} onClick={clearForm}>Cancelar edição</button>}</div>
       </section>}
       <details className="courses-panel planning-section planning-list" ref={planningList} open>
-        <summary className="planning-list-heading"><span>{admin ? "Planejamentos para revisão" : "Meus planejamentos"}</span><button ref={filtersButtonRef} type="button" className="btn-secondary planning-filter-button" aria-expanded={filtersOpen} aria-controls="planning-filters-panel" onClick={event => { event.preventDefault(); event.stopPropagation(); setFiltersOpen(!filtersOpen); }}><SlidersHorizontal size={17} aria-hidden="true" />Filtros{filterCount > 0 && <span className="rounded-full bg-canvas px-2 py-0.5 text-xs text-ink">{filterCount}<span className="sr-only"> selecionados</span></span>}<ChevronDown size={16} aria-hidden="true" className={`transition-transform ${filtersOpen ? "rotate-180" : ""}`} /></button><ChevronDown size={20} aria-hidden="true" /></summary>
+        <summary className="planning-list-heading"><span>{admin ? "Planejamentos para revisão" : "Meus planejamentos"}</span>{filtersButton}<ChevronDown size={20} aria-hidden="true" /></summary>
         <div className={`planning-section-body sgp-proposals${admin ? " planning-review-scroll" : ""}`}
           role={admin ? "region" : undefined} aria-label={admin ? "Lista de planejamentos para revisão" : undefined} tabIndex={admin ? 0 : undefined}>
           {visible.length === 0 && <p className="planning-empty">{proposals.length ? "Nenhum planejamento neste filtro." : "Use Criar planejamento para começar."}</p>}
@@ -720,7 +692,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, tab, semesterSelec
     {loading && <p role="status" className="sr-only">Carregando planejamento...</p>}
     {!loading && !loaded && <button type="button" className="course-secondary sgp-retry" onClick={() => void load(semesterId)}>Tentar novamente</button>}
     {admin && panel("preparation", <PreparationTab semester={semester} user={user} units={units} issues={issues} onOpen={onOpen} />)}
-    {panel("reservations", <><ReservationsTab composerVisible={composerVisible} semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} onOpenBookings={onOpen && (() => onOpen("bookings"))}>
+    {panel("reservations", <><ReservationsTab composerVisible={composerVisible} semester={semester} user={user} occupations={agenda.items} loading={agenda.loading} onOpenBookings={onOpen && (id => onOpen("bookings", id))}>
       {proposalArea}{publicationArea}
     </ReservationsTab>{planHistory}</>)}
     {publicationPreview}

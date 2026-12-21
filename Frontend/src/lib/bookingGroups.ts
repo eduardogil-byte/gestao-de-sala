@@ -1,5 +1,12 @@
 // Agrupamento apenas visual: cada reserva continua com suas próprias ações.
-import type { Booking } from "../types";
+import type { Booking, Room } from "../types";
+
+export function currentBookingRooms(bookings: Booking[], rooms: Pick<Room, "id" | "name">[]) {
+  const names = bookings.flatMap(item => item.occurrences !== undefined
+    ? item.occurrences.filter(occurrence => !occurrence.cancelledAtUtc).map(occurrence => occurrence.roomName)
+    : item.approvedRoomId ? [rooms.find(room => room.id === item.approvedRoomId)?.name ?? "Sala registrada"] : []);
+  return [...new Set(names)].join(", ") || (bookings.some(item => item.status === "Aprovada") ? "Nenhuma data ativa" : "Nenhuma sala confirmada");
+}
 
 /** Reservas com a mesma atividade, instrutor, horário, sala e situação compartilham um cartão. */
 export const bookingGroupKey = (item: Booking) => JSON.stringify([item.classGroupId, item.curricularUnitId ?? null,
