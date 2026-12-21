@@ -89,15 +89,27 @@ function Activity({ item, onSelect, continuous = false, compact = false, standar
   const room = data.rooms.find((entry) => entry.id === item.roomId);
   const status = item.conflicts.length ? "Conflito" : item.bookingStatus && item.bookingStatus !== "Aprovada" ? statusText(item.bookingStatus) : item.isBorrowed ? "Empréstimo" : occupationStatusNames[item.status] ?? statusText(item.status);
   const confirmed = status === "Confirmada";
+  const startTime = item.startsAt.slice(11, 16);
+  const endTime = item.endsAt.slice(11, 16);
+  const accessibleLabel = [
+    confirmed ? "Ocupação confirmada" : status,
+    `${classGroup?.code ? `${classGroup.code} | ` : ""}${item.actualClassGroupName || classGroup?.name || "Turma não informada"}`,
+    item.roomName || "Ambiente não informado",
+    room?.location,
+    dateBR(item.date),
+    `das ${startTime} às ${endTime}`,
+    item.curricularUnitName?.trim(),
+    item.curricularCapabilityDescription?.trim(),
+  ].filter(Boolean).join(", ");
   if (continuous) return <button type="button" onClick={() => onSelect(item)}
-    aria-label={`Detalhes: ${item.actualClassGroupName}, ${item.roomName}, ${dateBR(item.date)}`}
+    aria-label={`Detalhes: ${accessibleLabel}`}
     className="h-full min-h-11 w-full rounded-control hover:bg-skybrand-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-skybrand-500"><span className="sr-only">Ver detalhes</span></button>;
   return <button type="button" onClick={() => onSelect(item)}
-    aria-label={`Detalhes: ${confirmed ? "Ocupação confirmada" : status}, ${classGroup?.code ? `${classGroup.code} | ` : ""}${item.actualClassGroupName ?? "Turma não informada"}, ${item.roomName}${room?.location ? `, ${room.location}` : ""}, ${dateBR(item.date)}`}
+    aria-label={`Detalhes: ${accessibleLabel}`}
     title={[item.actualClassGroupName ?? classGroup?.name, item.roomName].filter(Boolean).join(" – ")}
     className={`instructor-activity instructor-activity-container block min-h-11 w-full rounded-control border border-l-2 border-line bg-canvas p-2.5 text-left text-sm leading-5 text-ink [overflow-wrap:anywhere] transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${item.conflicts.length ? "border-l-rose-500" : special(item) ? "border-l-amber-500" : "border-l-skybrand-500"}`}>
     <InstructorActivityLabel item={item} classLabel={item.actualClassGroupName || classGroup?.name || classGroup?.code || undefined} />
-    {!compact && <span className="block text-xs text-muted-ink">{item.shiftName || "Turno não identificado"} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span>}
+    {!compact && <span className="block text-xs text-muted-ink">{item.shiftName || "Turno não identificado"} · {startTime}–{endTime}</span>}
     {standardStatuses ? <OccupationCardStatuses item={item} /> : <>
       {!confirmed && <span className="mt-1 inline-block rounded border border-line bg-surface px-1.5 text-xs font-medium">{status}</span>}
       {item.isBorrowed && status !== "Empréstimo" && <span className="block text-xs font-medium">Empréstimo</span>}
