@@ -17,7 +17,9 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
   };
   try {
     await reset();
-    assert.equal(await evaluate("adminTest.calls.some(c => c.path.includes('/occupancy-indicators/'))"), false);
+    await waitFor("adminTest.calls.some(c => c.path === '/api/occupancy-indicators/semesters/2')");
+    assert.deepEqual(await evaluate(`['Semestre','Semestre da análise'].map(label =>
+      [...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === label).querySelector('select').value)`), ["2", "2"]);
     await evaluate("adminTest.select('Semestre da análise', '1')");
     await waitFor("document.body.innerText.includes('Capacidade') && document.body.innerText.includes('Indeterminado')");
     assert.equal(await evaluate("adminTest.calls.some(c => c.path === '/api/occupancy-indicators/semesters/1')"), true);
@@ -28,8 +30,8 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
       adminTest.select('Comparar com', '2')`);
     await waitFor("document.body.innerText.includes('Comparação entre semestres')");
     assert.equal(await evaluate("document.body.innerText.includes('Não comprovada')"), true);
-    await waitFor("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Exportar esta análise')");
-    await evaluate("adminTest.click('Exportar esta análise')");
+    await waitFor("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Usar filtros na exportação')");
+    await evaluate("adminTest.click('Usar filtros na exportação')");
     assert.deepEqual(await evaluate(`['Relatório','Primeiro semestre','Segundo semestre','Ambiente (opcional)'].map(label =>
       [...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === label).querySelector('select').value)`),
       ["Comparacao", "1", "2", "10"]);
@@ -44,6 +46,7 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
 
     await reset();
     await evaluate("adminTest.select('Relatório', 'Ocupacoes')");
+    await evaluate("adminTest.select('Semestre (opcional)', '')");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Exportar Excel')?.disabled"), true);
     await evaluate("adminTest.input('Data inicial', '2027-03-31'); adminTest.input('Data final', '2027-03-01')");
     await waitFor("document.body.innerText.includes('A data final deve ser')");
@@ -76,7 +79,7 @@ test("relatórios consultam dados oficiais e exportam apenas com filtros válido
 
     await reset();
     await evaluate("adminTest.select('Relatório', 'Ambientes')");
-    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Exportar Excel')?.disabled"), true);
+    await waitFor("[...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Exportar Excel' && !b.disabled)");
     await evaluate("adminTest.select('Semestre', '1'); adminTest.click('Exportar Excel')");
     await waitFor("adminTest.calls.some(c => c.path === '/api/exports/Ambientes?semesterId=1')");
 
