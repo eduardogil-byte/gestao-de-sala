@@ -4,11 +4,15 @@ namespace SalaGest.Api.Models;
 
 public sealed class AppUser : IdentityUser
 {
+    public const decimal DefaultWeeklyWorkloadLimitHours = 40m;
+    public const decimal DefaultSemesterWorkloadLimitHours = 800m;
     public string? RegistrationNumber { get; set; }
     public string DisplayName { get; set; } = "";
     public string Education { get; set; } = "";
     public string TechnicalSkills { get; set; } = "";
     public string ProfessionalKnowledge { get; set; } = "";
+    public decimal? WeeklyWorkloadLimitHours { get; set; }
+    public decimal? SemesterWorkloadLimitHours { get; set; }
 }
 
 public enum RoomKind { Comum = 1, Laboratorio = 2, Hibrida = 3, Oficina = 4 }

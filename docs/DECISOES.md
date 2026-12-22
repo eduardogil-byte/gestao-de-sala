@@ -88,7 +88,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 | --- | --- | --- |
 | D-01 | Capacidade semestral do ambiente | 400h por turno ou 400h por ambiente? |
 | D-02 | Conflito docente e CH inconsistente | Bloquear ou avisar? Bloquear publicação com UC incompleta? |
-| D-04 | Carga docente | 800h é limite geral ou varia por vínculo? |
+| D-04 | Carga docente | Padrão aprovado: 40 h semanais e 800 h semestrais, com limites ajustáveis por instrutor. A definição específica por vínculo continua pendente. |
 | D-05 | Calendário | Datas oficiais e calendários particulares por turma? |
 | D-06 | CPF e LGPD | A aplicação usa matrícula na importação de docentes. A exclusão de CPFs já gravados depende da aplicação autorizada da migration. |
 | D-07 | Abrangência | Uma ou várias unidades? Integração institucional futura? |

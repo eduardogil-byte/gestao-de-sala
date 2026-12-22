@@ -57,6 +57,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<AppUser>().Property(x => x.Education).IsRequired().HasMaxLength(2000);
         b.Entity<AppUser>().Property(x => x.TechnicalSkills).IsRequired().HasMaxLength(2000);
         b.Entity<AppUser>().Property(x => x.ProfessionalKnowledge).IsRequired().HasMaxLength(2000);
+        b.Entity<AppUser>().Property(x => x.WeeklyWorkloadLimitHours).HasPrecision(8, 2);
+        b.Entity<AppUser>().Property(x => x.SemesterWorkloadLimitHours).HasPrecision(8, 2);
         b.Entity<Room>().Property(x => x.Name).HasMaxLength(120);
         b.Entity<Room>().Property(x => x.Code).HasMaxLength(30);
         b.Entity<Room>().Property(x => x.NormalizedCode).HasMaxLength(30);

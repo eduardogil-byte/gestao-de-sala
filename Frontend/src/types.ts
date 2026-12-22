@@ -4,7 +4,8 @@ export type User = {
   email: string;
   roles: string[];
 };
-export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null; role?: "Professor" | "Admin" };
+export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null; role?: "Professor" | "Admin";
+  weeklyWorkloadLimitHours?: number | null; semesterWorkloadLimitHours?: number | null };
 export type Shift = {
   id: number;
   name: string;

@@ -28,12 +28,13 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileState, setProfileState] = useState({ busy: false, dirty: false });
   const confirm = useConfirmation();
-  const [account, setAccount] = useState<{ name: string; email: string; registrationNumber: string; role: AccountRole } | null>(null);
+  const [account, setAccount] = useState<{ name: string; email: string; registrationNumber: string; role: AccountRole; weeklyHours: string; semesterHours: string } | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
   const accountDirty = () => {
     const current = directory.find((item) => item.id === teacherId);
     return !!account && !!current && (account.name !== current.displayName || account.email !== (current.email ?? "") ||
-      account.registrationNumber !== (current.registrationNumber ?? "") || account.role !== (current.role ?? "Professor"));
+      account.registrationNumber !== (current.registrationNumber ?? "") || account.role !== (current.role ?? "Professor") ||
+      account.weeklyHours !== String(current.weeklyWorkloadLimitHours ?? "") || account.semesterHours !== String(current.semesterWorkloadLimitHours ?? ""));
   };
   const discard = (message: string) => confirm({ title: "Descartar alterações?", message, confirmLabel: "Descartar alterações", danger: true });
   async function closeProfile() {
@@ -54,7 +55,11 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
     if (!admin || accountBusy || !account) return;
     setAccountBusy(true); setError(""); setSuccess("");
     try {
-      await put(`/accounts/${encodeURIComponent(teacherId)}`, account);
+      await put(`/accounts/${encodeURIComponent(teacherId)}`, {
+        name: account.name, email: account.email, registrationNumber: account.registrationNumber, role: account.role,
+        ...(account.role === "Professor" ? { workloadLimits: { weeklyHours: account.weeklyHours === "" ? null : Number(account.weeklyHours),
+          semesterHours: account.semesterHours === "" ? null : Number(account.semesterHours) } } : {}),
+      });
       if (account.role === "Admin") setProfileState({ busy: false, dirty: false });
       await reload();
       setAccount(null);
@@ -141,6 +146,7 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
         {selected.email && <p>{selected.email}</p>}
         <p>Matrícula: {selected.registrationNumber || "Não informada"}</p>
         <p>Perfil de acesso: {roleLabel(selected.role)}</p>
+        {selected.role !== "Admin" && <p>Limites de carga: {selected.weeklyWorkloadLimitHours == null ? "—" : `${selected.weeklyWorkloadLimitHours} h/semana`} · {selected.semesterWorkloadLimitHours == null ? "—" : `${selected.semesterWorkloadLimitHours} h/semestre`}</p>}
       </div>}
       {error && !account && <Notice message={error} />}
       {success && <Notice type="success" message={success} />}
@@ -153,12 +159,16 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
         <AccessProfileField value={account.role} disabled={teacherId === user.id}
           onChange={(role) => setAccount({ ...account, role })} />
         {teacherId === user.id && <p className="self-center text-sm text-muted-ink">Outro administrador pode alterar seu perfil de acesso.</p>}
+        {account.role === "Professor" && <>
+          <Field label="Limite semanal (h)"><input className="field" type="number" min={0.01} max={999999.99} step={0.01} placeholder="Padrão institucional" value={account.weeklyHours} onChange={event => setAccount({ ...account, weeklyHours: event.target.value })} /></Field>
+          <Field label="Limite semestral (h)"><input className="field" type="number" min={0.01} max={999999.99} step={0.01} placeholder="Padrão institucional" value={account.semesterHours} onChange={event => setAccount({ ...account, semesterHours: event.target.value })} /></Field>
+        </>}
         <div className="flex flex-wrap justify-end gap-2 sm:col-span-2"><button type="button" className="btn-secondary" onClick={() => void cancelAccount()}>Cancelar</button><SubmitButton busy={accountBusy}>Salvar dados</SubmitButton></div>
       </fieldset></form></Modal>}
       {selected?.role !== "Admin" && <TeacherProfile key={`${teacherId}|${selected?.displayName ?? ""}`} teacherId={teacherId} admin={admin} onStateChange={setProfileState} />}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
         {admin && selected && <button type="button" className="btn-secondary" disabled={profileState.busy} aria-haspopup="dialog"
-          onClick={() => { setError(""); setSuccess(""); setAccount({ name: selected.displayName, email: selected.email ?? "", registrationNumber: selected.registrationNumber ?? "", role: selected.role ?? "Professor" }); }}>Editar</button>}
+          onClick={() => { setError(""); setSuccess(""); setAccount({ name: selected.displayName, email: selected.email ?? "", registrationNumber: selected.registrationNumber ?? "", role: selected.role ?? "Professor", weeklyHours: String(selected.weeklyWorkloadLimitHours ?? ""), semesterHours: String(selected.semesterWorkloadLimitHours ?? "") }); }}>Editar</button>}
         <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={() => void closeProfile()}>Fechar</button>
       </div>
     </div></Modal>}

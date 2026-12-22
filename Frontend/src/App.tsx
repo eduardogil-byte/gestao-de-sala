@@ -87,6 +87,10 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     return () => window.removeEventListener("popstate", restore);
   }, []);
   const [related, setRelated] = useState<{ page: Page; id: number } | null>(null);
+  const [bookingLaunch, setBookingLaunch] = useState<{ create: true } | { bookingId: number } | null>(null);
+  useEffect(() => {
+    if (page === "bookings" && bookingLaunch && !loading) setBookingLaunch(null);
+  }, [page, bookingLaunch, loading]);
   const [agendaFocus, setAgendaFocus] = useState<{ date: string; roomId: number; occupationId: number } | null>(null);
   const [timelineFilter, setTimelineFilter] = useState<{ semesterId: number; roomId: number; anchor: string; shiftId?: number } | null>(null);
   const timelineContext = useRef<TimelineContext | null>(null);
@@ -283,6 +287,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     }
     setAccountOpen(false);
     setRelated(null);
+    setBookingLaunch(null);
     setAgendaFocus(null);
     setTimelineFilter(null);
     setOpportunityFilter(null);
@@ -519,6 +524,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             <Busy />
           ) : page === "dashboard" ? (
             <Dashboard user={user} navigate={open} occupations={occupations} openTimeline={openTimeline} openOpportunity={openOpportunity} onExport={openDashboardExport} unread={unread}
+              onCreateBooking={() => { open("bookings"); setBookingLaunch({ create: true }); }}
+              onChooseBooking={(bookingId) => { open("bookings"); setBookingLaunch({ bookingId }); }}
               agendaLoading={agendaLoading} agendaError={agendaError}
               onOpenOccupation={(item) => { setAgendaFocus({ date: item.date, roomId: item.roomId, occupationId: item.id }); setPage("agenda"); }} />
           ) : page === "agenda" ? (
@@ -555,6 +562,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             }} />
           ) : page === "bookings" ? (
             <Bookings user={user} reloadAgenda={reloadAgenda}
+              initialCreate={bookingLaunch !== null && "create" in bookingLaunch}
+              initialBookingId={bookingLaunch && "bookingId" in bookingLaunch ? bookingLaunch.bookingId : null}
               focusId={related?.page === "bookings" ? related.id : null} />
           ) : page === "loans" ? (
             loansEnabled ? <Loans user={user} reloadAgenda={reloadAgenda}

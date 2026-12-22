@@ -36,7 +36,7 @@ function special(item: AgendaOccupation) {
   return [...new Set(marks.filter((value): value is string => Boolean(value)))].join(" · ");
 }
 
-function OccupationDetails({ item }: { item: AgendaOccupation }) {
+export function OccupationDetails({ item }: { item: AgendaOccupation }) {
   const time = `${item.startsAt.slice(11, 16)}–${item.endsAt.slice(11, 16)}`;
   const summary = [
     ["Turma", item.actualClassGroupName ?? "Não informada"],

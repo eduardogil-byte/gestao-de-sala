@@ -153,6 +153,8 @@ public static partial class ApiEndpoints
                     db.Roles.Any(r => r.Id == ur.RoleId && (r.Name == "Admin" || r.Name == "Professor"))))
                 .OrderBy(u => u.DisplayName)
                 .Select(u => new { u.Id, u.DisplayName, u.Email, u.RegistrationNumber,
+                    WeeklyWorkloadLimitHours = u.WeeklyWorkloadLimitHours ?? AppUser.DefaultWeeklyWorkloadLimitHours,
+                    SemesterWorkloadLimitHours = u.SemesterWorkloadLimitHours ?? AppUser.DefaultSemesterWorkloadLimitHours,
                     Role = db.UserRoles.Any(ur => ur.UserId == u.Id &&
                         db.Roles.Any(r => r.Id == ur.RoleId && r.Name == "Admin")) ? "Admin" : "Professor" })
                 .ToListAsync())).RequireAuthorization("Admin").WithTags("Instrutores");
@@ -165,7 +167,9 @@ public static partial class ApiEndpoints
                 u.Id,
                 u.DisplayName,
                 Email = isAdmin ? u.Email : null,
-                RegistrationNumber = isAdmin ? u.RegistrationNumber : null
+                RegistrationNumber = isAdmin ? u.RegistrationNumber : null,
+                WeeklyWorkloadLimitHours = isAdmin || u.Id == UserId(current) ? (u.WeeklyWorkloadLimitHours ?? AppUser.DefaultWeeklyWorkloadLimitHours) : (decimal?)null,
+                SemesterWorkloadLimitHours = isAdmin || u.Id == UserId(current) ? (u.SemesterWorkloadLimitHours ?? AppUser.DefaultSemesterWorkloadLimitHours) : (decimal?)null
             }));
         }).RequireAuthorization().WithTags("Instrutores");
         app.MapPut("/api/teachers/{teacherId}", (string teacherId, UpdateTeacher input,
@@ -178,11 +182,12 @@ public static partial class ApiEndpoints
             if (input.Role is not ("Professor" or "Admin"))
                 return Task.FromResult(Error("Selecione um perfil de acesso válido."));
             return SaveAccount(id, input.Name, input.Email, input.RegistrationNumber, input.Role, manager, db, current,
-                config["Seed:AdminEmail"]?.Trim());
+                config["Seed:AdminEmail"]?.Trim(), input.WorkloadLimits);
         }).RequireAuthorization("Admin").WithTags("Contas");
 
         static async Task<IResult> SaveAccount(string id, string? name, string? email, string? registration,
-            string? role, UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current, string? seedEmail = null)
+            string? role, UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current, string? seedEmail = null,
+            TeacherWorkloadLimitsInput? workloadLimits = null)
         {
             name = name?.Trim() ?? "";
             email = email?.Trim() ?? "";
@@ -190,6 +195,9 @@ public static partial class ApiEndpoints
             if (name.Length is 0 or > 120) return Error("Informe um nome com até 120 caracteres.");
             if (email.Length > 256 || !new EmailAddressAttribute().IsValid(email)) return Error("Informe um e-mail válido.");
             if (registration?.Length > 30) return Error("A matrícula deve ter até 30 caracteres.");
+            static bool ValidLimit(decimal? hours) => hours is null || hours is > 0 and <= 999999.99m && decimal.Round(hours.Value, 2) == hours.Value;
+            if (workloadLimits is not null && (role != "Professor" || !ValidLimit(workloadLimits.WeeklyHours) || !ValidLimit(workloadLimits.SemesterHours)))
+                return Error("Informe limites de carga positivos, com até duas casas decimais, ou deixe os campos vazios.");
             try
             {
                 await using var transaction = role is not null
@@ -229,9 +237,14 @@ public static partial class ApiEndpoints
                 if (registration is not null &&
                     await db.Users.AnyAsync(u => u.Id != user.Id && u.RegistrationNumber == registration))
                     return Results.Conflict(new ApiError("Já existe um docente com essa matrícula."));
-                var before = new { user.DisplayName, user.Email, user.RegistrationNumber, Role = previousRole };
+                var before = new { user.DisplayName, user.Email, user.RegistrationNumber, user.WeeklyWorkloadLimitHours, user.SemesterWorkloadLimitHours, Role = previousRole };
                 user.DisplayName = name;
                 user.RegistrationNumber = registration;
+                if (workloadLimits is not null)
+                {
+                    user.WeeklyWorkloadLimitHours = workloadLimits.WeeklyHours;
+                    user.SemesterWorkloadLimitHours = workloadLimits.SemesterHours;
+                }
                 if (emailChanged)
                 {
                     user.Email = email;
@@ -240,7 +253,7 @@ public static partial class ApiEndpoints
                 }
                 AuditTrail.Add(db, role is null ? "Teacher" : "Account", user.Id,
                     roleChanged ? "Perfil de acesso alterado" : "Dados cadastrais alterados", UserId(current), before,
-                    new { user.DisplayName, user.Email, user.RegistrationNumber, Role = role ?? previousRole });
+                    new { user.DisplayName, user.Email, user.RegistrationNumber, user.WeeklyWorkloadLimitHours, user.SemesterWorkloadLimitHours, Role = role ?? previousRole });
                 IdentityResult result;
                 if (roleChanged && role is not null)
                 {

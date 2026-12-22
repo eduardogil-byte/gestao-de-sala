@@ -77,10 +77,14 @@ export function Bookings({
   user,
   reloadAgenda,
   focusId,
+  initialCreate = false,
+  initialBookingId = null,
 }: {
   user: User;
   reloadAgenda: () => Promise<void>;
   focusId?: number | null;
+  initialCreate?: boolean;
+  initialBookingId?: number | null;
 }) {
   const { data, reload } = useData();
   const ask = useConfirmation();
@@ -94,8 +98,8 @@ export function Bookings({
   const [from, setFrom] = useState("");
   const [until, setUntil] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const [form, setForm] = useState(false),
-    [filter, setFilter] = useState("Todos");
+  const [form, setForm] = useState(initialCreate),
+    [filter, setFilter] = useState(initialBookingId != null ? "Pendente" : "Todos");
   const [editing, setEditing] = useState<Booking | null>(null);
   const [returnToRoomChoice, setReturnToRoomChoice] = useState(false);
   const [booking, setBooking] = useState<Booking | null>(null),
@@ -112,7 +116,7 @@ export function Bookings({
   const [error, setError] = useState(""),
     [success, setSuccess] = useState("");
   const [detailId, setDetailId] = useState<number | null>(null);
-  const [createdId, setCreatedId] = useState<number | null>(null);
+  const [roomChoiceId, setRoomChoiceId] = useState<number | null>(initialBookingId);
   const [savedId, setSavedId] = useState<number | null>(null);
   const [openGroups, setOpenGroups] = useState<string[]>([]);
   // Sem escolha do usuário: semestre vigente, senão o próximo, senão o mais recente.
@@ -146,14 +150,14 @@ export function Bookings({
     return () => window.clearTimeout(timer);
   }, [focusId, data.bookings]);
   useEffect(() => {
-    if (createdId === null) return;
-    const created = data.bookings.find((item) => item.id === createdId);
-    if (created) {
-      setCreatedId(null);
-      showSemesterOf(created);
-      void choose(created);
+    if (roomChoiceId === null) return;
+    const selected = data.bookings.find((item) => item.id === roomChoiceId);
+    if (selected) {
+      setRoomChoiceId(null);
+      showSemesterOf(selected);
+      void choose(selected);
     }
-  }, [createdId, data.bookings]);
+  }, [roomChoiceId, data.bookings]);
   useEffect(() => {
     if (savedId === null) return;
     const saved = data.bookings.find((item) => item.id === savedId);
@@ -501,13 +505,13 @@ export function Bookings({
         </> : undefined} />}
       {form && <Modal title="Criar reserva" onClose={() => void closeForm()}>
         <BookingForm user={user} onCancel={() => void closeForm()} onStateChange={(state) => { formState.current = state; }} onCreated={(id, qualificationWarning) => {
-          setForm(false); formState.current = { dirty: false, busy: false }; setCreatedId(id);
+          setForm(false); formState.current = { dirty: false, busy: false }; setRoomChoiceId(id);
           setSuccess("Solicitação criada. Escolha uma sala e confira as datas antes de confirmar." + (qualificationWarning ? " Habilitação para esta UC não cadastrada no perfil." : ""));
         }} />
       </Modal>}
       {editing && <Modal title={`Editar solicitação #${editing.id}`} onClose={() => void closeForm()}>
         <BookingForm key={editing.id} user={user} editing={editing} onCancel={() => void closeForm()} onStateChange={(state) => { formState.current = state; }} onCreated={() => {}} onSaved={() => {
-          if (returnToRoomChoice) setCreatedId(editing.id);
+          if (returnToRoomChoice) setRoomChoiceId(editing.id);
           else setSavedId(editing.id);
           setEditing(null); formState.current = { dirty: false, busy: false }; setBooking(null); setAvailability(null); setSuggestions([]);
           setReturnToRoomChoice(false);

@@ -262,6 +262,10 @@ namespace SalaGest.Api.Migrations
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<decimal?>("SemesterWorkloadLimitHours")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
                     b.Property<string>("TechnicalSkills")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -273,6 +277,10 @@ namespace SalaGest.Api.Migrations
                     b.Property<string>("UserName")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<decimal?>("WeeklyWorkloadLimitHours")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
 
                     b.HasKey("Id");
 

@@ -221,13 +221,13 @@ test("indicadores gerenciais aparecem só para Admin; visão do professor perman
     assert.doesNotMatch(admin, /Mais organização|Comece por aqui|Ambientes por tipo/);
     assert.doesNotMatch(teacher, /<h1[^>]*>Visão Geral<\/h1>/);
     assert.doesNotMatch(teacher, /Utilização dos ambientes|Ambientes cadastrados|Instrutores<\/span>/);
-    assert.match(teacher, /Próximas aulas e reservas/);
-    assert.match(teacher, /2 aviso\(s\) não lido\(s\)/);
-    assert.match(teacher, /Disponibilidade dos ambientes/);
+    assert.match(teacher, /Próximas aulas/);
+    assert.match(teacher, /Nova reserva/);
+    assert.match(teacher, /Reservas aguardando sala/);
+    assert.doesNotMatch(teacher, /Abrir notificações|Disponibilidade dos ambientes|aviso\(s\) não lido\(s\)/);
     const withoutCount = renderToStaticMarkup(createElement(Dashboard, {
       ...props, unread: null, user: { id: "p", displayName: "Professor", email: "", roles: ["Professor"] },
     }));
-    assert.match(withoutCount, /Não foi possível consultar avisos agora/);
-    assert.doesNotMatch(withoutCount, /Nenhum aviso não lido/);
+    assert.doesNotMatch(withoutCount, /Não foi possível consultar avisos agora|Nenhum aviso não lido/);
   } finally { await server.close(); }
 });
