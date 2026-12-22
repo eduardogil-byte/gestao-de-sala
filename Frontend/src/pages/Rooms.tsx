@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Copy,
   HardDrive,
   AppWindow,
   Plus,
@@ -13,6 +14,7 @@ import { SoftwareEditor } from "../components/SoftwareEditor";
 import { useData } from "../lib/data";
 import { post, put, read } from "../lib/api";
 import { RoomInventoryFields } from "../components/RoomInventoryFields";
+import { matchingRoomResources, matchesRoomInventory, operationalRoomComputers } from "../components/RoomPickerControls";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { OperatingShiftEditor } from "../components/OperatingShiftEditor";
 import { ResourceCatalogManager } from "../components/ResourceCatalogManager";
@@ -91,6 +93,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   const [detail, setDetail] = useState<{ room: Room; inventory: RoomInventory } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
+  const [duplicateSource, setDuplicateSource] = useState("");
   const [form, setForm] = useState<RoomInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -169,18 +172,24 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     } catch (cause) { if (request === openingRequest.current) setError(resultMessage(cause)); }
     finally { if (request === openingRequest.current) setDetailLoading(false); }
   }
-  async function open(room?: Room) {
+  async function open(room?: Room, duplicate = false) {
     const request = ++openingRequest.current;
     setError(""); setForm(null); setOpening(true);
     setRemovedGroupIds([]); setRemovedSoftwareIds({});
     try {
       const inventory = room ? await read<RoomInventory>(`/rooms/${room.id}/inventory`) : { computerGroups: [], resources: [] };
       if (request !== openingRequest.current) return;
-      persistedSoftware.current = Object.fromEntries(inventory.computerGroups.filter((g) => g.id != null)
+      persistedSoftware.current = duplicate ? {} : Object.fromEntries(inventory.computerGroups.filter((g) => g.id != null)
         .map((g) => [g.id!, g.software.map((s) => s.softwareId)]));
-      setEditing(room?.id ?? null);
+      setEditing(duplicate ? null : room?.id ?? null);
+      setDuplicateSource(duplicate ? room?.name ?? "" : "");
       setEditSemesterId(semesterId || [...data.semesters].sort((a, b) => b.startDate.localeCompare(a.startDate))[0]?.id.toString() || "");
-      setForm(room ? { ...room, ...inventory } : { ...emptyRoom, computerGroups: [], resources: [] });
+      if (room && duplicate) {
+        const { id, desks, computerGroups, resources, ...general } = room;
+        setForm({ ...general, code: "", name: "", computerGroups: inventory.computerGroups.map(({ id, software, ...group }) => ({
+          ...group, software: software.map(item => ({ ...item, licenseQuantity: null, licenseExpiresOn: null })),
+        })), resources: inventory.resources.map(({ id, ...resource }) => ({ ...resource, licenseExpiresOn: null, warrantyExpiresOn: null })) });
+      } else setForm(room ? { ...room, ...inventory } : { ...emptyRoom, computerGroups: [], resources: [] });
     } catch (cause) { if (request === openingRequest.current) setError(resultMessage(cause)); }
     finally { if (request === openingRequest.current) setOpening(false); }
   }
@@ -253,8 +262,10 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     (r) =>
       (!kind || r.kind === kind) &&
       (!status || (status === "active") === r.active) &&
-      `${r.name} ${r.location} ${r.code ?? ""}`.toLowerCase().includes(search.toLowerCase()),
+      matchesRoomInventory(r, search),
   );
+  const matchedResources = (room: Room) => matchingRoomResources(room, search).slice(0, 3).join(" · ");
+  const roomComputers = (room: Room) => room.computerGroups?.length ? <span className="block text-xs text-muted-ink">{operationalRoomComputers(room) == null ? "PCs: quantidade operacional não informada" : `${operationalRoomComputers(room)} PCs operacionais`}</span> : null;
   const shiftLabel = (room: Room) => {
     if (!admin) return "Consulta restrita ao Admin";
     if (!semesterId) return "Selecione um semestre";
@@ -324,7 +335,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
               className="field !pl-10"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome, código ou localização"
+              placeholder="Nome, código, recurso ou software"
             />
           </label>
           <div ref={filtersRef} className="relative sm:shrink-0" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFiltersOpen(false); }}>
@@ -378,8 +389,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ambiente</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Tipo e localização</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Alunos</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Situação</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ações</th>
           </tr></thead><tbody>{list.map((room) => <tr key={room.id} onClick={(event) => openRoomInformation(event, room)} className="cursor-pointer border-b border-line last:border-0 align-top transition-colors hover:bg-canvas focus-within:bg-canvas">
             <td className="p-3"><strong className="text-ink">{room.code || `#${room.id}`}</strong><span className="block">{roomInformation(room)}</span>{bottleneckLabel(room)}</td>
-            <td className="p-3">{roomKind(room.kind)}<span className="block text-muted-ink">{room.location || "Localização não informada"}</span></td>
-            <td className="p-3 tabular-nums">{room.seats}</td>
+            <td className="p-3">{roomKind(room.kind)}<span className="block text-muted-ink">{room.location || "Localização não informada"}</span>
+              {matchedResources(room) && <span className="block text-xs mt-1 break-words text-ink">{matchedResources(room)}</span>}</td>
+            <td className="p-3 tabular-nums">{room.seats}{roomComputers(room)}</td>
             <td className="p-3"><span className={`pill ${room.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{room.active ? "Ativa" : "Inativa"}</span></td>
             <td className="p-3">{roomAction(room)}</td>
           </tr>)}</tbody></table></div>
@@ -387,7 +399,8 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-ink">{room.code || `#${room.id}`}</p><h3 className="font-bold text-ink">{roomInformation(room)}</h3></div><span className={`pill ${room.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{room.active ? "Ativa" : "Inativa"}</span></div>
             <p className="muted">{roomKind(room.kind)} · {room.location || "Localização não informada"}</p>
             {bottleneckLabel(room)}
-            <p className="text-sm text-ink">{room.seats} alunos</p>
+            <p className="text-sm text-ink">{room.seats} alunos{roomComputers(room)}</p>
+            {matchedResources(room) && <p className="text-xs break-words text-ink">{matchedResources(room)}</p>}
             {roomAction(room)}
           </article>)}</div>
           </div>
@@ -435,6 +448,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       )}
       {detail && <Modal width="max-w-3xl" title={detail.room.name} initialFocus="dialog" onClose={() => setDetail(null)} footer={<>
         <button type="button" className="btn-secondary" onClick={() => setDetail(null)}>Fechar</button>
+        {admin && <button type="button" className="btn-secondary" onClick={() => { const room = detail.room; setDetail(null); void open(room, true); }}><Copy size={16} aria-hidden="true" />Duplicar ambiente</button>}
         {admin && <button type="button" className="btn-primary" onClick={() => { const room = detail.room; setDetail(null); void open(room); }}>Editar ambiente</button>}
       </>}>
         <div className="space-y-5">
@@ -510,16 +524,19 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       {form && (
         <Modal
           width="max-w-3xl"
-          title={editing ? "Editar ambiente" : "Cadastrar ambiente"}
+          title={editing ? "Editar ambiente" : duplicateSource ? "Duplicar ambiente" : "Cadastrar ambiente"}
           onClose={() => { if (!busy) setForm(null); }}
         >
           <form className="space-y-5" onSubmit={submit}>
             <fieldset disabled={busy} className="space-y-5">
             {error && <Notice message={error} />}
+            {duplicateSource && <Notice type="info" message={`Cópia de ${duplicateSource}. Informe o novo nome e código, confira as quantidades e preencha as licenças e validades da nova sala.`} />}
+            {duplicateSource && form.resources.some(resource => resourceCatalog.some(item => item.id === resource.resourceCatalogItemId && !item.active)) &&
+              <Notice message="A cópia contém recursos inativos no catálogo. Remova esses recursos antes de cadastrar." />}
             <SectionHeading title="Dados gerais" subtitle="Código, capacidade e recursos físicos do ambiente." />
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Código do ambiente">
-                <input className="field" maxLength={30} value={form.code || ""}
+                <input className="field" required={!!duplicateSource} maxLength={30} value={form.code || ""}
                   onChange={(e) => set("code", e.target.value)} placeholder="Ex.: LAB-01" />
               </Field>
               <Field label="Nome da sala">
@@ -604,7 +621,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <div className="flex flex-wrap gap-4">
               <Checkbox label="Ambiente ativo" checked={form.active} onChange={(v) => set("active", v)} />
             </div>
-            <RoomInventoryFields groups={groups} studentCapacity={form.seats} resources={form.resources} software={data.software} catalog={resourceCatalog} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
+            <RoomInventoryFields groups={groups} studentCapacity={form.seats} resources={form.resources} software={data.software} catalog={resourceCatalog} reviewLicenses={!!duplicateSource} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
               onGroups={(next) => set("computerGroups", next)} onResources={(next) => set("resources", next)}
               onRemoveGroup={(index) => void removeGroup(index)} onRemoveSoftware={(index, id) => void removeSoftware(index, id)} />
             <div className="flex justify-end gap-2 pt-1">

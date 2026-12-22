@@ -333,7 +333,7 @@ public static partial class ApiEndpoints
                         room.Id, room.Name, room.Location, room.Purpose, room.Kind, room.Seats,
                         room.Active, Computers = room.ComputerGroups.Sum(g => g.Quantity),
                         room.HasProjector, room.HasTeacherComputer,
-                        Resources = room.Resources.Select(r => new { r.Name, r.Quantity, r.OperationalQuantity }),
+                        Resources = room.Resources.Select(r => new { r.Name, r.Type, r.Quantity, r.OperationalQuantity }),
                         TechnicalExceptionAvailable = technical.Classification != "Compatible" &&
                             BookingTechnicalException.Pedagogical(requirement, room, technical, bookingNeed) is not null,
                         Compatible = technical.Classification == "Compatible",

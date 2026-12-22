@@ -92,6 +92,7 @@ export type Room = {
   hasInternet: boolean;
   active: boolean;
   computerGroups: ComputerGroup[];
+  resources?: RoomResource[];
 };
 export type Semester = {
   id: number;
@@ -292,7 +293,7 @@ export type Suggestion = {
   kind?: Room["kind"];
   hasProjector?: boolean;
   hasTeacherComputer?: boolean;
-  resources?: { name: string; quantity: number; operationalQuantity: number | null }[];
+  resources?: { name: string; type?: string; quantity: number; operationalQuantity: number | null }[];
   technicalFindings?: { requirement: string; status: string; detail: string }[];
   calendarBlockedCount?: number;
   availabilityReason?: string | null;

@@ -434,7 +434,8 @@ test("escolha de sala ordena opções, recolhe filtros e permite recuperar busca
     await evaluate(setup('Professor', {'/api/bookings/7/suggestions':[
       {...base,id:13,name:'Sala ocupada',compatible:true,available:false,availableOccurrences:0},
       {...base,id:12,name:'Sala parcial',compatible:true,available:false,availableOccurrences:2},
-      {...base,id:10,name:'Sala livre',compatible:true,available:true,availableOccurrences:3},
+      {...base,id:10,name:'Sala livre',compatible:true,available:true,availableOccurrences:3,
+        computerGroups:[{...base.computerGroups[0],software:[{name:'AutoCAD',installedQuantity:24}]}]},
       {...base,id:11,name:'Sala com aviso',compatible:false,available:true,availableOccurrences:3,
         technicalFindings:[{requirement:'computers',status:'Partial',detail:'Faltam 5 computadores'}]},
     ]}));
@@ -444,7 +445,7 @@ test("escolha de sala ordena opções, recolhe filtros e permite recuperar busca
     assert.deepEqual(await evaluate(`[...${rooms}.querySelectorAll('button')].map(b=>b.querySelector('p').textContent)`),
       ['Sala livre','Sala com aviso','Sala parcial','Sala ocupada']);
     assert.equal(await evaluate(`${rooms}.textContent.includes('Faltam 5 computadores')`),true);
-    assert.equal(await evaluate(`${rooms}.textContent.includes('24 PCs disponíveis')`),true);
+    assert.equal(await evaluate(`${rooms}.textContent.includes('24 PCs operacionais')`),true);
     assert.equal(await evaluate(`${rooms}.textContent.includes('35 lugares')`),true);
     assert.equal(await evaluate(`${rooms}.textContent.includes('Livre em 2 de 3 datas')`),true);
     assert.equal(await evaluate(`${rooms}.querySelector('button').textContent.includes('Recomendada')`),true);
@@ -459,6 +460,12 @@ test("escolha de sala ordena opções, recolhe filtros e permite recuperar busca
     await waitFor(`${rooms}.querySelectorAll('button').length===0`);
     await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Limpar filtros').click()");
     await waitFor(`${rooms}.querySelectorAll('button').length===4`);
+    await evaluate("adminTest.input('Buscar sala','autocad')");
+    await waitFor(`${rooms}.querySelectorAll('button').length===1 && ${rooms}.textContent.includes('24 instalações')`);
+    await evaluate("adminTest.input('Buscar sala',''); document.querySelector('[role=dialog] button[aria-expanded=false]').click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Filtros de salas\"]')");
+    await evaluate("[...document.querySelectorAll('[aria-label=\"Filtros de salas\"] input[type=checkbox]')][1].click()");
+    await waitFor(`${rooms}.querySelectorAll('button').length===3 && !${rooms}.textContent.includes('Sala com aviso')`);
     assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"),false);
   } finally {await close();}
 });

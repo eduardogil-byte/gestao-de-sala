@@ -78,7 +78,8 @@ public static partial class ApiEndpoints
         r.HasTeacherComputer,
         r.HasInternet,
         r.Active,
-        ComputerGroups = r.ComputerGroups.Select(GroupView)
+        ComputerGroups = r.ComputerGroups.Select(GroupView),
+        Resources = r.Resources.Select(ResourceView)
     };
 
     private static async Task<List<Room>> AllRooms(AppDbContext db)
@@ -562,6 +563,7 @@ public static partial class ApiEndpoints
             await using var shiftTx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var item = await db.Classes.FindAsync(id);
             if (item is null) return Results.NotFound();
+            if (input.Students is < 1 or > 500) return Error("Informe entre 1 e 500 alunos.");
             var oldShiftId = item.ShiftId;
             var oldCourseId = item.CourseId;
             var oldModuleId = item.CourseModuleId;
@@ -614,12 +616,13 @@ public static partial class ApiEndpoints
                 c.SemesterId == item.SemesterId && c.NormalizedCode == normalizedCode))
                 return Results.Conflict(new ApiError("Já existe uma turma com este código no semestre."));
             var before = new { item.Name, item.Code, ShiftId = oldShiftId,
-                CourseId = oldCourseId, CourseModuleId = oldModuleId };
+                CourseId = oldCourseId, CourseModuleId = oldModuleId, item.Students };
             item.Name = input.Name.Trim();
             item.Code = string.IsNullOrWhiteSpace(input.Code) ? null : input.Code.Trim();
             item.NormalizedCode = normalizedCode;
+            if (input.Students is int students) item.Students = students;
             AuditTrail.Add(db, "ClassGroup", id.ToString(), "Alterada", UserId(current), before,
-                new { item.Name, item.Code, item.ShiftId, item.CourseId, item.CourseModuleId });
+                new { item.Name, item.Code, item.ShiftId, item.CourseId, item.CourseModuleId, item.Students });
             if (shiftPreview is not null)
                 AuditTrail.Add(db, "ClassGroup", id.ToString(), "TurnoOficialAlterado", UserId(current),
                     new { ShiftId = oldShiftId }, new { item.ShiftId, Confirmed = true, shiftPreview.Links });

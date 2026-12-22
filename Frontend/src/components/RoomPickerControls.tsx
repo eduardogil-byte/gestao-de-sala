@@ -9,12 +9,65 @@ export function matchesRoomSearch(value: string, search: string) {
   return normalize(value).includes(normalize(search.trim()));
 }
 
-export function RoomPickerSearch({ search, onSearch, type, onType, kinds, extraFilters, extraFilterCount = 0 }: {
+type SearchableRoom = {
+  name: string; code?: string | null; location?: string | null; purpose?: string | null;
+  hasProjector?: boolean; hasTeacherComputer?: boolean; hasInternet?: boolean;
+  resources?: { name: string; type?: string; quantity: number; operationalQuantity: number | null }[];
+  computerGroups?: { quantity: number; operationalQuantity?: number | null; software: { name: string; installedQuantity: number }[] }[];
+};
+
+export function operationalRoomComputers(room: SearchableRoom): number | null {
+  const groups = room.computerGroups ?? [];
+  return groups.length > 0 && groups.every(group => group.operationalQuantity != null)
+    ? groups.reduce((total, group) => total + group.operationalQuantity!, 0) : null;
+}
+
+function inventoryLabels(room: SearchableRoom) {
+  const resources = room.resources ?? [];
+  const labels = resources.map(resource => ({
+    searchable: [resource.name, resource.type].filter(Boolean).join(" "),
+    label: `${resource.name} · ${resource.operationalQuantity == null ? "Operação não informada" : `${resource.operationalQuantity} ${resource.operationalQuantity === 1 ? "operacional" : "operacionais"}`}`,
+  }));
+  for (const [name, available] of [["Projetor", room.hasProjector], ["PC do instrutor", room.hasTeacherComputer], ["Internet", room.hasInternet]] as const) {
+    if (available && !resources.some(resource => matchesRoomSearch(resource.name, name))) labels.push({ searchable: name, label: name });
+  }
+  const installed = new Map<string, number>();
+  for (const group of room.computerGroups ?? []) {
+    for (const software of group.software ?? []) installed.set(software.name, (installed.get(software.name) ?? 0) + software.installedQuantity);
+  }
+  for (const [name, quantity] of installed) labels.push({ searchable: name, label: `${name} · ${quantity} ${quantity === 1 ? "instalação" : "instalações"}` });
+  if (room.computerGroups?.length) {
+    const count = operationalRoomComputers(room);
+    labels.push({ searchable: "Computadores PC", label: count === null ? "Computadores · Quantidade operacional não informada" : `${count} PCs operacionais` });
+  }
+  return labels;
+}
+
+export function matchesRoomInventory(room: SearchableRoom, search: string) {
+  return matchesRoomSearch([room.name, room.code, room.location, ...inventoryLabels(room).map(item => item.searchable)].filter(Boolean).join(" "), search);
+}
+
+export function matchingRoomResources(room: SearchableRoom, search: string) {
+  return search.trim() ? inventoryLabels(room).filter(item => matchesRoomSearch(item.searchable, search)).map(item => item.label) : [];
+}
+
+export function roomRequirementLabels(findings: { requirement: string; status: string; detail: string }[], software: { id: number; name: string }[]) {
+  const labels = new Map<string, boolean>();
+  for (const item of findings) {
+    const label = item.requirement === "projector" ? "Projetor" : item.requirement === "teacherComputer" ? "PC do instrutor" :
+      item.requirement === "computers" ? "Computadores" : item.requirement.startsWith("resource:") ? item.requirement.split(":").slice(2).join(":") :
+      /^(booking-)?software:/.test(item.requirement) ? software.find(program => program.id === Number(item.requirement.split(":")[1]))?.name : undefined;
+    if (label) labels.set(label, (labels.get(label) ?? true) && item.status === "Met");
+  }
+  return [...labels].map(([label, met]) => ({ label, met })).sort((a, b) => Number(a.met) - Number(b.met));
+}
+
+export function RoomPickerSearch({ search, onSearch, type, onType, kinds, extraFilters, extraFilterCount = 0, placeholder = "Nome, código ou localização" }: {
   search: string; onSearch: (value: string) => void; type: string; onType: (value: string) => void;
-  kinds: string[]; extraFilters?: ReactNode; extraFilterCount?: number;
+  kinds: string[]; extraFilters?: ReactNode; extraFilterCount?: number; placeholder?: string;
 }) {
   return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-    <Field label="Buscar sala"><input type="search" className="field" placeholder="Nome, código ou localização" value={search} onChange={event => onSearch(event.target.value)} /></Field>
+    <Field label="Buscar sala"><input type="search" className="field" placeholder={placeholder} value={search} onChange={event => onSearch(event.target.value)} /></Field>
     <RoomPickerFilters count={Number(!!type) + extraFilterCount}>
       <Field label="Tipo de sala"><select className="field" value={type} onChange={event => onType(event.target.value)}>
         <option value="">Todos os tipos</option>{kinds.map(kind => <option key={kind} value={kind}>{roomKind(kind)}</option>)}

@@ -43,6 +43,10 @@ test("escolha de sala do planejamento: avisos, filtros, teclado e temas", {skip:
     await waitFor("!!document.querySelector('[aria-label=\"Filtros de salas\"]')");
     await evaluate("document.querySelector('[aria-label=\"Filtros de salas\"] input[type=checkbox]').click()");
     await waitFor(`${cards}.length===2`);
+    await evaluate("document.querySelectorAll('[aria-label=\"Filtros de salas\"] input[type=checkbox]')[1].click()");
+    await waitFor(`${cards}.length===1 && ${cards}[0].textContent.includes('Sala livre')`);
+    await evaluate("document.querySelectorAll('[aria-label=\"Filtros de salas\"] input[type=checkbox]')[1].click()");
+    await waitFor(`${cards}.length===2`);
     await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await waitFor("!document.querySelector('[aria-label=\"Filtros de salas\"]')");
     assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"),true);

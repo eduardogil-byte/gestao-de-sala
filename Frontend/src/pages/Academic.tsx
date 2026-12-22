@@ -120,7 +120,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const [offeringError, setOfferingError] = useState("");
   const [academicLoading, setAcademicLoading] = useState(false);
   const [academicError, setAcademicError] = useState("");
-  const [editingClass, setEditingClass] = useState<{ id: number; code: string; name: string; shiftId: string; courseId: string; courseModuleId: string } | null>(null);
+  const [editingClass, setEditingClass] = useState<{ id: number; code: string; name: string; students: number; shiftId: string; courseId: string; courseModuleId: string } | null>(null);
   const editingOriginal = data.classes.find((item) => item.id === editingClass?.id);
   const editingCurriculumChanged = !!editingClass && (
     editingClass.courseId !== String(editingOriginal?.courseId ?? "") ||
@@ -305,6 +305,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
         setShiftError(""); setShiftPreview(preview);
       } else {
         await put(`/classes/${editingClass.id}`, { name: editingClass.name, code: editingClass.code, shiftId: target,
+          ...(editingClass.students !== original?.students ? { students: editingClass.students } : {}),
           ...(curriculumChanged ? { courseId: Number(editingClass.courseId), courseModuleId: Number(editingClass.courseModuleId), curriculumChangeConfirmed: true } : {}) });
         await reload();
         if (curriculumChanged) {
@@ -323,11 +324,14 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
     setAction("change-shift"); setShiftError("");
     try {
       const combinedChange = editingClass?.id === shiftPreview.classId && editingCurriculumChanged;
+      const currentClass = data.classes.find(item => item.id === shiftPreview.classId);
+      const studentsChange = editingClass?.id === shiftPreview.classId && editingClass.students !== currentClass?.students
+        ? { students: editingClass.students } : {};
       if (combinedChange && editingClass) {
         await put(`/classes/${shiftPreview.classId}`, {
-          name: editingClass.name, code: editingClass.code, shiftId: shiftPreview.shiftId,
-          courseId: Number(editingClass.courseId), courseModuleId: Number(editingClass.courseModuleId),
-          curriculumChangeConfirmed: true, shiftChangeConfirmed: true, shiftPreviewToken: shiftPreview.previewToken,
+          name: editingClass.name, code: editingClass.code, shiftId: shiftPreview.shiftId, ...studentsChange,
+          courseId: Number(editingClass.courseId), courseModuleId: Number(editingClass.courseModuleId), curriculumChangeConfirmed: true,
+          shiftChangeConfirmed: true, shiftPreviewToken: shiftPreview.previewToken,
         });
         setAssignmentUnitId(""); setAssignmentTeacherId("");
         const updated = await read<ClassUnits>(`/classes/${editingClass.id}/units`);
@@ -335,7 +339,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
         setClassModuleName(editModules.find((item) => item.id === Number(editingClass.courseModuleId))?.name ?? "Não vinculado");
       } else {
         await put(`/classes/${shiftPreview.classId}/shift-change`, {
-          shiftId: shiftPreview.shiftId, confirmed: true, previewToken: shiftPreview.previewToken,
+          shiftId: shiftPreview.shiftId, confirmed: true, previewToken: shiftPreview.previewToken, ...studentsChange,
         });
       }
       await reload(); setShiftPreview(null); setEditingClass(null);
@@ -369,7 +373,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   };
   const editingDirty = () => {
     const original = data.classes.find((item) => item.id === editingClass?.id);
-    return !!editingClass && !!original && (editingClass.name !== original.name || editingClass.code !== (original.code || "") || editingClass.shiftId !== (original.shiftId == null ? "" : String(original.shiftId)) ||
+    return !!editingClass && !!original && (editingClass.name !== original.name || editingClass.code !== (original.code || "") || editingClass.students !== original.students || editingClass.shiftId !== (original.shiftId == null ? "" : String(original.shiftId)) ||
       editingClass.courseId !== String(original.courseId ?? "") || editingClass.courseModuleId !== String(original.courseModuleId ?? ""));
   };
   const cancelEditing = async () => { if (!action && await discardChanges(editingDirty())) { setEditingClass(null); setError(""); } };
@@ -662,7 +666,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       {selectedClass && <Modal title={selectedClass.name} width="max-w-3xl" onClose={() => void closeClass()}><div className="space-y-6">
         {error && !editingClass && <Notice message={error} />}{success && <Notice type="success" message={success} />}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-muted-ink">Código: {selectedClass.code || "Não informado"}</p>
-          <div className="flex flex-wrap gap-2">{admin && <button type="button" className="btn-secondary" disabled={!!action} onClick={() => setEditingClass({ id: selectedClass.id, code: selectedClass.code || "", name: selectedClass.name, shiftId: selectedClass.shiftId == null ? "" : String(selectedClass.shiftId), courseId: String(selectedClass.courseId ?? ""), courseModuleId: String(selectedClass.courseModuleId ?? "") })}>Editar turma</button>}
+          <div className="flex flex-wrap gap-2">{admin && <button type="button" className="btn-secondary" disabled={!!action} onClick={() => setEditingClass({ id: selectedClass.id, code: selectedClass.code || "", name: selectedClass.name, students: selectedClass.students, shiftId: selectedClass.shiftId == null ? "" : String(selectedClass.shiftId), courseId: String(selectedClass.courseId ?? ""), courseModuleId: String(selectedClass.courseModuleId ?? "") })}>Editar turma</button>}
           </div>
         </div>
         <dl className="grid grid-cols-3 gap-4 rounded-panel border border-line bg-canvas p-4 text-sm">
@@ -802,6 +806,8 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                       value={editingClass.name} onChange={(event) => setEditingClass({ ...editingClass, name: event.target.value })} /></Field>
                     <Field label="Código da turma"><input className="field" aria-label="Código da turma" maxLength={30}
                       value={editingClass.code} onChange={(event) => setEditingClass({ ...editingClass, code: event.target.value })} /></Field>
+                    <Field label="Alunos"><input className="field" type="number" inputMode="numeric" required min={1} max={500} step={1}
+                      value={editingClass.students || ""} onChange={(event) => setEditingClass({ ...editingClass, students: Number(event.target.value) })} /></Field>
                     <Field label="Turno da turma"><select className="field" aria-label="Turno da turma" required value={editingClass.shiftId} onChange={(event) => setEditingClass({ ...editingClass, shiftId: event.target.value })}>
                       <option value="">Selecione o turno</option>
                       {data.shifts.map((shift) => <option key={shift.id} value={shift.id}>{shift.name}</option>)}
@@ -846,7 +852,9 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
             <p><strong>Turno, curso/módulo e os demais campos editados serão salvos juntos.</strong></p>
             <p>Curso: {courses.find((item) => item.id === Number(editingClass.courseId))?.name ?? "Não informado"}. Módulo: {editModules.find((item) => item.id === Number(editingClass.courseModuleId))?.name ?? "Não informado"}.</p>
             <p>As UCs atuais passarão a ser as do módulo escolhido. As UCs anteriores e seus instrutores serão preservados. Novas UCs entram como presenciais e precisam de instrutor responsável.</p>
-          </> : <p><strong>Somente o turno oficial da turma será alterado.</strong> Nome e código não serão alterados nesta confirmação.</p>}
+          </> : <p><strong>{editingClass && editingClass.students !== editingOriginal?.students
+            ? `O turno oficial e a quantidade de alunos (${editingClass.students}) serão atualizados.`
+            : "Somente o turno oficial da turma será alterado."}</strong> Nome e código não serão alterados nesta confirmação.</p>}
           <p>As atribuições, reservas, ocupações e planejamentos continuarão com seus dados e horários atuais. A troca não remaneja aulas nem reserva ambientes no novo turno.</p>
         </div>
         <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={!!action} onClick={() => setShiftPreview(null)}>Cancelar</button><button type="button" className="btn-primary" disabled={!!action} onClick={() => void confirmShiftChange()}>{action === "change-shift" ? "Alterando…" : editingCurriculumChanged ? "Confirmar alterações" : "Confirmar turno"}</button></div>

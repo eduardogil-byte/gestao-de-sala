@@ -29,7 +29,7 @@ public record ClassUnitOfferingInput(int CurricularUnitId, UnitDeliveryMode Deli
 public record ClassUnitTeacherInput(string TeacherId);
 public record ClassUpdate(string Name, string? Code, int? ShiftId = null,
     int? CourseId = null, int? CourseModuleId = null, bool CurriculumChangeConfirmed = false,
-    bool ShiftChangeConfirmed = false, string? ShiftPreviewToken = null);
+    bool ShiftChangeConfirmed = false, string? ShiftPreviewToken = null, int? Students = null);
 public record ClassCourseInput(int CourseId);
 public record ClassContinuationTeacher(int CurricularUnitId, string TeacherId);
 public record ClassContinuationCreate(int SemesterId, int CourseModuleId, int ShiftId,

@@ -17,8 +17,9 @@ function Preset({ label, value, options, onChange }: { label: string; value: str
   </Field>;
 }
 
-export function ComputerGroupFields({ group, software, onChange, onRemoveSoftware }: {
+export function ComputerGroupFields({ group, software, onChange, onRemoveSoftware, reviewLicenses = false }: {
   group: ComputerGroup; software: Software[]; onChange: (patch: Partial<ComputerGroup>) => void; onRemoveSoftware: (id: number) => void;
+  reviewLicenses?: boolean;
 }) {
   const { reload } = useData();
   const [operationalMode, setOperationalMode] = useState<string | null>(() => group.operationalQuantity === group.quantity ? "all" : null);
@@ -97,9 +98,9 @@ export function ComputerGroupFields({ group, software, onChange, onRemoveSoftwar
         <tbody>{group.software.map((item) => {
           const change = (patch: Partial<typeof item>) => onChange({ software: group.software.map((row) => row.softwareId === item.softwareId ? { ...row, ...patch } : row) });
           const all = installModes[item.softwareId] === "all";
-          const expanded = licenseId === item.softwareId;
+          const expanded = reviewLicenses || licenseId === item.softwareId;
           return <Fragment key={item.softwareId}><tr className="border-t border-line bg-surface">
-            <th scope="row" className="p-3 font-medium"><button type="button" className="min-h-11 rounded text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Editar software ${item.name}`} onClick={() => setEditingSoftware({ id: item.softwareId, name: item.name })}>{item.name}</button><button type="button" className="flex min-h-11 items-center gap-2 rounded text-sm font-normal text-muted-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Licença de ${item.name}`} aria-expanded={expanded} onClick={() => setLicenseId(expanded ? null : item.softwareId)}>Licença <span aria-hidden="true">{expanded ? "▴" : "▾"}</span></button></th>
+            <th scope="row" className="p-3 font-medium"><button type="button" className="min-h-11 rounded text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Editar software ${item.name}`} onClick={() => setEditingSoftware({ id: item.softwareId, name: item.name })}>{item.name}</button>{!reviewLicenses && <button type="button" className="flex min-h-11 items-center gap-2 rounded text-sm font-normal text-muted-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" aria-label={`Licença de ${item.name}`} aria-expanded={expanded} onClick={() => setLicenseId(expanded ? null : item.softwareId)}>Licença <span aria-hidden="true">{expanded ? "▴" : "▾"}</span></button>}</th>
             <td className="p-2"><select aria-label={`Instalação de ${item.name}`} className="field min-h-11" value={all ? "all" : "quantity"} onChange={(event) => { setInstallModes(modes => ({ ...modes, [item.softwareId]: event.target.value })); if (event.target.value === "all") change({ installedQuantity: group.quantity }); }}><option value="all">Todos os computadores</option><option value="quantity">Quantidade específica</option></select></td>
             <td className="p-2">{all ? <span className="text-muted-ink">Todos</span> : <input aria-label={`Quantidade de ${item.name}`} className="field min-h-11 w-24" required type="number" min={1} max={group.quantity} step={1} value={item.installedQuantity} onChange={(event) => change({ installedQuantity: Number(event.target.value) })} />}</td>
             <td className="p-2"><input aria-label={`Versão de ${item.name}`} className="field min-h-11 min-w-24" maxLength={80} value={item.version ?? ""} onChange={(event) => change({ version: event.target.value || null })} /></td>

@@ -8,10 +8,10 @@ import { Field, SectionHeading } from "./UI";
 
 const optionalNumber = (value: string) => value === "" ? null : Number(value);
 
-export function RoomInventoryFields({ groups, resources, software, catalog, studentCapacity, onGroups, onResources, onRemoveGroup, onRemoveSoftware, onCatalogCreated }: {
+export function RoomInventoryFields({ groups, resources, software, catalog, studentCapacity, onGroups, onResources, onRemoveGroup, onRemoveSoftware, onCatalogCreated, reviewLicenses = false }: {
   onCatalogCreated: (item: ResourceCatalogItem) => void;
   groups: ComputerGroup[]; resources: RoomResource[]; software: Software[]; catalog: ResourceCatalogItem[];
-  studentCapacity: number;
+  studentCapacity: number; reviewLicenses?: boolean;
   onGroups: (groups: ComputerGroup[]) => void; onResources: (resources: RoomResource[]) => void;
   onRemoveGroup: (index: number) => void; onRemoveSoftware: (index: number, softwareId: number) => void;
 }) {
@@ -26,7 +26,7 @@ export function RoomInventoryFields({ groups, resources, software, catalog, stud
   const changeResource = (index: number, patch: Partial<RoomResource>) =>
     onResources(resources.map((resource, i) => i === index ? { ...resource, ...patch } : resource));
   return <section aria-label="Inventário técnico" className="border-t border-line pt-5 space-y-6">
-    <details className="rounded-panel border border-line p-4">
+    <details open={reviewLicenses || undefined} className="rounded-panel border border-line p-4">
     <summary className="cursor-pointer font-semibold text-ink">Computadores e softwares</summary>
     <p className="muted mt-2">Especificações e licenças dos computadores do ambiente.</p>
     <div className="flex flex-wrap justify-between gap-3 items-center mt-4">
@@ -43,7 +43,7 @@ export function RoomInventoryFields({ groups, resources, software, catalog, stud
     {groups.map((group, index) => <fieldset key={group.id ?? `new-${index}`} className="relative rounded-panel border border-line p-4 pt-5 sm:p-5 space-y-5">
       <legend className="font-semibold px-1 pr-12 max-w-full break-words">Grupo {index + 1}{group.id ? ` · ID ${group.id}` : " · Novo"}</legend>
       <RemoveIconButton label={`Remover grupo de computadores ${group.description || index + 1}`} onClick={() => onRemoveGroup(index)} />
-      <ComputerGroupFields group={group} software={software} onChange={(patch) => changeGroup(index, patch)} onRemoveSoftware={(id) => onRemoveSoftware(index, id)} />
+      <ComputerGroupFields group={group} software={software} reviewLicenses={reviewLicenses} onChange={(patch) => changeGroup(index, patch)} onRemoveSoftware={(id) => onRemoveSoftware(index, id)} />
     </fieldset>)}
     </details>
     <div className="flex flex-wrap justify-between gap-3 items-center border-t border-line pt-5">

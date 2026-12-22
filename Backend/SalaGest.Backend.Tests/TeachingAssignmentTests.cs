@@ -22,6 +22,31 @@ namespace SalaGest.Backend.Tests;
 
 public sealed class TeachingAssignmentTests
 {
+    [Fact]
+    public async Task ClassStudentCountCanBeUpdatedWithoutChangingExistingBookings()
+    {
+        await using var host = await AssignmentHost.CreateAsync();
+        var route = $"/api/classes/{host.ClassId}";
+        var update = new ClassUpdate("M1", null, Students: 32);
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(route, update)).StatusCode);
+        host.AsAdmin();
+        foreach (var count in new[] { 0, 501 })
+            Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(route, update with { Students = count })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(route, update)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(route, update with { Students = null })).StatusCode);
+        var preview = (await host.Client.GetFromJsonAsync<ClassShiftChangePreview>($"{route}/shift-change?shiftId={host.ShiftId}"))!;
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync($"{route}/shift-change",
+            new ClassShiftChangeInput(host.ShiftId, true, preview.PreviewToken, Students: 35))).StatusCode);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var group = (await db.Classes.FindAsync(host.ClassId))!;
+        Assert.Equal(35, group.Students);
+        Assert.Equal(host.ShiftId, group.ShiftId);
+        Assert.Equal(25, (await db.Bookings.FindAsync(host.BookingId))!.Students);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

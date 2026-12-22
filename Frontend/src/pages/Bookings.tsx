@@ -29,7 +29,7 @@ import {
   useConfirmation,
 } from "../components/UI";
 import { BookingForm } from "../components/BookingForm";
-import { matchesRoomSearch, RoomPickerCard, RoomPickerSearch } from "../components/RoomPickerControls";
+import { matchingRoomResources, matchesRoomInventory, operationalRoomComputers, roomRequirementLabels, RoomPickerCard, RoomPickerSearch } from "../components/RoomPickerControls";
 import { RoomChoiceFacts } from "../components/RoomChoiceFacts";
 import { BookingDetailsModal } from "../components/BookingDetailsModal";
 import type {
@@ -66,11 +66,6 @@ function roomResourceSummary(room: Suggestion) {
   const warning = room.technicalFindings?.find(item => item.status !== "Met");
   if (warning) return warning.detail;
   return room.compatible ? "Atende aos recursos pedidos" : room.incompatibility || "Recursos precisam de atenção";
-}
-
-function operationalComputers(room: Suggestion) {
-  return room.computerGroups?.length && room.computerGroups.every(group => group.operationalQuantity != null)
-    ? room.computerGroups.reduce((sum, group) => sum + group.operationalQuantity!, 0) : null;
 }
 
 export function Bookings({
@@ -111,6 +106,7 @@ export function Bookings({
   const [roomSearch, setRoomSearch] = useState("");
   const [roomType, setRoomType] = useState("");
   const [onlyFreeRooms, setOnlyFreeRooms] = useState(false);
+  const [onlyCompatibleRooms, setOnlyCompatibleRooms] = useState(false);
   const [replace, setReplace] = useState(false),
     [busy, setBusy] = useState(false);
   const [error, setError] = useState(""),
@@ -230,7 +226,7 @@ export function Bookings({
     setError("");
     setAvailability(null);
     setSelectedRoom("");
-    setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false);
+    setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false); setOnlyCompatibleRooms(false);
     setSuggestions([]);
     setReplace(false);
     try {
@@ -350,14 +346,17 @@ export function Bookings({
   const possiblyAvailable = acceptedDates.length;
   const roomOptions = new Map(data.rooms.map((room) => [room.id, room]));
   const kindOf = (room: Suggestion) => room.kind ?? roomOptions.get(room.id)?.kind ?? "";
+  const inventoryOf = (room: Suggestion) => ({ ...roomOptions.get(room.id), ...room, code: roomOptions.get(room.id)?.code,
+    resources: room.resources ?? roomOptions.get(room.id)?.resources, computerGroups: room.computerGroups ?? roomOptions.get(room.id)?.computerGroups });
+  const fullyCompatible = (room: Suggestion) => room.active !== false && room.compatible && !room.technicalFindings?.some(item => item.status !== "Met");
   const roomKinds = [...new Set(suggestions.map(kindOf).filter(Boolean))];
-  const filteredRooms = suggestions.filter(room => matchesRoomSearch(`${roomOptions.get(room.id)?.code ?? ""} ${room.name} ${room.location}`, roomSearch) && (!roomType || kindOf(room) === roomType) &&
-    (!onlyFreeRooms || room.availableOccurrences > 0))
+  const filteredRooms = suggestions.filter(room => matchesRoomInventory(inventoryOf(room), roomSearch) && (!roomType || kindOf(room) === roomType) &&
+    (!onlyFreeRooms || room.availableOccurrences > 0) && (!onlyCompatibleRooms || fullyCompatible(room)))
     .sort((a, b) => Number(b.active !== false) - Number(a.active !== false) ||
+      Number(b.available && fullyCompatible(b)) - Number(a.available && fullyCompatible(a)) ||
       Number(b.available) - Number(a.available) || Number(b.availableOccurrences > 0) - Number(a.availableOccurrences > 0) ||
-      Number(b.compatible) - Number(a.compatible));
-  const recommendedRoom = suggestions.find(room => room.active !== false && room.available && room.compatible &&
-    !room.technicalFindings?.some(item => item.status !== "Met"));
+      Number(fullyCompatible(b)) - Number(fullyCompatible(a)));
+  const recommendedRoom = filteredRooms.find(room => room.available && fullyCompatible(room));
   const technicalBlocked = !!selected && !selected.compatible && selected.technicalExceptionAvailable === false;
   const roomWarnings = selected?.technicalFindings?.filter(item => item.status !== "Met") ?? [];
   const detail = data.bookings.find((item) => item.id === detailId);
@@ -532,8 +531,9 @@ export function Bookings({
             </button>}
           </div>
           {suggestions.length > 0 && <RoomPickerSearch search={roomSearch} onSearch={setRoomSearch}
-            type={roomType} onType={setRoomType} kinds={roomKinds} extraFilterCount={Number(onlyFreeRooms)}
-            extraFilters={<Checkbox label="Com pelo menos uma data disponível" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />} />}
+            placeholder="Nome, código, recurso ou software" type={roomType} onType={setRoomType} kinds={roomKinds} extraFilterCount={Number(onlyFreeRooms) + Number(onlyCompatibleRooms)}
+            extraFilters={<><Checkbox label="Com pelo menos uma data disponível" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />
+              <Checkbox label="Somente salas compatíveis" checked={onlyCompatibleRooms} onChange={setOnlyCompatibleRooms} /></>} />}
           {error && !selectedRoom && <div className="space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() => void choose(booking)}>Tentar novamente</button></div>}
           {busy && !selectedRoom && <p role="status" className="text-sm text-muted-ink">Consultando disponibilidade…</p>}
           <div className="grid gap-3 sm:grid-cols-2" aria-label="Ambientes sugeridos para a reserva">
@@ -541,22 +541,18 @@ export function Bookings({
               selected={selectedRoom === String(s.id)} opensDialog disabled={busy || confirming}
               recommended={s.id === recommendedRoom?.id} onSelect={() => void selectRoom(String(s.id))}>
               <RoomChoiceFacts location={[kindOf(s) && roomKind(kindOf(s)), s.location].filter(Boolean).join(" · ")} seats={s.seats}
-                computers={operationalComputers(s)}
+                computers={operationalRoomComputers(inventoryOf(s))}
                 free={s.available} partial={s.availableOccurrences > 0}
                 availability={s.available ? "Livre em todas as datas" : s.availableOccurrences > 0 ? `Livre em ${s.availableOccurrences} de ${s.totalOccurrences} datas` : "Indisponível nas datas escolhidas"}
                 warning={s.compatible && !s.technicalFindings?.some(item => item.status !== "Met") && s.active !== false ? undefined : roomResourceSummary(s)}
-                resources={(s.technicalFindings ?? []).flatMap(item => {
-                  const label = item.requirement === "projector" ? "Projetor" : item.requirement === "teacherComputer" ? "PC do instrutor" :
-                    item.requirement === "computers" ? "Computadores" : item.requirement.startsWith("resource:") ? item.requirement.split(":").slice(2).join(":") :
-                    item.requirement.startsWith("software:") ? data.software.find(software => software.id === Number(item.requirement.split(":")[1]))?.name : undefined;
-                  return label ? [{ label, met: item.status === "Met" }] : [];
-                })} />
+                resources={roomRequirementLabels(s.technicalFindings ?? [], data.software)}
+                resourceMatches={matchingRoomResources(inventoryOf(s), roomSearch)} />
             </RoomPickerCard>)}
           </div>
           {!suggestions.length && !busy && !error && <Empty title="Nenhuma sala cadastrada" />}
           {suggestions.length > 0 && !filteredRooms.length && <div className="space-y-2">
             <p role="status" className="muted">Nenhum ambiente corresponde aos filtros.</p>
-            <button type="button" className="btn-secondary min-h-11" onClick={() => { setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false); }}>Limpar filtros</button>
+            <button type="button" className="btn-secondary min-h-11" onClick={() => { setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false); setOnlyCompatibleRooms(false); }}>Limpar filtros</button>
           </div>}
         </div>
       </Modal>}
@@ -566,7 +562,7 @@ export function Bookings({
               <p className="flex items-start gap-2 text-sm text-muted-ink"><MapPin size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{[kindOf(selected) && roomKind(kindOf(selected)), selected.location].filter(Boolean).join(" · ") || "Localização não informada"}</span></p>
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Users size={17} aria-hidden="true" />Lugares</span><strong className="mt-1 block text-2xl tabular-nums text-ink">{selected.seats}</strong></div>
-                <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Monitor size={17} className="shrink-0" aria-hidden="true" />PCs disponíveis</span><strong className={`mt-1 block text-ink ${operationalComputers(selected) == null ? "text-sm" : "text-2xl tabular-nums"}`}>{operationalComputers(selected) ?? "Não informado"}</strong></div>
+                <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Monitor size={17} className="shrink-0" aria-hidden="true" />PCs operacionais</span><strong className={`mt-1 block text-ink ${operationalRoomComputers(inventoryOf(selected)) == null ? "text-sm" : "text-2xl tabular-nums"}`}>{operationalRoomComputers(inventoryOf(selected)) ?? "Não informado"}</strong></div>
               </div>
               <div className="space-y-1 border-b border-line pb-3 text-sm">
                 <p className="break-words font-semibold text-ink">{turma(booking.classGroupId)} · {booking.students} alunos</p>

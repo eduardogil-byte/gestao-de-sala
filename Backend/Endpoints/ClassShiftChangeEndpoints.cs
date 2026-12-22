@@ -30,6 +30,7 @@ public static partial class ApiEndpoints
         {
             if (!input.Confirmed || string.IsNullOrWhiteSpace(input.PreviewToken))
                 return Error("Consulte os vínculos e confirme explicitamente a mudança de turno.");
+            if (input.Students is < 1 or > 500) return Error("Informe entre 1 e 500 alunos.");
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var item = await db.Classes.FirstOrDefaultAsync(x => x.Id == id);
             if (item is null) return Results.NotFound();
@@ -40,6 +41,13 @@ public static partial class ApiEndpoints
             if (item.ShiftId == input.ShiftId) return Error("A turma já utiliza esse turno.");
             var previous = item.ShiftId;
             item.ShiftId = input.ShiftId;
+            if (input.Students is int students && students != item.Students)
+            {
+                var previousStudents = item.Students;
+                item.Students = students;
+                AuditTrail.Add(db, "ClassGroup", id.ToString(), "Alterada", UserId(current),
+                    new { Students = previousStudents }, new { item.Students });
+            }
             AuditTrail.Add(db, "ClassGroup", id.ToString(), "TurnoOficialAlterado", UserId(current),
                 new { ShiftId = previous }, new { item.ShiftId, Confirmed = true, preview.Links });
             await db.SaveChangesAsync();

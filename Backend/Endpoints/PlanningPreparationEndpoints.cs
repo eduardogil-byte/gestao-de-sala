@@ -21,7 +21,8 @@ public static partial class ApiEndpoints
     private sealed record PlanningDate(DateOnly Date, decimal Hours);
     private sealed record PlanningRoom(int Id, string Name, string Classification, bool Available,
         IReadOnlyList<string> Reasons, bool TechnicalExceptionAvailable, IReadOnlyList<string> TechnicalReasons,
-        string? Code = null, string? Location = null, int? Seats = null);
+        string? Code = null, string? Location = null, int? Seats = null, int? Computers = null,
+        IReadOnlyList<RequirementFinding>? TechnicalFindings = null);
     private sealed record PreparedLine(PlanningLine Input, string CapabilityName, DateOnly StartDate,
         DateOnly EndDate, bool IsEad, bool FlexibleEad, IReadOnlyList<PlanningDate> Dates,
         IReadOnlyList<PlanningRoom> Rooms);
@@ -351,10 +352,12 @@ public static partial class ApiEndpoints
                 foreach (var room in candidates)
                 {
                     var reasons = new List<string>(); var technicalReasons = new List<string>();
+                    var findings = new HashSet<RequirementFinding>();
                     var classification = "Compatible"; var available = true; var technicalExceptionAvailable = true;
                     foreach (var date in chosen)
                     {
                         var technical = PlanningEnvironment(booking, requirement, room, date.Date, need, unitResources, software, line.UseResourceOverrides);
+                        findings.UnionWith(technical.Findings);
                         if (technical.Classification == "Incompatible" || classification == "Compatible") classification = technical.Classification;
                         reasons.AddRange(technical.Findings.Where(f => f.Status != "Met").Select(f => f.Detail));
                         var acceptedReasons = BookingTechnicalException.Pedagogical(requirement, room, technical, need);
@@ -366,7 +369,9 @@ public static partial class ApiEndpoints
                         if (conflict is not null) { available = false; reasons.Add($"{date.Date:dd/MM}: {conflict}"); }
                     }
                     suggestions.Add(new(room.Id, room.Name, classification, available, reasons.Distinct().ToArray(),
-                        technicalExceptionAvailable, technicalReasons.Distinct().ToArray(), room.Code, room.Location, room.Seats));
+                        technicalExceptionAvailable, technicalReasons.Distinct().ToArray(), room.Code, room.Location, room.Seats,
+                        room.ComputerGroups.Count > 0 && room.ComputerGroups.All(g => g.OperationalQuantity.HasValue) ? room.ComputerGroups.Sum(g => g.OperationalQuantity!.Value) : null,
+                        findings.ToArray()));
                 }
             }
             lines.Add(new(line, description, start, end, ead, flexible, chosen,
