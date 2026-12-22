@@ -9,9 +9,40 @@ import {
   Layers3,
 } from "lucide-react";
 import type { User } from "../types";
-import { read, signIn } from "../lib/api";
+import { post, read, signIn } from "../lib/api";
 import { resultMessage } from "../lib/utils";
-import { Field, Notice } from "../components/UI";
+import { Field, Notice, SubmitButton } from "../components/UI";
+
+export function RequiredPasswordChange({ onChanged, onLogout }: { onChanged: () => void; onLogout: () => void }) {
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (busy) return;
+    if (password !== confirmation) { setError("As senhas não coincidem."); return; }
+    setBusy(true);
+    try {
+      await post("/auth/change-password", { currentPassword: "", newPassword: password });
+      setPassword(""); setConfirmation(""); onChanged();
+    } catch (cause) { setError(resultMessage(cause)); }
+    finally { setBusy(false); }
+  }
+  return <main className="min-h-screen flex items-center justify-center bg-canvas text-ink px-4 py-8">
+    <div className="card w-full max-w-md p-6 sm:p-8 space-y-5">
+      <div className="flex items-center gap-3"><LockKeyhole size={24} aria-hidden="true" /><h1 className="text-xl font-bold text-ink">Alterar senha temporária</h1></div>
+      <p className="muted">Defina uma nova senha para continuar.</p>
+      {error && <Notice message={error} />}
+      <form onSubmit={event => void submit(event)}><fieldset disabled={busy} className="space-y-4">
+        <Field label="Nova senha"><PasswordInput required minLength={8} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></Field>
+        <Field label="Confirmar nova senha"><PasswordInput required minLength={8} autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} /></Field>
+        <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={busy} onClick={onLogout}>Sair</button><SubmitButton busy={busy}>Salvar senha</SubmitButton></div>
+      </fieldset></form>
+    </div>
+  </main>;
+}
 
 export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User) => void; initialMessage?: string }) {
   const [email, setEmail] = useState("");
@@ -132,7 +163,7 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
             </button>
           </div>}
           <p className="mt-6 text-center text-sm text-muted-ink">
-            Precisa de uma conta? Procure a administração da instituição.
+            Esqueceu a senha ou precisa de uma conta? Procure a administração.
           </p>
           <p className="text-center text-xs text-muted-ink mt-10">
             A conta de administrador é criada no backend, por configuração

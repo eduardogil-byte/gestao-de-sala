@@ -108,6 +108,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - **Regra:** somente Admin autenticado cadastra professores. O backend atribui exclusivamente Professor; não há autocadastro público nem escolha de papel pelo cliente.
 - **Consequência:** `/api/auth/register` exige Admin (401 sem autenticação; 403 sem permissão). Contas existentes e login preservados; formulário administrativo reutilizado.
 - **Complemento de desenvolvimento aprovado:** requisições protegidas revalidam conta, bloqueio, stamp e papéis. Troca de senha e alteração de papéis revogam tokens anteriores; bloqueio temporário somente suspende acesso. Após desbloqueio, token não expirado pode retomar se não houver outra revogação. Consultas com falha não autorizam operações.
+- O Admin pode redefinir a senha de um instrutor na tela Usuários. A senha temporária exige troca no próximo acesso, antes de liberar as operações do sistema, e revoga as sessões anteriores. A auditoria não registra o valor da senha.
 - **Pendências institucionais:** matriz futura Gestor/Coordenador (D-08), duração de sessões, procedimento do primeiro Admin em produção e entrega de credenciais iniciais. Ver `docs/tasks/SG-03.md`.
 
 ## DC-11 — Troca confirmada do turno oficial (2026-11-25)

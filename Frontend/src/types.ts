@@ -3,6 +3,7 @@ export type User = {
   displayName: string;
   email: string;
   roles: string[];
+  requiresPasswordChange?: boolean;
 };
 export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null; role?: "Professor" | "Admin";
   weeklyWorkloadLimitHours?: number | null; semesterWorkloadLimitHours?: number | null };

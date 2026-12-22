@@ -27,6 +27,55 @@ namespace SalaGest.Backend.Tests;
 public sealed class AuthenticationPermissionTests
 {
     [Fact]
+    public async Task AdminResetsInstructorPasswordAndRequiresChangeBeforeAccess()
+    {
+        await using var host = await Host.Create();
+        await host.Login("teacher");
+        var teacher = await host.Client.GetFromJsonAsync<JsonElement>("/api/me");
+        var teacherId = teacher.GetProperty("id").GetString();
+        var oldToken = host.Client.DefaultRequestHeaders.Authorization!.Parameter;
+        var resetPath = $"/api/teachers/{teacherId}/reset-password";
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsync(resetPath, null)).StatusCode);
+
+        await host.Login("admin");
+        var admin = await host.Client.GetFromJsonAsync<JsonElement>("/api/me");
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsync($"/api/teachers/{admin.GetProperty("id").GetString()}/reset-password", null)).StatusCode);
+        var reset = await host.Client.PostAsync(resetPath, null);
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        var temporaryPassword = (await reset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("temporaryPassword").GetString();
+        Assert.Equal("SenhaPadrao123", temporaryPassword);
+        host.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", oldToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+
+        async Task LoginWithPassword(string password)
+        {
+            host.Client.DefaultRequestHeaders.Authorization = null;
+            var response = await host.Client.PostAsJsonAsync("/api/auth/login", new { email = "teacher@example.test", password });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            host.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.GetProperty("accessToken").GetString());
+        }
+
+        await LoginWithPassword(temporaryPassword!);
+        Assert.True((await host.Client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("requiresPasswordChange").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync("/api/teachers")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = "", newPassword = temporaryPassword })).StatusCode);
+        const string newPassword = "NovaSenha456!";
+        var changed = await host.Client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = "", newPassword });
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+        await LoginWithPassword(newPassword);
+        Assert.False((await host.Client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("requiresPasswordChange").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/teachers")).StatusCode);
+
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var audit = await db.AuditEntries.Where(entry => entry.EntityId == teacherId && entry.Action.Contains("Senha temporária")).ToListAsync();
+        Assert.Equal(2, audit.Count);
+        Assert.All(audit, entry => Assert.DoesNotContain(temporaryPassword!, entry.AfterJson ?? ""));
+    }
+
+    [Fact]
     public async Task ClassAndRoomCodesAreUniqueAndClassCorrectionKeepsIdentity()
     {
         await using var host = await Host.Create();
@@ -513,8 +562,8 @@ public sealed class AuthenticationPermissionTests
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer(); builder.Logging.ClearProviders();
             builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(connection));
-            builder.Services.AddIdentityCore<AppUser>(o => { o.Password.RequiredLength = 8; o.Lockout.MaxFailedAccessAttempts = 5; })
-                .AddRoles<IdentityRole>().AddEntityFrameworkStores<AppDbContext>().AddSignInManager();
+            builder.Services.AddIdentityCore<AppUser>(o => { o.Password.RequiredLength = 8; o.Password.RequireNonAlphanumeric = false; o.Lockout.MaxFailedAccessAttempts = 5; })
+                .AddRoles<IdentityRole>().AddEntityFrameworkStores<AppDbContext>().AddSignInManager().AddDefaultTokenProviders();
             var failure = new FailureSwitch();
             builder.Services.AddSingleton(failure);
             builder.Services.AddScoped<UserManager<AppUser>, TestUserManager>();

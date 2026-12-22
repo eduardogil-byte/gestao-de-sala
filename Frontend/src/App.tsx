@@ -29,7 +29,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { Access } from "./pages/Access";
+import { Access, RequiredPasswordChange } from "./pages/Access";
 import { Dashboard } from "./pages/Dashboard";
 import { RoomOpportunities } from "./pages/RoomOpportunities";
 import { InstitutionalImport } from "./pages/InstitutionalImport";
@@ -651,6 +651,9 @@ export default function App() {
         <Busy />
       </div>
     );
+  if (user?.requiresPasswordChange) return <RequiredPasswordChange onLogout={logout} onChanged={() => {
+    logout(); setAuthMessage("Senha alterada. Entre novamente para continuar.");
+  }} />;
   return user ? (
     <DataProvider>
       <Workspace user={user} onLogout={logout} onPasswordChanged={() => {

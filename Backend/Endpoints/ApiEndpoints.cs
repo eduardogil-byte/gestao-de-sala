@@ -144,6 +144,7 @@ public static partial class ApiEndpoints
                 user.Id,
                 user.Email,
                 user.DisplayName,
+                RequiresPasswordChange = PasswordResetPolicy.RequiresChange(current),
                 Roles = await manager.GetRolesAsync(user)
             });
         }).RequireAuthorization().WithTags("Autenticação");
