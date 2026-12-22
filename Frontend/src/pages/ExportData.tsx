@@ -28,7 +28,7 @@ const hours = (value: number | null) => value === null ? "Não comprovada" : `${
 const percentage = (value: number | null, capacity: number | null) => value === null || capacity === null ? "Indeterminado" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value)}%`;
 
 export function ExportData({ initial, onInstructorAgenda }: { initial?: { semesterId: number; secondSemesterId: number | null; roomId: number | null } | null; onInstructorAgenda?: () => void }) {
-  const { data, loading: catalogLoading, error: catalogError } = useData();
+  const { data, loading: catalogLoading, error: catalogError, refreshRevision } = useData();
   const latestSemester = [...data.semesters].sort((a, b) => b.startDate.localeCompare(a.startDate) || b.endDate.localeCompare(a.endDate) || b.id - a.id)[0];
   const defaultSemester = latestSemester ? String(latestSemester.id) : "";
   const [report, setReport] = useState<Report>(initial?.secondSemesterId ? "Comparacao" : "Indicadores");
@@ -66,8 +66,8 @@ export function ExportData({ initial, onInstructorAgenda }: { initial?: { semest
   const canExport = !busy && (!needsSemester || !!semester) &&
     (report !== "Comparacao" || (!!secondSemester && secondSemester !== semester)) &&
     (!needsRange || (!!from && !!to && !dateError));
-  const analysisKey = `${analysisSemester}|${analysisRoom}`;
-  const comparisonKey = `${analysisSemester}|${analysisSecond}|${analysisRoom}`;
+  const analysisKey = `${analysisSemester}|${analysisRoom}|${refreshRevision}`;
+  const comparisonKey = `${analysisSemester}|${analysisSecond}|${analysisRoom}|${refreshRevision}`;
   const hasAnalysis = !!analysis && loadedAnalysisKey === analysisKey && !analysisLoading && !analysisError;
   const hasComparison = !!comparison && loadedComparisonKey === comparisonKey && !comparisonLoading && !comparisonError;
   useEffect(() => {

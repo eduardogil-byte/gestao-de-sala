@@ -119,7 +119,7 @@ function Activity({ item, onSelect, continuous = false, compact = false, standar
 }
 
 export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: User; onOpenRelated?: (type: "Booking" | "Loan", id: number) => void; onChanged?: () => Promise<void> }) {
-  const { data, loading: catalogLoading, error: catalogError } = useData();
+  const { data, loading: catalogLoading, error: catalogError, refreshRevision } = useData();
   const admin = user.roles.includes("Admin");
   const [semesterId, setSemesterId] = useState<string | null>(null);
   const [teacherId, setTeacherId] = useState(admin ? "" : user.id);
@@ -149,7 +149,7 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
   const unfilteredPeriod = !semesterView && semesterId === "" ? period(view, anchor) : null;
   const rangeStart = unfilteredPeriod?.from;
   const rangeEnd = unfilteredPeriod?.to;
-  const queryKey = `${semesterId ?? ""}|${rangeStart ?? ""}|${rangeEnd ?? ""}|${revision}`;
+  const queryKey = `${semesterId ?? ""}|${rangeStart ?? ""}|${rangeEnd ?? ""}|${revision}|${refreshRevision}`;
 
   useEffect(() => {
     if (semesterId !== null || catalogLoading || catalogError) return;

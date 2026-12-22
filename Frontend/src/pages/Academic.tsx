@@ -46,7 +46,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const admin = user.roles.includes("Admin");
   const confirm = useConfirmation();
   const createBaseline = useRef("");
-  const { data, reload } = useData();
+  const { data, reload, refreshRevision } = useData();
   const [myClassIds, setMyClassIds] = useState<number[]>([]);
   useEffect(() => {
     if (admin) return;
@@ -109,7 +109,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .catch((reason) => { if (active) setHistoryError(resultMessage(reason)); })
       .finally(() => { if (active) setHistoryBusy(false); });
     return () => { active = false; };
-  }, [expandedClassId, historyRetry]);
+  }, [expandedClassId, historyRetry, refreshRevision]);
   const [classModuleName, setClassModuleName] = useState("");
   const [assignmentClassId, setAssignmentClassId] = useState("");
   const [assignmentUnitId, setAssignmentUnitId] = useState("");
@@ -138,7 +138,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .catch((reason) => { if (active) setEditModulesError(resultMessage(reason)); })
       .finally(() => { if (active) setEditModulesBusy(false); });
     return () => { active = false; };
-  }, [editingClass?.id, editingClass?.courseId]);
+  }, [editingClass?.id, editingClass?.courseId, refreshRevision]);
   const [action, setAction] = useState("");
   const [error, setError] = useState("");
   const [shiftPreview, setShiftPreview] = useState<ShiftPreview | null>(null);
@@ -146,10 +146,10 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const [success, setSuccess] = useState("");
   useEffect(() => {
     let active = true;
-    read<Course[]>("/courses").then((items) => { if (active) setCourses(items); })
+    read<Course[]>("/courses").then((items) => { if (active) { setCourses(items); setAcademicError(""); } })
       .catch((cause) => { if (active) setAcademicError(resultMessage(cause)); });
     return () => { active = false; };
-  }, []);
+  }, [refreshRevision]);
   useEffect(() => {
     setClassUnits(null); setClassUnitsError("");
     setClassModuleName("");
@@ -166,18 +166,24 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .then((value) => { if (active) setClassUnits(value); })
       .catch((cause) => { if (active) setClassUnitsError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [expandedClassId]);
+  }, [expandedClassId, refreshRevision]);
   useEffect(() => {
-    setOfferedUnits(null); setAssignmentUnitId(""); setAssignmentTeacherId(""); setEligibleTeachers([]);
+    setAssignmentUnitId(""); setAssignmentTeacherId(""); setEligibleTeachers([]);
+  }, [assignmentClassId]);
+  useEffect(() => {
+    setOfferedUnits(null);
     if (!assignmentClassId) return;
     let active = true;
     read<ClassUnits>(`/classes/${assignmentClassId}/units`)
       .then((value) => { if (active) setOfferedUnits(value); })
       .catch((cause) => { if (active) setOfferingError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [assignmentClassId]);
+  }, [assignmentClassId, refreshRevision]);
   useEffect(() => {
-    setEligibleTeachers([]); setAssignmentTeacherId("");
+    setAssignmentTeacherId("");
+  }, [assignmentClassId, assignmentUnitId, admin]);
+  useEffect(() => {
+    setEligibleTeachers([]);
     setEligibleLoading(false);
     if (!assignmentClassId || !assignmentUnitId || !admin) return;
     let active = true;
@@ -187,7 +193,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .catch((cause) => { if (active) setOfferingError(resultMessage(cause)); })
       .finally(() => { if (active) setEligibleLoading(false); });
     return () => { active = false; };
-  }, [assignmentClassId, assignmentUnitId, admin]);
+  }, [assignmentClassId, assignmentUnitId, admin, refreshRevision]);
   async function addUnitToClass(classId: number, unit: NonNullable<ClassUnits["availableUnits"]>[number]) {
     if (action) return;
     setAction("add-unit"); setClassUnitsError(""); setSuccess("");

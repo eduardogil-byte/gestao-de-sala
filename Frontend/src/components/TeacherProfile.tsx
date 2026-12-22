@@ -2,6 +2,7 @@ import { InfoTooltip } from "./InfoTooltip";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Check } from "lucide-react";
 import { post, put, read, remove } from "../lib/api";
+import { useData } from "../lib/data";
 import { resultMessage } from "../lib/utils";
 import { Busy, Field, Modal, Notice, SubmitButton, useConfirmation } from "./UI";
 import type { Course, CourseModule, CurricularUnit } from "../types";
@@ -32,8 +33,10 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
   teacherId: string; admin: boolean; onStateChange?: (state: { busy: boolean; dirty: boolean }) => void;
 }) {
   const confirm = useConfirmation();
+  const { refreshRevision } = useData();
   const managerId = useId();
   const editButton = useRef<HTMLButtonElement>(null);
+  const loadedProfile = useRef<{ teacherId: string; revision: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [managing, setManaging] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -69,6 +72,7 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
     setError(""); finishEditing();
   }
   useEffect(() => {
+    if (editing || busy || (loadedProfile.current?.teacherId === teacherId && loadedProfile.current.revision === refreshRevision)) return;
     let current = true;
     setLoading(true); setProfile(null); setError(""); setSuccess("");
     read<Profile>(path(teacherId)).then((value) => {
@@ -81,25 +85,28 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
           professionalKnowledge: value.professionalKnowledge ?? "" });
       }
     }).catch((cause) => { if (current) setError(resultMessage(cause)); })
-      .finally(() => { if (current) setLoading(false); });
+      .finally(() => { if (current) { loadedProfile.current = { teacherId, revision: refreshRevision }; setLoading(false); } });
     return () => { current = false; };
-  }, [teacherId]);
+  }, [teacherId, refreshRevision, editing, busy]);
   useEffect(() => {
     if (!admin || !managing) return;
     let active = true;
     read<Course[]>("/courses").then((rows) => { if (active) setCourses(rows); })
       .catch((cause) => { if (active) setError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [admin, managing]);
+  }, [admin, managing, refreshRevision]);
   useEffect(() => {
-    setModules([]); setModuleId(""); setUnits([]);
+    setModuleId("");
+  }, [courseId]);
+  useEffect(() => {
+    setModules([]);
     if (!courseId) return;
     let active = true;
     read<CourseModule[]>(`/courses/${courseId}/modules`)
       .then((rows) => { if (active) setModules(rows); })
       .catch((cause) => { if (active) setError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [courseId]);
+  }, [courseId, refreshRevision]);
   useEffect(() => {
     setUnits([]);
     if (!courseId || !moduleId) return;
@@ -108,7 +115,7 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
       .then((rows) => { if (active) setUnits(rows); })
       .catch((cause) => { if (active) setError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [courseId, moduleId]);
+  }, [courseId, moduleId, refreshRevision]);
   async function changeQualification(kind: "course" | "unit", id: number, enabled: boolean) {
     if (!admin || !profile || busy || !courseId) return;
     setBusy(true); setError(""); setSuccess("");

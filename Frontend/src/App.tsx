@@ -76,7 +76,7 @@ const navIcons = {
 } satisfies Record<NavigationItem["icon"], typeof LayoutDashboard>;
 
 function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: () => void; onPasswordChanged: () => void; institutionalNotice?: string; institutionalError?: string }) {
-  const { data, loading, error, reload } = useData();
+  const { data, loading, error, refresh, refreshRevision } = useData();
   const [page, setPage] = useState<Page>(() => new URLSearchParams(window.location.search).has("catalog") ? "pedagogical-catalog" : "dashboard");
   useEffect(() => {
     const restore = () => {
@@ -112,6 +112,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   const [occupations, setOccupations] = useState<AgendaOccupation[]>([]);
   const [agendaLoading, setAgendaLoading] = useState(true);
   const [agendaError, setAgendaError] = useState("");
+  const agendaRequest = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [unread, setUnread] = useState<number | null>(null);
   const [ssoEnabled, setSsoEnabled] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
@@ -157,7 +159,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
       window.removeEventListener("salagest:notifications-changed", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [refreshRevision]);
   useEffect(() => {
     let active = true;
     void read<{ enabled: boolean }>("/auth/institutional/config")
@@ -240,18 +242,21 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     };
   }, [accountOpen]);
   const reloadAgenda = useCallback(async () => {
+    const request = ++agendaRequest.current;
     setAgendaLoading(true);
     try {
       const from = localDate(new Date());
       const rows = await read<AgendaOccupation[]>(
         `/agenda?from=${weekStart(from)}T00:00:00&to=${nextDate(from, 30)}T00:00:00`,
       );
-      setOccupations(rows);
-      setAgendaError("");
+      if (request === agendaRequest.current) {
+        setOccupations(rows);
+        setAgendaError("");
+      }
     } catch (e) {
-      setAgendaError(resultMessage(e));
+      if (request === agendaRequest.current) setAgendaError(resultMessage(e));
     } finally {
-      setAgendaLoading(false);
+      if (request === agendaRequest.current) setAgendaLoading(false);
     }
   }, []);
   useEffect(() => {
@@ -441,22 +446,16 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             </div>
           </div>
           <div className="flex items-center gap-3">
-            {page === "dashboard" && !accountOpen && <button
-              type="button"
-              aria-label={darkMode ? "Ativar modo claro" : "Ativar modo escuro"}
-              title={darkMode ? "Ativar modo claro" : "Ativar modo escuro"}
-              className="rounded-xl min-w-11 min-h-11 flex items-center justify-center text-slate-200 hover:bg-white/10"
-              onClick={() => setDarkMode((current) => !current)}
-            >
-              {darkMode ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}
-            </button>}
             <button
               aria-label="Atualizar dados"
               title="Atualizar"
-              className="hidden sm:flex rounded-xl min-w-11 min-h-11 items-center justify-center text-slate-200 hover:bg-white/10"
-              onClick={() => {
-                void reload();
-                void reloadAgenda();
+              disabled={refreshing}
+              aria-busy={refreshing}
+              className="hidden sm:flex rounded-xl min-w-11 min-h-11 items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-60"
+              onClick={async () => {
+                setRefreshing(true);
+                try { await Promise.all([refresh(), reloadAgenda()]); }
+                finally { setRefreshing(false); }
               }}
             >
               <RefreshCcw size={18} />

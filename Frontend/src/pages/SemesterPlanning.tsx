@@ -134,12 +134,13 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
   semester: Semester; semesterSelector: ReactNode;
 }) {
   const semesterId = String(semester.id);
-  const { data, reload } = useData();
+  const { data, reload, refreshRevision } = useData();
   const admin = user.roles.includes("Admin");
   const ask = useConfirmation();
   const request = useRef(0);
   const mounted = useRef(false);
   const operationPending = useRef(false);
+  const lastRefresh = useRef(refreshRevision);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [assignmentId, setAssignmentId] = useState("");
   const [roomId, setRoomId] = useState("");
@@ -253,6 +254,11 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
     return () => { active = false; };
   }, [focusProposal, semesterId]);
   useEffect(() => {
+    if (lastRefresh.current === refreshRevision || busy || focusProposal) return;
+    lastRefresh.current = refreshRevision;
+    void load(semesterId, true);
+  }, [refreshRevision, busy, focusProposal, semesterId]);
+  useEffect(() => {
     if (!focusProposal || loadedFocus !== focusProposal || handledFocus.current === focusProposal || !ready) return;
     handledFocus.current = focusProposal;
     const target = plan?.proposals.find(item => item.id === focusProposal.id && item.status !== "Retirada");
@@ -282,7 +288,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
       .then((rows) => { if (active) setCapabilities(rows); })
       .catch((cause) => { if (active) setError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [plan?.id, assignmentId, ready]);
+  }, [plan?.id, assignmentId, ready, refreshRevision]);
   async function run(operation: () => Promise<unknown>, message: string, onError: (message: string) => void = setError) {
     if (!mounted.current || !ready || operationPending.current) return;
     operationPending.current = true;

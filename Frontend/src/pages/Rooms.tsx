@@ -60,7 +60,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   const [removedGroupIds, setRemovedGroupIds] = useState<number[]>([]);
   const [removedSoftwareIds, setRemovedSoftwareIds] = useState<Record<number, number[]>>({});
   const admin = user.roles.includes("Admin");
-  const { data, reload, loading: catalogLoading, error: catalogError } = useData();
+  const { data, reload, loading: catalogLoading, error: catalogError, refreshRevision } = useData();
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
@@ -109,10 +109,10 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   }
   useEffect(() => {
     let active = true;
-    read<ResourceCatalogItem[]>("/resource-catalog").then((items) => { if (active) setResourceCatalog(items); })
+    read<ResourceCatalogItem[]>("/resource-catalog").then((items) => { if (active) { setResourceCatalog(items); setResourceCatalogError(""); } })
       .catch((cause) => { if (active) setResourceCatalogError(resultMessage(cause)); });
     return () => { active = false; };
-  }, []);
+  }, [refreshRevision]);
   const set = <K extends keyof RoomInput>(k: K, v: RoomInput[K]) =>
     setForm((prev) => (prev ? { ...prev, [k]: v } : prev));
   const groups = form?.computerGroups || [];
@@ -139,7 +139,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       if (active) { setIndicators(value); setIndicatorState("idle"); }
     }).catch(() => { if (active) setIndicatorState("error"); });
     return () => { active = false; };
-  }, [admin, semesterId, indicatorRefresh]);
+  }, [admin, semesterId, indicatorRefresh, refreshRevision]);
   useEffect(() => {
     if (!admin || !semesterId) { setOfferedShifts({}); return; }
     let active = true;
@@ -160,7 +160,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       }
     })();
     return () => { active = false; };
-  }, [admin, semesterId, data.rooms, indicatorRefresh]);
+  }, [admin, semesterId, data.rooms, indicatorRefresh, refreshRevision]);
   async function showDetail(room: Room) {
     const request = ++openingRequest.current;
     setDetail(null); setDetailLoading(true); setError("");

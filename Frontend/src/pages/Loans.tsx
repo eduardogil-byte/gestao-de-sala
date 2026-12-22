@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Handshake, X } from "lucide-react";
 import { useData } from "../lib/data";
 import { post, read } from "../lib/api";
@@ -17,7 +17,7 @@ export function Loans({
   reloadAgenda: () => Promise<void>;
   focusId?: number | null;
 }) {
-  const { data, reload } = useData();
+  const { data, reload, refreshRevision } = useData();
   const ask = useConfirmation();
   const [from, setFrom] = useState(localDate(new Date())),
     [occupations, setOccupations] = useState<Occupation[]>([]);
@@ -38,6 +38,7 @@ export function Loans({
     [error, setError] = useState(""),
     [success, setSuccess] = useState("");
   const [historyLoanId, setHistoryLoanId] = useState<number | null>(null);
+  const loadRequest = useRef(0);
   useEffect(() => {
     if (!focusId) return;
     const timer = window.setTimeout(() => document.getElementById("loan-" + focusId)?.scrollIntoView({ block: "center" }), 0);
@@ -46,19 +47,19 @@ export function Loans({
   const teacher = (id: string) =>
     (id === user.id ? user.displayName : data.teachers.find((t) => t.id === id)?.displayName) || "Instrutor não identificado";
   async function load() {
+    const request = ++loadRequest.current;
     try {
-      setOccupations(
-        await read<Occupation[]>(
-          `/agenda?from=${from}T00:00:00&to=${nextDate(from, 28)}T00:00:00`,
-        ),
+      const rows = await read<Occupation[]>(
+        `/agenda?from=${from}T00:00:00&to=${nextDate(from, 28)}T00:00:00`,
       );
+      if (request === loadRequest.current) setOccupations(rows);
     } catch (e) {
-      setError(resultMessage(e));
+      if (request === loadRequest.current) setError(resultMessage(e));
     }
   }
   useEffect(() => {
     void load();
-  }, [from]);
+  }, [from, refreshRevision]);
   async function action(
     path: string,
     body?: unknown,

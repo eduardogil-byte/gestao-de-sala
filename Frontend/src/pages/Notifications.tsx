@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Bell, Check } from "lucide-react";
 import { post, read } from "../lib/api";
+import { useData } from "../lib/data";
 import { resultMessage } from "../lib/utils";
 import { Busy, Card, Empty, Notice, Title } from "../components/UI";
 import { AuditHistory } from "../components/AuditHistory";
@@ -43,6 +44,7 @@ export function Notifications({ openRelated, renderHeader }: {
   renderHeader?: (markAllButton: ReactNode) => ReactNode;
 }) {
   const compact = Boolean(renderHeader);
+  const { refreshRevision } = useData();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [historyId, setHistoryId] = useState<number | null>(null);
@@ -61,7 +63,7 @@ export function Notifications({ openRelated, renderHeader }: {
   }
   useEffect(() => {
     void load();
-  }, []);
+  }, [refreshRevision]);
   async function mark(id: number) {
     if (busy) return;
     setBusy(true);

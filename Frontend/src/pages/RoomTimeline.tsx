@@ -60,7 +60,7 @@ function OccupationButton({ item, onSelect, classLabel, continuous = false }: {
 }
 
 export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; initialFilter?: { semesterId: number; roomId: number; anchor: string; shiftId?: number } | null; contextRef?: React.MutableRefObject<TimelineContext | null> }) {
-  const { data, error: catalogError } = useData();
+  const { data, error: catalogError, refreshRevision } = useData();
   const admin = user.roles.includes("Admin");
   const [savedContext] = useState(() => contextRef?.current);
   const [view, setView] = useState<TimelineView>(savedContext?.view ?? (initialFilter?.shiftId ? "month" : initialFilter ? "semester" : "week"));
@@ -119,14 +119,14 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
   const classOptions = admin ? data.classes : data.classes.filter((c) => data.assignments.some((a) => a.classGroupId === c.id && a.teacherId === user.id));
   const query = range && (view !== "semester" || datesBetween(range.from, range.to).length <= 371)
     ? agendaPath(range, { semesterId, roomId, teacherId: admin ? teacherId : "", classGroupId, shiftId, kind }) : "";
-  const queryKey = `${query}|${revision}`;
+  const queryKey = `${query}|${revision}|${refreshRevision}`;
   const indicatorCandidates = range ? data.semesters.filter(s => s.startDate <= range.from && s.endDate >= nextDate(range.to, -1)) : [];
   const indicatorSemester = semester ?? (indicatorCandidates.length === 1 ? indicatorCandidates[0] : undefined);
   const indicatorParams = new URLSearchParams(range ? { from: range.from, to: nextDate(range.to, -1) } : {});
   if (roomId) indicatorParams.set("roomId", roomId);
   if (shiftId) indicatorParams.set("shiftId", shiftId);
   const indicatorQuery = admin && range && indicatorSemester && query ? `/occupancy-indicators/semesters/${indicatorSemester.id}?${indicatorParams}` : "";
-  const indicatorKey = `${indicatorQuery}|${revision}`;
+  const indicatorKey = `${indicatorQuery}|${revision}|${refreshRevision}`;
   useEffect(() => {
     if (!indicatorQuery) return;
     let current = true;
@@ -138,7 +138,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       if (current) setIndicatorState({ key: indicatorKey, report });
     }).catch(reason => { if (current) setIndicatorState({ key: indicatorKey, error: resultMessage(reason) }); });
     return () => { current = false; };
-  }, [indicatorQuery, revision]);
+  }, [indicatorKey]);
 
   useEffect(() => {
     let current = true;
@@ -163,7 +163,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       setError(message);
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [query, revision]);
+  }, [queryKey]);
 
   useEffect(() => {
     if (!items || loading || restoredScroll.current) return;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
   ChevronLeft,
@@ -35,7 +35,7 @@ export function Agenda({
   focus?: { date: string; roomId: number; occupationId: number } | null;
 }) {
   const admin = user.roles.includes("Admin");
-  const { data } = useData();
+  const { data, refreshRevision } = useData();
   const ask = useConfirmation();
   const [selected, setSelected] = useState<Occupation | null>(null);
   const [chosen, setChosen] = useState<number[]>([]);
@@ -52,23 +52,29 @@ export function Agenda({
   const [end, setEnd] = useState("10:00");
   const [description, setDescription] = useState("Manutenção");
   const [busy, setBusy] = useState(false);
+  const loadRequest = useRef(0);
   async function load() {
+    const request = ++loadRequest.current;
     setLoading(true);
     setError("");
     try {
       const all = await read<Occupation[]>(
         `/agenda?from=${from}T00:00:00&to=${nextDate(from, 7)}T00:00:00${roomId ? `&roomId=${roomId}` : ""}`,
       );
-      setItems(all);
+      if (request === loadRequest.current) {
+        setItems(all);
+        setSelected(previous => previous ? all.find(item => item.id === previous.id) ?? null : null);
+        setChosen(previous => previous.filter(id => all.some(item => item.id === id)));
+      }
     } catch (e) {
-      setError(resultMessage(e));
+      if (request === loadRequest.current) setError(resultMessage(e));
     } finally {
-      setLoading(false);
+      if (request === loadRequest.current) setLoading(false);
     }
   }
   useEffect(() => {
     void load();
-  }, [from, roomId]);
+  }, [from, roomId, refreshRevision]);
   useEffect(() => {
     if (!focus || loading || openedFocusId === focus.occupationId) return;
     const match = items.find((o) => o.id === focus?.occupationId);

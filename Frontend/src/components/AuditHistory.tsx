@@ -32,7 +32,7 @@ const labels: Record<string, string> = {
 };
 
 export function AuditHistory({ type, id, onReverse, scrollable = true }: { type: "Occupation" | "Booking" | "Loan" | "Assignment" | "Room"; id: number; onReverse?: (changeId: number, action: "undo" | "redo") => void; scrollable?: boolean }) {
-  const { data } = useData();
+  const { data, refreshRevision } = useData();
   const [rows, setRows] = useState<(AuditRow | OccupationRow)[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -45,7 +45,7 @@ export function AuditHistory({ type, id, onReverse, scrollable = true }: { type:
       .catch((reason: unknown) => { if (current) { setRows([]); setError(resultMessage(reason)); } })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [type, id]);
+  }, [type, id, refreshRevision]);
 
   function value(key: string, item: unknown): string {
     if (item === null || item === undefined) return "Não informado";

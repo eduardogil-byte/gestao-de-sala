@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Archive, ArrowLeft, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { post, put, read, remove } from "../lib/api";
+import { useData } from "../lib/data";
 import {
   canEditCatalog, catalogErrorMessage, catalogPath, catalogLocationUrl, readCatalogLocation, formatHours, parseHours,
   workloadText, nextCatalogCode,
@@ -30,6 +31,7 @@ const levelNames: Record<Level, string> = {
 };
 
 export function PedagogicalCatalog({ user }: { user: User }) {
+  const { refreshRevision } = useData();
   const confirm = useConfirmation();
   const admin = canEditCatalog(user.roles);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -39,13 +41,15 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   const [location, setLocation] = useState(() => readCatalogLocation(window.location.search));
   const { courseId, moduleId, unitId } = location;
   const [showUnitResources, setShowUnitResources] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const [localRevision, setRevision] = useState(0);
+  const revision = localRevision + refreshRevision;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [summary, setSummary] = useState<WorkloadSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
   const [plannedHours, setPlannedHours] = useState("");
+  const plannedHoursBaseline = useRef<{ unitId: number | null; value: string }>({ unitId: null, value: "" });
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [form, setForm] = useState<FormValues>(blankForm);
@@ -139,7 +143,10 @@ export function PedagogicalCatalog({ user }: { user: User }) {
   }, [loading]);
 
   useEffect(() => {
-    setPlannedHours(unit?.plannedHours == null ? "" : String(unit.plannedHours));
+    const value = unit?.plannedHours == null ? "" : String(unit.plannedHours);
+    const previous = plannedHoursBaseline.current;
+    setPlannedHours(current => previous.unitId !== unitId || current === previous.value ? value : current);
+    plannedHoursBaseline.current = { unitId, value };
   }, [unitId, unit?.plannedHours]);
 
   useEffect(() => {
@@ -255,6 +262,7 @@ export function PedagogicalCatalog({ user }: { user: User }) {
     try {
       const value = parseHours(plannedHours, true);
       await put(`${unitPath}/workload`, { plannedHours: value });
+      setPlannedHours(value == null ? "" : String(value));
       setUnits((items) => items.map((item) =>
         item.id === unitId ? { ...item, plannedHours: value } : item));
       setSuccess("Carga horária atualizada.");

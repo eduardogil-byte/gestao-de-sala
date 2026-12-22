@@ -20,7 +20,7 @@ export function RoomOpportunities({ initial, onTimeline }: {
   initial?: { semesterId: number; roomId: number } | null;
   onTimeline: (semesterId: number, roomId: number, anchor?: string, shiftId?: number) => void;
 }) {
-  const { data } = useData();
+  const { data, refreshRevision } = useData();
   const [semesterId, setSemesterId] = useState(String(initial?.semesterId ?? ""));
   const [roomId, setRoomId] = useState(String(initial?.roomId ?? ""));
   const [courseId, setCourseId] = useState("");
@@ -50,6 +50,7 @@ export function RoomOpportunities({ initial, onTimeline }: {
   const [matrixLoading, setMatrixLoading] = useState(false);
   const suggestionRequest = useRef(0);
   const periodRequest = useRef(0);
+  const lastRefresh = useRef(refreshRevision);
   const semester = data.semesters.find((item) => String(item.id) === semesterId);
   const room = data.rooms.find((item) => String(item.id) === roomId);
   const scopeKey = `${semesterId}|${roomId}|${students}|${courseId}`;
@@ -71,10 +72,10 @@ export function RoomOpportunities({ initial, onTimeline }: {
   }, [semester?.id]);
   useEffect(() => {
     let active = true;
-    read<Course[]>("/courses").then((result) => { if (active) setCourses(result); })
+    read<Course[]>("/courses").then((result) => { if (active) { setCourses(result); setCoursesError(""); } })
       .catch((error: unknown) => { if (active) setCoursesError(indicatorErrorMessage(error)); });
     return () => { active = false; };
-  }, []);
+  }, [refreshRevision]);
   useEffect(() => {
     let active = true;
     setReport(null); setReportKey(""); setReportError("");
@@ -87,7 +88,7 @@ export function RoomOpportunities({ initial, onTimeline }: {
       }).catch((error: unknown) => { if (active) setReportError(indicatorErrorMessage(error)); })
       .finally(() => { if (active) setReportLoading(false); });
     return () => { active = false; };
-  }, [semesterId]);
+  }, [semesterId, refreshRevision]);
   useEffect(() => {
     suggestionRequest.current++;
     periodRequest.current++;
@@ -108,21 +109,26 @@ export function RoomOpportunities({ initial, onTimeline }: {
       .catch((error: unknown) => { if (current) setMatrixError(indicatorErrorMessage(error)); })
       .finally(() => { if (current) setMatrixLoading(false); });
     return () => { current = false; };
-  }, [selected?.courseId, selected?.capabilityId, selected?.unitName, selectedKey, students]);
+  }, [selected?.courseId, selected?.capabilityId, selected?.unitName, selectedKey, students, refreshRevision]);
 
-  async function findCapabilities() {
+  async function findCapabilities(keepSelection = false) {
     const count = Number(students);
     if (!report || reportKey !== semesterId || !room || !Number.isInteger(count) || count < 1 || count > 1000) {
       setSuggestionError("Selecione semestre e ambiente e informe de 1 a 1000 alunos."); return;
     }
     const current = ++suggestionRequest.current;
-    setSuggestions(null); setSuggestionKey(""); setCapabilityId(""); setSuggestionError(""); setSuggestionLoading(true);
+    setSuggestions(null); setSuggestionKey("");
+    if (!keepSelection) setCapabilityId("");
+    setSuggestionError(""); setSuggestionLoading(true);
     try {
       const result = await read<unknown>(capabilitiesPath(Number(semesterId), room.id, count,
         courseId ? Number(courseId) : undefined));
       if (!validCapabilities(result))
         throw new Error("A API retornou capacidades incompletas.");
-      if (current === suggestionRequest.current) { setSuggestions(result); setSuggestionKey(scopeKey); }
+      if (current === suggestionRequest.current) {
+        setSuggestions(result); setSuggestionKey(scopeKey);
+        if (keepSelection) setCapabilityId(id => result.some(item => String(item.capabilityId) === id) ? id : "");
+      }
     } catch (error) { if (current === suggestionRequest.current) setSuggestionError(indicatorErrorMessage(error)); }
     finally { if (current === suggestionRequest.current) setSuggestionLoading(false); }
   }
@@ -144,6 +150,13 @@ export function RoomOpportunities({ initial, onTimeline }: {
     } catch (error) { if (current === periodRequest.current) setPeriodError(indicatorErrorMessage(error)); }
     finally { if (current === periodRequest.current) setPeriodLoading(false); }
   }
+
+  useEffect(() => {
+    if (lastRefresh.current === refreshRevision) return;
+    lastRefresh.current = refreshRevision;
+    if (visibleSuggestions || suggestionLoading) void findCapabilities(true);
+    if (visiblePeriods || periodLoading) void analyze();
+  }, [refreshRevision]);
 
   const rows = report && reportKey === semesterId ? orderedRooms(report.rooms) : [];
   return <div className="space-y-5">

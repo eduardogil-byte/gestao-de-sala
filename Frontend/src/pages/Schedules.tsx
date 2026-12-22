@@ -20,7 +20,7 @@ export function Schedules({
   onOpenPlanning?: () => void;
 }) {
   const admin = user.roles.includes("Admin");
-  const { data, reload } = useData();
+  const { data, reload, refreshRevision } = useData();
   const [semesterId, setSemesterId] = useState(initialSemesterId);
   const selectedSemester = useRef(initialSemesterId);
   const suggestionRequest = useRef(0);
@@ -42,21 +42,26 @@ export function Schedules({
     (s) => !semesterId || String(s.semesterId) === semesterId,
   );
   useEffect(() => {
+    setWeekDate("");
+    setAdjusting(null);
+  }, [selected, semesterId]);
+  useEffect(() => {
     let active = true;
     setDetails(null);
-    setAdjusting(null); setAlternatives([]);
+    setError("");
+    setAlternatives([]);
     suggestionRequest.current++;
     if (selected)
       read<ScheduleDetails>(`/schedules/${selected}`)
         .then((value) => { if (active && String(value.id) === selected &&
           (!semesterId || String(value.semesterId) === semesterId)) {
             setDetails(value);
-            setWeekDate(value.unitPlans?.flatMap((plan) => plan.meetings)
-              .find((meeting) => meeting.date)?.date ?? "");
+            setWeekDate(current => current || (value.unitPlans?.flatMap((plan) => plan.meetings)
+              .find((meeting) => meeting.date)?.date ?? ""));
           } })
         .catch((e) => { if (active) setError(resultMessage(e)); });
     return () => { active = false; };
-  }, [selected, semesterId]);
+  }, [selected, semesterId, refreshRevision]);
   async function saveShiftHours(shiftId: number) {
     const hours = Number(shiftHours[shiftId]);
     if (!Number.isFinite(hours) || hours <= 0 || hours > 24 || Math.round(hours * 100) !== hours * 100) return;
