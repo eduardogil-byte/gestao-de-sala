@@ -46,7 +46,7 @@ export function NotificationPopover({ open, onOpenChange, unread, openRelated }:
       {unread !== null && unread > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 rounded-full bg-rose-600 text-white text-[10px] font-bold min-w-5 h-5 px-1 flex items-center justify-center">{unread > 99 ? "99+" : unread}</span>}
     </button>
     {open && <div id={id} role="dialog" aria-labelledby={`${id}-title`}
-      className="fixed left-3 right-3 top-20 z-[60] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-panel border border-line bg-surface text-ink shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem]">
+      className="fixed left-3 right-3 top-20 z-[60] max-h-[min(70dvh,32rem,calc(100dvh-6rem))] overflow-y-auto overscroll-contain rounded-panel border border-line bg-surface text-ink shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem]">
       <Notifications openRelated={(type, relatedId, semesterId) => { close(); openRelated(type, relatedId, semesterId); }}
         renderHeader={markAllButton => <div className="flex items-center justify-between gap-3 border-b border-line p-4">
           <h2 id={`${id}-title`} className="text-base font-semibold text-ink">Notificações</h2>

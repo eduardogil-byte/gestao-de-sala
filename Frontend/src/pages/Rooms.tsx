@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  DoorOpen,
   HardDrive,
   AppWindow,
   Plus,
@@ -308,9 +307,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
         <OperatingShiftEditor semesterId={semesterId ? Number(semesterId) : undefined} onSaved={() => setIndicatorRefresh(value => value + 1)} />
       </Modal>}
       <div className="grid gap-3 sm:grid-cols-3 mb-5">
-        <MetricCard label="Ambientes cadastrados" value={data.rooms.length} detail="Todos os tipos retornados pela API" icon={DoorOpen} />
-        <MetricCard label="Ativos" value={data.rooms.filter((room) => room.active).length} detail="Situação cadastral" tone="emerald" />
-        <MetricCard label="Inativos" value={data.rooms.filter((room) => !room.active).length} detail="Situação cadastral" tone="slate" />
+        <MetricCard label="Ambientes cadastrados" value={data.rooms.length} detail="Inclui ativos e inativos" />
+        <MetricCard label="Ativos" value={data.rooms.filter((room) => room.active).length} detail="Habilitados para reservas" />
+        <MetricCard label="Inativos" value={data.rooms.filter((room) => !room.active).length} detail="Desativados para novas reservas" />
       </div>
       <div className="mb-5">
         <section aria-label="Filtros de ambientes" className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4 sm:flex-row sm:items-end">

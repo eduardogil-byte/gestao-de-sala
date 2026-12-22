@@ -7,7 +7,7 @@ import { dateLabel, formatNumber, useSemesterAgenda, type PlanningTarget } from 
 import { ReservationsTab } from "../components/planning/ReservationsTab";
 import { usePlanningFilters } from "../components/planning/usePlanningFilters";
 import { PlanningComposer, ProposalRejectionReason, type PlanningEdit } from "../components/planning/PlanningComposer";
-import { Badge, Field, Modal, useConfirmation } from "../components/UI";
+import { Badge, Field, Modal, Title, useConfirmation } from "../components/UI";
 import type { Semester, User } from "../types";
 import "../components/planning/origin.css";
 import "../components/planning/planning.css";
@@ -118,15 +118,14 @@ export function SemesterPlanning({ user, reloadAgenda, onOpen, focusProposal, on
   const semesterSelector = <label><span>Semestre</span><select aria-label="Selecionar semestre do planejamento" value={semesterId} onChange={(event) => setSemesterId(event.target.value)}>
     <option value="">Selecione</option>{data.semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
   </select></label>;
-  return <div className="sgp"><div className="courses-page planning-page">
-    <header className="planning-heading"><div>
-      <h1>Planejamento Semestral</h1>
-      </div>
-    </header>
-    {!semester && <><div className="planning-context">{semesterSelector}</div><p className="planning-empty">{data.semesters.length ? "Selecione um semestre para consultar o planejamento." : "Cadastre um semestre para iniciar o planejamento."}</p></>}
-    {semester && <SemesterPlan key={semesterId} semester={semester} user={user} reloadAgenda={reloadAgenda} onOpen={onOpen} semesterSelector={semesterSelector}
-      focusProposal={focusProposal?.semesterId === semester.id ? focusProposal : undefined} onFocusHandled={onFocusHandled} />}
-  </div></div>;
+  return <>
+    <Title title="Planejamento Semestral" />
+    <div className="sgp"><div className="courses-page planning-page">
+      {!semester && <><div className="planning-context">{semesterSelector}</div><p className="planning-empty">{data.semesters.length ? "Selecione um semestre para consultar o planejamento." : "Cadastre um semestre para iniciar o planejamento."}</p></>}
+      {semester && <SemesterPlan key={semesterId} semester={semester} user={user} reloadAgenda={reloadAgenda} onOpen={onOpen} semesterSelector={semesterSelector}
+        focusProposal={focusProposal?.semesterId === semester.id ? focusProposal : undefined} onFocusHandled={onFocusHandled} />}
+    </div></div>
+  </>;
 }
 
 // Each selection owns its form, filters and pending requests, including A → B → A.

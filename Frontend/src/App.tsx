@@ -576,9 +576,6 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             <Notifications openRelated={openNotification} />
           ) : null}
         </main>
-        <footer className="py-5 px-8 text-center text-xs text-slate-600">
-          SalaGest · Gestão institucional de ambientes
-        </footer>
       </div>
     </div>
   );
