@@ -199,6 +199,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - **Situação:** confirmada por solicitação explícita do responsável pelo projeto; complemento da Etapa 3.
 - O instrutor pode acrescentar uma capacidade com descrição e CH somente ao planejamento, inclusive quando a UC não tem capacidades cadastradas. Dias, recursos, calendário, conflitos e aprovação/publicação seguem o fluxo existente.
 - Após salvar, o instrutor pode solicitar o cadastro da capacidade e sua CH na UC. Somente o Admin aprova ou recusa. O pedido fica pendente de análise, independentemente da aprovação e da publicação das aulas.
+- A solicitação gera uma notificação para os administradores, que abre o planejamento do semestre correspondente e direciona o foco para a ação de adicionar a capacidade à UC.
 - O Admin também pode adicionar diretamente ao catálogo uma capacidade local sem pedido pendente. O cadastro direto usa a mesma validação de descrição e CH e fica registrado no histórico. Pedidos pendentes continuam sujeitos à aprovação ou recusa.
 - Na aprovação, uma capacidade com a mesma descrição normalizada e CH é reutilizada. Se a CH cadastrada for diferente, a operação é recusada sem sobrescrever o catálogo. O vínculo de cadastro não muda requisitos ou encontros de propostas existentes.
 - Solicitações de propostas retiradas/substituídas não podem ser aprovadas. Auditoria e histórico são preservados. A migration aditiva `PlanningLocalCapabilities` foi gerada pelo EF; sua aplicação e a validação em SQL Server ficam pendentes do ambiente autorizado.

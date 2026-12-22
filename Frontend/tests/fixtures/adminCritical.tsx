@@ -14,7 +14,7 @@ const api = {
   generation: 0,
   importedKind: "" as string,
   catalog: {} as Record<string, unknown>,
-  reset(mode = "planning", role = "Admin") {
+  reset(mode = "planning", role = "Admin", focusProposal?: { id: number; semesterId: number }) {
     api.pending = []; api.calls = [];
     api.importedKind = "";
     const user = { id: role === "Admin" ? "admin" : "teacher", displayName: `${role} sintético`, email: "", roles: [role] };
@@ -32,7 +32,7 @@ const api = {
           hasProjector: false, hasTeacherComputer: false, hasInternet: false, active: false, computerGroups: [] }] : [])] };
     const show = (importKind?: "Ambientes" | "Recursos") => root.render(<DataProvider key={++api.generation}><ConfirmationProvider>{importKind
       ? <InstitutionalImport initialKind={importKind} /> : mode === "planning"
-        ? <SemesterPlanning user={user} reloadAgenda={async () => {}} />
+        ? <SemesterPlanning user={user} reloadAgenda={async () => {}} focusProposal={focusProposal} />
         : <Rooms user={user} onImport={role === "Admin" ? (kind) => { api.importedKind = kind; show(kind); } : undefined} />}</ConfirmationProvider></DataProvider>);
     show();
   },

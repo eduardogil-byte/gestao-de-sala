@@ -16,7 +16,7 @@ public static partial class ApiEndpoints
             int id, int proposalId, ClaimsPrincipal current, AppDbContext db) =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-            var proposal = await db.PlanProposals.Include(p => p.Assignment).Include(p => p.SemesterPlan)
+            var proposal = await db.PlanProposals.Include(p => p.Assignment).ThenInclude(a => a.CurricularUnit).Include(p => p.SemesterPlan)
                 .FirstOrDefaultAsync(p => p.Id == proposalId && p.SemesterPlanId == id);
             if (proposal is null) return Results.NotFound();
             if (!current.IsInRole("Admin") && proposal.Assignment.TeacherId != UserId(current)) return Results.Forbid();
@@ -31,6 +31,12 @@ public static partial class ApiEndpoints
             AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Cadastro na UC solicitado", UserId(current),
                 new { CatalogRequestStatus = before }, new { proposal.CatalogRequestStatus,
                     proposal.LocalCapabilityDescription, proposal.WorkloadHours, proposal.Assignment.CurricularUnitId });
+            var administrators = await db.UserRoles.Where(link => db.Roles.Any(role => role.Id == link.RoleId && role.NormalizedName == "ADMIN"))
+                .Select(link => link.UserId).Distinct().ToListAsync();
+            foreach (var administrator in administrators)
+                AuditTrail.Notify(db, administrator, UserId(current), "Solicitação de cadastro na UC",
+                    $"{proposal.LocalCapabilityDescription} · {proposal.WorkloadHours:0.##} h · {proposal.Assignment.CurricularUnit?.Name ?? "UC"}.",
+                    "PlanProposal", proposal.Id);
             await db.SaveChangesAsync(); await tx.CommitAsync();
             return Results.Ok(new { proposal.Id });
         });

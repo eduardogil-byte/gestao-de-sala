@@ -168,6 +168,9 @@ public static partial class ApiEndpoints
             var actorIds = items.Select(n => n.ActorId).Distinct().ToArray();
             var names = await db.Users.AsNoTracking().Where(u => actorIds.Contains(u.Id))
                 .Select(u => new { u.Id, u.DisplayName }).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+            var proposalIds = items.Where(n => n.RelatedType == "PlanProposal" && n.RelatedId != null).Select(n => n.RelatedId!.Value).Distinct().ToArray();
+            var proposalSemesters = await db.PlanProposals.AsNoTracking().Where(p => proposalIds.Contains(p.Id))
+                .Select(p => new { p.Id, p.SemesterPlan.SemesterId }).ToDictionaryAsync(p => p.Id, p => p.SemesterId);
             return Results.Ok(items.Select(n => new
             {
                 n.Id,
@@ -178,6 +181,8 @@ public static partial class ApiEndpoints
                 n.Subject,
                 n.RelatedType,
                 n.RelatedId,
+                RelatedSemesterId = n.RelatedType == "PlanProposal" && n.RelatedId is int proposalId &&
+                    proposalSemesters.TryGetValue(proposalId, out var semesterId) ? (int?)semesterId : null,
                 CreatedAtUtc = DateTime.SpecifyKind(n.CreatedAtUtc, DateTimeKind.Utc),
                 ReadAtUtc = n.ReadAtUtc is DateTime read
                     ? DateTime.SpecifyKind(read, DateTimeKind.Utc) : (DateTime?)null

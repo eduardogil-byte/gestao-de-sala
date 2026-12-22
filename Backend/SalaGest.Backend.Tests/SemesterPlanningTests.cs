@@ -680,6 +680,11 @@ public sealed class SemesterPlanningTests
         await ConfigurePreparation(host, ead);
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var adminRole = new IdentityRole { Name = "Admin", NormalizedName = "ADMIN" };
+        db.Roles.Add(adminRole);
+        db.Users.Add(new AppUser { Id = "second-admin", UserName = "second-admin", DisplayName = "Outro administrador" });
+        db.UserRoles.AddRange(new IdentityUserRole<string> { UserId = "admin", RoleId = adminRole.Id },
+            new IdentityUserRole<string> { UserId = "second-admin", RoleId = adminRole.Id });
         db.CurricularCapabilities.RemoveRange(await db.CurricularCapabilities.ToListAsync());
         await db.SaveChangesAsync();
         var plan = await host.CreatePlan(); host.AsTeacher();
@@ -699,6 +704,19 @@ public sealed class SemesterPlanningTests
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsync(url + "/catalog-request", null)).StatusCode);
         host.AsTeacher();
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsync(url + "/catalog-decision?decision=approve", null)).StatusCode);
+        (await host.Client.PostAsync(url + "/catalog-request", null)).EnsureSuccessStatusCode();
+        (await host.Client.PostAsync(url + "/catalog-request", null)).EnsureSuccessStatusCode();
+        var notices = await db.Notifications.AsNoTracking().Where(n => n.Subject == "Solicitação de cadastro na UC" && n.RelatedId == proposal.Id)
+            .OrderBy(n => n.UserId).ToListAsync();
+        Assert.Equal(new[] { "admin", "second-admin" }, notices.Select(n => n.UserId).ToArray());
+        host.AsAdmin();
+        var inbox = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/notifications");
+        Assert.Contains(inbox.EnumerateArray(), n => n.GetProperty("relatedId").GetInt32() == proposal.Id &&
+            n.GetProperty("relatedSemesterId").GetInt32() == host.SemesterId);
+        var draftPlan = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/{plan}");
+        Assert.Contains(draftPlan.GetProperty("proposals").EnumerateArray(), p => p.GetProperty("id").GetInt32() == proposal.Id &&
+            p.GetProperty("catalogReviewOnly").GetBoolean());
+        host.AsTeacher();
         (await host.Client.PostAsync(url + "/submit", null)).EnsureSuccessStatusCode();
         await ApprovePrepared(host, plan);
         (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();

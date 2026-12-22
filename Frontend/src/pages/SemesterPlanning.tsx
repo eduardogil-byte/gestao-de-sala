@@ -19,6 +19,7 @@ type Proposal = Pick<PlanningEdit, "needsStudentComputers" | "studentsPerCompute
   startDate: string; endDate: string; status: string; rejectionReason: string | null;
   capabilityName?: string | null; workloadHours?: number | null; weekdaysMask?: number | null;
   localCapabilityDescription?: string | null; catalogRequestStatus?: string; registeredCapabilityId?: number | null;
+  catalogReviewOnly?: boolean;
   isEad?: boolean; flexibleEad?: boolean;
   selectedDates?: string[] | null;
   useResourceOverrides?: boolean; resources?: { resourceCatalogItemId: number; name: string; quantity: number }[];
@@ -98,11 +99,16 @@ function ProposalDetailsSummary({ item, context }: { item: Proposal; context?: {
   </>;
 }
 
-type PageProps = { user: User; reloadAgenda: () => Promise<void>; onOpen?: (target: PlanningTarget, bookingId?: number) => void };
+type ProposalFocus = { id: number; semesterId?: number | null };
+type PageProps = { user: User; reloadAgenda: () => Promise<void>; onOpen?: (target: PlanningTarget, bookingId?: number) => void;
+  focusProposal?: ProposalFocus; onFocusHandled?: () => void };
 
-export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
+export function SemesterPlanning({ user, reloadAgenda, onOpen, focusProposal, onFocusHandled }: PageProps) {
   const { data } = useData();
-  const [semesterChoice, setSemesterId] = useState("");
+  const [semesterChoice, setSemesterId] = useState(focusProposal?.semesterId != null ? String(focusProposal.semesterId) : "");
+  useEffect(() => {
+    if (focusProposal?.semesterId != null) setSemesterId(String(focusProposal.semesterId));
+  }, [focusProposal]);
   const today = localDate(new Date());
   const semesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate));
   const current = semesters.find(item => item.startDate.slice(0, 10) <= today && item.endDate.slice(0, 10) >= today);
@@ -118,12 +124,13 @@ export function SemesterPlanning({ user, reloadAgenda, onOpen }: PageProps) {
       </div>
     </header>
     {!semester && <><div className="planning-context">{semesterSelector}</div><p className="planning-empty">{data.semesters.length ? "Selecione um semestre para consultar o planejamento." : "Cadastre um semestre para iniciar o planejamento."}</p></>}
-    {semester && <SemesterPlan key={semesterId} semester={semester} user={user} reloadAgenda={reloadAgenda} onOpen={onOpen} semesterSelector={semesterSelector} />}
+    {semester && <SemesterPlan key={semesterId} semester={semester} user={user} reloadAgenda={reloadAgenda} onOpen={onOpen} semesterSelector={semesterSelector}
+      focusProposal={focusProposal?.semesterId === semester.id ? focusProposal : undefined} onFocusHandled={onFocusHandled} />}
   </div></div>;
 }
 
 // Each selection owns its form, filters and pending requests, including A → B → A.
-function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector }: PageProps & {
+function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, focusProposal, onFocusHandled }: PageProps & {
   semester: Semester; semesterSelector: ReactNode;
 }) {
   const semesterId = String(semester.id);
@@ -147,6 +154,11 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector }
   const planningList = useRef<HTMLDetailsElement>(null);
   const [composerVersion, setComposerVersion] = useState(0);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [loadedFocus, setLoadedFocus] = useState<ProposalFocus | null>(null);
+  const handledFocus = useRef<ProposalFocus | null>(null);
+  const focusCatalog = useRef(false);
+  const catalogButton = useRef<HTMLButtonElement>(null);
+  const detailGroup = useRef<HTMLDetailsElement>(null);
   const [detailError, setDetailError] = useState("");
   const [returning, setReturning] = useState<{ proposalId: number; name: string; reason: string } | null>(null);
   const [returnError, setReturnError] = useState("");
@@ -230,9 +242,38 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector }
   }
   useEffect(() => {
     mounted.current = true;
-    void load(semesterId);
+    if (!focusProposal) void load(semesterId);
     return () => { mounted.current = false; request.current++; };
   }, [semesterId]);
+  useEffect(() => {
+    if (!focusProposal) return;
+    let active = true;
+    setLoadedFocus(null);
+    void load(semesterId).then(() => { if (active) setLoadedFocus(focusProposal); });
+    return () => { active = false; };
+  }, [focusProposal, semesterId]);
+  useEffect(() => {
+    if (!focusProposal || loadedFocus !== focusProposal || handledFocus.current === focusProposal || !ready) return;
+    handledFocus.current = focusProposal;
+    const target = plan?.proposals.find(item => item.id === focusProposal.id && item.status !== "Retirada");
+    if (target) {
+      setTeacherFilter(""); setClassFilter(""); setRoomFilter(""); setStatusFilter("");
+      setDetailError(""); setDetailId(target.id);
+      focusCatalog.current = admin && target.catalogRequestStatus === "Requested";
+    } else setError("O planejamento relacionado não está mais disponível.");
+    onFocusHandled?.();
+  }, [focusProposal, loadedFocus, ready, plan, admin, onFocusHandled]);
+  useEffect(() => {
+    if (detailId === null || !ready || !focusCatalog.current) return;
+    if (planningList.current) planningList.current.open = true;
+    if (detailGroup.current) detailGroup.current.open = true;
+    const frame = requestAnimationFrame(() => {
+      catalogButton.current?.focus();
+      catalogButton.current?.scrollIntoView({ block: "nearest" });
+      focusCatalog.current = false;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [detailId, ready]);
   useEffect(() => {
     setCapabilities([]);
     if (!ready || !plan || !assignmentId) return;
@@ -322,7 +363,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector }
     });
     return () => cancelAnimationFrame(frame);
   }, [ready, busy, approved, approvalNotice]);
-  const pending = proposals.filter((item) => item.status !== "Retirada" && item.status !== "Publicada" && item.status !== "Aprovada").length;
+  const pending = proposals.filter((item) => !item.catalogReviewOnly && item.status !== "Retirada" && item.status !== "Publicada" && item.status !== "Aprovada").length;
   const pendingSummary = pending === 1 ? "1 proposta continua pendente" : `${pending} propostas continuam pendentes`;
   const selected = visible.filter(item => admin && item.status === "Enviada" && selectedIds.includes(item.id));
   const reviewItems = selected.filter(item => proposalGroupKey(item) === reviewGroup);
@@ -445,14 +486,14 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector }
         <div className={`planning-section-body sgp-proposals${admin ? " planning-review-scroll" : ""}`}
           role={admin ? "region" : undefined} aria-label={admin ? "Lista de planejamentos para revisão" : undefined} tabIndex={admin ? 0 : undefined}>
           {visible.length === 0 && <p className="planning-empty">{proposals.length ? "Nenhum planejamento neste filtro." : "Use Criar planejamento para começar."}</p>}
-          {groups.map(group => { const key = proposalGroupKey(group[0]); const count = selected.filter(item => proposalGroupKey(item) === key).length; return <details className="planning-group" open key={key}>
+          {groups.map(group => { const key = proposalGroupKey(group[0]); const count = selected.filter(item => proposalGroupKey(item) === key).length; return <details className="planning-group" open key={key} ref={group.some(item => item.id === detailId) ? detailGroup : undefined}>
             <summary className="planning-group-heading planning-group-review-heading"><div><strong>{className(group[0].classGroupId)} · {group[0].shiftName}</strong><span>{data.assignments.find(a => a.id === group[0].assignmentId)?.disciplineName ?? `UC ${group[0].curricularUnitId}`} · {group.filter(item => item.status !== "Retirada" && item.status !== "Rejeitada").reduce((sum, item) => sum + (item.workloadHours ?? 0), 0)} h planejadas{admin && ` · ${teacherName(group[0].teacherId)}`}</span></div>
               {count > 0 && <button type="button" className="course-primary planning-review-selected" disabled={busy} onClick={event => { event.preventDefault(); event.stopPropagation(); setReviewError(""); setReviewGroup(key); }}>Revisar ({count})</button>}
             </summary>
           {group.map((item) => {
             const assignment = data.assignments.find((row) => row.id === item.assignmentId);
             const checked = selectedIds.includes(item.id);
-            const canWithdraw = (admin || item.teacherId === user.id) && (item.status === "Rascunho" || item.status === "Rejeitada");
+            const canWithdraw = !item.catalogReviewOnly && (admin || item.teacherId === user.id) && (item.status === "Rascunho" || item.status === "Rejeitada");
             const canCancelSubmission = !admin && item.teacherId === user.id && item.status === "Enviada";
             const canRevise = !admin && item.teacherId === user.id && item.status === "Rejeitada";
             return <article key={item.id} className={`reservation-panel sgp-proposal${admin && checked ? " is-selected" : ""}`}>
@@ -464,9 +505,9 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector }
                 setReturnError(""); setReturning({ proposalId: item.id,
                   name: item.localCapabilityDescription || item.capabilityName || `Proposta ${item.id}`, reason: "" });
               }}>Devolver para correção</button>}
-              <button type="button" className="course-secondary" disabled={busy} onClick={() => { setDetailError(""); setDetailId(item.id); }}>Ver detalhes</button>
+              <button type="button" className="course-secondary" disabled={busy} onClick={() => { focusCatalog.current = false; setDetailError(""); setDetailId(item.id); }}>Ver detalhes</button>
             </div></header>
-            {detailId === item.id && <Modal title={item.capabilityName ?? "Detalhes do planejamento"} onClose={() => { if (!busy) setDetailId(null); }} width="max-w-2xl"
+            {detailId === item.id && <Modal title={item.capabilityName ?? "Detalhes do planejamento"} onClose={() => { if (!busy) { focusCatalog.current = false; setDetailId(null); } }} width="max-w-2xl"
               footer={canWithdraw || canCancelSubmission ? <div className="flex w-full flex-wrap justify-end gap-2">
                 {detailError && <p role="alert" className="course-error w-full">{detailError}</p>}
                 {canWithdraw && <button type="button" className="btn-secondary mr-auto text-[var(--color-remove-ink)]" aria-haspopup="dialog" disabled={busy} onClick={() => {
@@ -506,7 +547,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector }
                   }
                 }}>{admin ? "Adicionar ao catálogo da UC" : "Solicitar cadastro na UC"}</button>}
                 {admin && item.catalogRequestStatus === "Requested" && <div className="sgp-actions">
-                  <button type="button" className="course-secondary" disabled={busy} onClick={async () => {
+                  <button ref={catalogButton} type="button" className="course-secondary" disabled={busy} onClick={async () => {
                     if (await ask({ title: "Adicionar capacidade à UC", message: `Incluir “${item.localCapabilityDescription}”, com ${item.workloadHours} h, no catálogo da UC para os próximos planejamentos? Esta ação não publica aulas.`, confirmLabel: "Adicionar à UC" }))
                       void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/catalog-decision?decision=approve`), "Capacidade e CH cadastradas na UC.");
                   }}>Adicionar à UC</button>

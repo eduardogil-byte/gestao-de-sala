@@ -86,7 +86,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
-  const [related, setRelated] = useState<{ page: Page; id: number } | null>(null);
+  const [related, setRelated] = useState<{ page: Page; id: number; semesterId?: number | null } | null>(null);
   const [bookingLaunch, setBookingLaunch] = useState<{ create: true } | { bookingId: number } | null>(null);
   useEffect(() => {
     if (page === "bookings" && bookingLaunch && !loading) setBookingLaunch(null);
@@ -315,6 +315,14 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     setPage("exports");
     scrollToTop();
   };
+  function openNotification(type: string, id: number, semesterId?: number | null) {
+    const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
+      SemesterPlan: "semester-planning", PlanProposal: "semester-planning",
+      Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
+    if (!target) return;
+    open(target);
+    setRelated({ page: target, id, semesterId: type === "PlanProposal" ? semesterId : undefined });
+  }
   const navigation = getNavigationSections(admin);
   const current = navigation.flatMap((section) => section.items).find((item) => item.page === page)
     ?? (admin ? getPageItem(page) : undefined);
@@ -455,12 +463,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             </button>
             <NotificationPopover open={notificationsOpen} unread={unread}
               onOpenChange={value => { setNotificationsOpen(value); if (value) setAccountOpen(false); }}
-              openRelated={(type, id) => {
-                const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
-                  SemesterPlan: "semester-planning", PlanProposal: "semester-planning",
-                  Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
-                if (target) { setRelated({ page: target, id }); setPage(target); }
-              }} />
+              openRelated={openNotification} />
             <div className="hidden sm:block h-9 w-px bg-[#32435f]" />
             <div ref={accountAreaRef} className="relative">
               <button ref={accountHeaderRef} type="button" onClick={openAccount} aria-label="Opções da conta" aria-expanded={accountOpen} aria-controls="account-actions" className="flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[#17243a] text-sm font-bold text-white hover:bg-[#243754] focus-visible:outline-2 focus-visible:outline-sky-300">
@@ -556,7 +559,9 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
           ) : page === "schedules" && admin ? (
             <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
-            <SemesterPlanning user={user} reloadAgenda={reloadAgenda} onOpen={(target, bookingId) => {
+            <SemesterPlanning user={user} reloadAgenda={reloadAgenda}
+              focusProposal={related?.page === "semester-planning" && related.semesterId != null ? related : undefined}
+              onFocusHandled={() => setRelated(current => current === related ? null : current)} onOpen={(target, bookingId) => {
               open(target);
               if (target === "bookings" && bookingId != null) setRelated({ page: "bookings", id: bookingId });
             }} />
@@ -569,12 +574,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             loansEnabled ? <Loans user={user} reloadAgenda={reloadAgenda}
               focusId={related?.page === "loans" ? related.id : null} /> : <Notice type="info" message="Empréstimos estão temporariamente desativados." />
           ) : page === "notifications" ? (
-            <Notifications openRelated={(type, id) => {
-              const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
-                SemesterPlan: "semester-planning", PlanProposal: "semester-planning",
-                Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
-              if (target) { setRelated({ page: target, id }); setPage(target); }
-            }} />
+            <Notifications openRelated={openNotification} />
           ) : null}
         </main>
         <footer className="py-5 px-8 text-center text-xs text-slate-600">

@@ -5,6 +5,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
+test("notificação abre a capacidade no semestre correspondente com foco em Adicionar à UC", { skip: !chromePath, timeout: 30000 }, async () => {
+  const { evaluate, waitFor, close } = await openAdminFixture();
+  const reply = async (path: string, body: unknown) => {
+    await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
+    await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)})`);
+  };
+  try {
+    await evaluate("adminTest.reset('planning', 'Admin', {id: 101, semesterId: 2})");
+    await reply("/api/semester-plans?semesterId=2", [{ id: 2 }]);
+    await reply("/api/semester-plans/2", { id: 2, semesterId: 2, published: false, revision: 1, proposals: [{
+      id: 101, assignmentId: 30, teacherId: "t0", classGroupId: 20, curricularUnitId: 40, curricularCapabilityId: null,
+      capabilityName: "Capacidade solicitada", localCapabilityDescription: "Capacidade solicitada", catalogRequestStatus: "Requested", catalogReviewOnly: true,
+      workloadHours: 4, roomId: 10, roomName: "Laboratório", shiftId: 1, shiftName: "Manhã", startDate: "2027-07-05", endDate: "2027-07-05", status: "Rascunho",
+      needsStudentComputers: false, softwareIds: [], minTier: "Basico", minRamGb: 0,
+    }] });
+    await reply("/api/semester-plans/2/history", []);
+    await waitFor("document.activeElement?.textContent.trim() === 'Adicionar à UC'");
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Selecionar semestre do planejamento\"]').value"), "2");
+    assert.equal(await evaluate("document.querySelector('[role=dialog] h2').textContent"), "Capacidade solicitada");
+    assert.equal(await evaluate("!![...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Enviar para revisão')"), false);
+  } finally { await close(); }
+});
+
 test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas", { skip: !chromePath, timeout: 90000 }, async () => {
   const browser = await openAdminFixture();
   const { evaluate, waitFor, command } = browser;

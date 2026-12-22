@@ -355,6 +355,7 @@ export type Notification = {
   message: string;
   relatedType: string | null;
   relatedId: number | null;
+  relatedSemesterId?: number | null;
   createdAtUtc: string;
   readAtUtc: string | null;
 };

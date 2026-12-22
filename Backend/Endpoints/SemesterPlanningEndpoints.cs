@@ -45,7 +45,8 @@ public static partial class ApiEndpoints
                         a.ClassGroup.SemesterId == p.SemesterId && a.EndedAtUtc == null))
                 .Select(p => new { p.Id, p.SemesterId, p.Published, p.Revision, p.CreatedAtUtc,
                     p.PublishedAtUtc, ProposalCount = admin ? p.Proposals.Count(x =>
-                        x.Status != PlanProposalStatus.Rascunho || x.CreatedById == me || x.Assignment.TeacherId == me) :
+                        x.Status != PlanProposalStatus.Rascunho || x.CreatedById == me || x.Assignment.TeacherId == me ||
+                        x.CatalogRequestStatus != CapabilityCatalogRequestStatus.None) :
                         p.Proposals.Count(x => x.Assignment.TeacherId == me) }).ToListAsync());
         });
         api.MapPost("/{semesterId:int}", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
@@ -82,11 +83,13 @@ public static partial class ApiEndpoints
             return Results.Ok(new { plan.Id, plan.SemesterId, plan.Published, plan.Revision,
                 plan.PublishedAtUtc, Proposals = plan.Proposals
                     .Where(p => p.Assignment.TeacherId == me ||
-                        (admin && (p.Status != PlanProposalStatus.Rascunho || p.CreatedById == me)))
+                        (admin && (p.Status != PlanProposalStatus.Rascunho || p.CreatedById == me ||
+                            p.CatalogRequestStatus != CapabilityCatalogRequestStatus.None)))
                     .OrderBy(p => p.Id).Select(p => new { p.Id, p.AssignmentId,
                         p.Assignment.TeacherId, p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId,
                         p.CurricularCapabilityId, CapabilityName = p.LocalCapabilityDescription ?? (p.CurricularCapability == null ? null : p.CurricularCapability.Description),
                         p.LocalCapabilityDescription, CatalogRequestStatus = p.CatalogRequestStatus.ToString(), p.RegisteredCapabilityId,
+                        CatalogReviewOnly = admin && p.Status == PlanProposalStatus.Rascunho && p.CreatedById != me && p.Assignment.TeacherId != me,
                         p.RoomId, RoomName = p.Room == null ? "Sem sala (EAD)" : p.Room.Name,
                         p.ShiftId, ShiftName = p.Shift.Name, p.StartDate, p.EndDate,
                         p.Status, p.DecidedById, p.DecidedAtUtc, p.RejectionReason,
