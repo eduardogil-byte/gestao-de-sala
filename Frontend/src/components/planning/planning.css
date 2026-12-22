@@ -279,6 +279,11 @@
 .sgp .planning-conference:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 12px; }
 .sgp .planning-composer > .planning-review-footer { margin-top: auto; padding-top: 16px; }
 .sgp .planning-review-footer .sgp-actions { margin-top: 0; flex-wrap: wrap; }
+@media (max-width: 639px), (max-height: 700px) {
+  .sgp .planning-composer-shell > .planning-composer { height: auto; min-height: 320px; }
+  .sgp .planning-composer > .planning-conference { max-height: max(240px, 55dvh); }
+  .sgp .planning-composer .planning-capability-list { max-height: max(240px, 55dvh); }
+}
 .sgp .planning-secondary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .sgp .planning-composer .planning-cancel-correction { border-color: var(--line); background: var(--card); color: var(--text); }
 .sgp .planning-composer .planning-cancel-correction:hover:not(:disabled) { background: var(--subtle); }

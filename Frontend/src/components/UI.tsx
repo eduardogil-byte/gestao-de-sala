@@ -99,28 +99,30 @@ export function Field({
     </label>
   );
 }
-export function SearchableSelect({ label, options, value, onChange, searchThreshold = 12, required = false, disabled = false }: {
+export function SearchableSelect({ label, options, value, onChange, searchThreshold = 12, required = false, disabled = false, ariaLabel }: {
   label: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; disabled?: boolean }[];
   value: string;
   onChange: (value: string) => void;
   searchThreshold?: number;
   required?: boolean;
   disabled?: boolean;
+  ariaLabel?: string;
 }) {
   const [search, setSearch] = useState("");
-  const query = search.trim().toLocaleLowerCase("pt-BR");
-  const visible = options.filter((option) => option.value === value || option.label.toLocaleLowerCase("pt-BR").includes(query));
+  const normalize = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+  const query = options.length > searchThreshold ? normalize(search.trim()) : "";
+  const visible = options.filter((option) => option.value === "" || option.value === value || normalize(option.label).includes(query));
   return <div className="space-y-2">
     {options.length > searchThreshold && <Field label={`Buscar ${label.toLocaleLowerCase("pt-BR")}`}>
       <input className="field" type="search" disabled={disabled} value={search} onChange={(event) => setSearch(event.target.value)} />
     </Field>}
     <Field label={label}>
-      <select className="field" value={value} required={required} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-        {visible.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      <select className="field" aria-label={ariaLabel} value={value} required={required} disabled={disabled} onChange={(event) => { onChange(event.target.value); setSearch(""); }}>
+        {visible.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
       </select>
     </Field>
-    {query && visible.length === 1 && visible[0].value === value && !visible[0].label.toLocaleLowerCase("pt-BR").includes(query) &&
+    {query && !visible.some(option => option.value !== "" && normalize(option.label).includes(query)) &&
       <p className="muted" role="status">Nenhum outro resultado para a busca.</p>}
   </div>;
 }

@@ -4,7 +4,7 @@ import { QuickResourceCreate } from "./QuickResourceCreate";
 import { RemoveIconButton } from "./RemoveIconButton";
 import { Trash2 } from "lucide-react";
 import type { ComputerGroup, ResourceCatalogItem, RoomResource, Software } from "../types";
-import { Field, SectionHeading } from "./UI";
+import { Field, SearchableSelect, SectionHeading } from "./UI";
 
 const optionalNumber = (value: string) => value === "" ? null : Number(value);
 
@@ -56,17 +56,17 @@ export function RoomInventoryFields({ groups, resources, software, catalog, stud
           onResources([...resources, { resourceCatalogItemId: item.id, name: item.name, type: item.category, quantity: 1, operationalQuantity: 1, description: null, condition: null, technicalDetails: null, voltage: null, warrantyExpiresOn: null, licenseExpiresOn: null }]);
       }} />
     </div>
-    <Field label="Adicionar recurso"><select className="field" value="" onChange={(event) => {
-        const selected = catalog.find((item) => item.id === Number(event.target.value));
+    <SearchableSelect label="Adicionar recurso" value="" onChange={value => {
+        const selected = catalog.find((item) => item.id === Number(value));
         if (selected) onResources([...resources, { resourceCatalogItemId: selected.id,
           name: selected.name, type: selected.category, quantity: 1, operationalQuantity: 1,
           description: null, condition: null, technicalDetails: null, voltage: null,
           warrantyExpiresOn: null, licenseExpiresOn: null }]);
-      }}><option value="">Selecione um recurso</option>{catalog.filter((item) => item.active &&
+      }} options={[{ value: "", label: "Selecione um recurso" }, ...catalog.filter((item) => item.active &&
         !resources.some((resource) => resource.resourceCatalogItemId === item.id ||
           (resource.name.toLocaleUpperCase("pt-BR") === item.name.toLocaleUpperCase("pt-BR") &&
             resource.type.toLocaleUpperCase("pt-BR") === item.category.toLocaleUpperCase("pt-BR"))))
-        .map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}</select></Field>
+        .map(item => ({ value: String(item.id), label: `${item.name} · ${item.category}` }))]} />
     {resources.length === 0 && <p className="rounded-control border border-dashed border-line p-4 muted">Nenhum equipamento ou recurso cadastrado.</p>}
     {resources.length > 0 && <div className="overflow-hidden rounded-panel border border-line">
       <table className="w-full table-fixed text-left text-sm text-ink">

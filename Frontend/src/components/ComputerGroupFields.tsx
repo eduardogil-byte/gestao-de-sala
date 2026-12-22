@@ -5,7 +5,7 @@ import type { ComputerGroup, Software } from "../types";
 import { post } from "../lib/api";
 import { useData } from "../lib/data";
 import { resultMessage } from "../lib/utils";
-import { Field, Modal, Notice } from "./UI";
+import { Field, Modal, Notice, SearchableSelect } from "./UI";
 
 function Preset({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (value: string) => void }) {
   const [other, setOther] = useState(false);
@@ -84,7 +84,7 @@ export function ComputerGroupFields({ group, software, onChange, onRemoveSoftwar
       <Field label="Rede: restrições deste grupo"><input className="field" maxLength={500} value={group.networkDetails ?? ""} onChange={(event) => onChange({ networkDetails: event.target.value || null })} /></Field>
     </div></details>
     <div className="space-y-3 border-t border-line pt-3"><p className="font-semibold text-ink">Softwares instalados</p>
-      <Field label="Adicionar software instalado"><select className="field" value="" onChange={(event) => { const item = catalog.find((row) => row.id === Number(event.target.value)); if (item) addSoftware(item); }}><option value="">Selecione</option>{catalog.filter((item) => !group.software.some((row) => row.softwareId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+      <SearchableSelect label="Adicionar software instalado" value="" onChange={value => { const item = catalog.find((row) => row.id === Number(value)); if (item) addSoftware(item); }} options={[{ value: "", label: "Selecione" }, ...catalog.filter(item => !group.software.some(row => row.softwareId === item.id)).map(item => ({ value: String(item.id), label: item.name }))]} />
       <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setError(""); setCreating(true); }}>Novo software</button>
       {creating && <Modal title="Novo software" width="max-w-md" onClose={() => { if (!busy) setCreating(false); }}>
         <div className="space-y-4">{error && <Notice message={error} />}

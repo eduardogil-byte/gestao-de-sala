@@ -18,7 +18,7 @@ function AccessProfileField({ value, onChange, disabled }: { value: AccountRole;
   </select></Field>;
 }
 
-export function Teachers({ user, onImport }: { user: User; onImport?: () => void }) {
+export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: () => void; onAgenda?: (teacherId: string) => void }) {
   const admin = user.roles.includes("Admin");
   const { data, reload, loading, revision } = useData();
   const [accounts, setAccounts] = useState<Teacher[]>([]);
@@ -43,13 +43,14 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
   };
   const discard = (message: string) => confirm({ title: "Descartar alterações?", message, confirmLabel: "Descartar alterações", danger: true });
   async function closeProfile() {
-    if (profileState.busy || accountBusy || resetBusy) return;
-    if (accountDirty() && !await discard("As alterações da conta ainda não foram salvas.")) return;
-    if (profileState.dirty && !await discard("As alterações das informações profissionais ainda não foram salvas.")) return;
+    if (profileState.busy || accountBusy || resetBusy) return false;
+    if (accountDirty() && !await discard("As alterações da conta ainda não foram salvas.")) return false;
+    if (profileState.dirty && !await discard("As alterações das informações profissionais ainda não foram salvas.")) return false;
     setProfileOpen(false);
     setAccount(null);
     closeReset();
     setProfileState({ busy: false, dirty: false });
+    return true;
   }
   async function cancelAccount() {
     if (accountBusy) return;
@@ -190,6 +191,7 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
       </fieldset></form></Modal>}
       {selected?.role !== "Admin" && <TeacherProfile key={`${teacherId}|${selected?.displayName ?? ""}`} teacherId={teacherId} admin={admin} onStateChange={setProfileState} />}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+        {admin && selected?.role !== "Admin" && onAgenda && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={async () => { if (await closeProfile()) onAgenda(teacherId); }}>Ver agenda</button>}
         {admin && selected?.role === "Professor" && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} aria-haspopup="dialog" onClick={() => setResetOpen(true)}><KeyRound size={16} aria-hidden="true" />Redefinir senha</button>}
         {admin && selected && <button type="button" className="btn-secondary" disabled={profileState.busy} aria-haspopup="dialog"
           onClick={() => { setError(""); setSuccess(""); setAccount({ name: selected.displayName, email: selected.email ?? "", registrationNumber: selected.registrationNumber ?? "", role: selected.role ?? "Professor", weeklyHours: String(selected.weeklyWorkloadLimitHours ?? ""), semesterHours: String(selected.semesterWorkloadLimitHours ?? "") }); }}>Editar</button>}

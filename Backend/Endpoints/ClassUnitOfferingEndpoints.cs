@@ -156,6 +156,28 @@ public static partial class ApiEndpoints
             return Results.NoContent();
         }).RequireAuthorization("Admin");
 
+        app.MapPut("/api/classes/{id:int}/units/teachers", async (int id, ClassUnitTeachersInput input, AppDbContext db,
+            Microsoft.AspNetCore.Identity.UserManager<AppUser> users, System.Security.Claims.ClaimsPrincipal current) =>
+        {
+            if (input.UnitIds is null || input.UnitIds.Length == 0 || input.UnitIds.Distinct().Count() != input.UnitIds.Length ||
+                string.IsNullOrWhiteSpace(input.TeacherId)) return Error("Selecione as UCs e o instrutor.");
+            await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            if (await FindTeacher(users, input.TeacherId) is null) return Error("Instrutor não encontrado");
+            var offerings = await db.ClassUnitOfferings.Include(x => x.ClassGroup).Include(x => x.CurricularUnit).ThenInclude(x => x.CourseModule)
+                .Where(x => x.ClassGroupId == id && input.UnitIds.Contains(x.CurricularUnitId)).ToListAsync();
+            if (offerings.Count != input.UnitIds.Length || offerings.Any(x => x.ClassGroup.CourseModuleId != x.CurricularUnit.CourseModuleId ||
+                x.ClassGroup.CourseId != x.CurricularUnit.CourseModule.CourseId)) return Error("Selecione somente UCs do módulo atual da turma.");
+            foreach (var offering in offerings)
+            {
+                var previous = offering.TeacherId;
+                await SetOfferingTeacher(db, offering, input.TeacherId);
+                AuditTrail.Add(db, "ClassUnitOffering", $"{id}:{offering.CurricularUnitId}", "Instrutor atribuído", UserId(current),
+                    new { TeacherId = previous }, new { offering.TeacherId });
+            }
+            await db.SaveChangesAsync(); await tx.CommitAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin");
+
         app.MapPut("/api/classes/{id:int}/units/{unitId:int}/delivery-mode",
             async (int id, int unitId, ClassUnitOfferingInput input, AppDbContext db,
                 System.Security.Claims.ClaimsPrincipal current) =>

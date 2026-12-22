@@ -21,6 +21,54 @@ namespace SalaGest.Backend.Tests;
 public sealed class SemesterPlanningTests
 {
     [Fact]
+    public async Task PersonalDraftIsPrivateAndSubmissionGroupsReviewNotifications()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        var planId = await host.CreatePlan();
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Roles.Add(new IdentityRole { Id = "review-admin", Name = "Admin", NormalizedName = "ADMIN" });
+            db.UserRoles.Add(new IdentityUserRole<string> { RoleId = "review-admin", UserId = "admin" });
+            await db.SaveChangesAsync();
+        }
+        var route = $"/api/semester-plans/{planId}";
+        var form = new { startDate = "2027-03-01", weekdaysMask = 8, lines = new[] {
+            new { capabilityId = capabilities[0], hours = 4, roomId = (int?)null, startDate = "2027-03-03" },
+            new { capabilityId = capabilities[1], hours = 0, roomId = (int?)null, startDate = "2027-03-10" } } };
+        host.AsTeacher();
+        var response = await host.Client.PostAsJsonAsync($"{route}/drafts", new { assignmentId = host.AssignmentId, form });
+        response.EnsureSuccessStatusCode();
+        var saved = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var draftId = saved.GetProperty("id").GetInt32();
+        var version = saved.GetProperty("version").GetInt32();
+        var detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(route);
+        Assert.Equal(2, detail.GetProperty("drafts")[0].GetProperty("form").GetProperty("lines").GetArrayLength());
+        Assert.Equal(0, detail.GetProperty("proposals").GetArrayLength());
+        host.AsAdmin();
+        Assert.Equal(0, (await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(route)).GetProperty("drafts").GetArrayLength());
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsJsonAsync($"{route}/drafts", new { assignmentId = host.AssignmentId, form, draftId, version })).StatusCode);
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"{route}/drafts", new { assignmentId = host.AssignmentId, form, draftId, version = 0 })).StatusCode);
+        object Submission(int capabilityId, string date, int? personalDraftId = null) => new {
+            assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 8, submit = true,
+            draftId = personalDraftId, draftVersion = personalDraftId is null ? (int?)null : version,
+            lines = new[] { new { capabilityId, hours = 4, roomId = host.RoomId, dates = new[] { date } } } };
+        (await host.Client.PostAsJsonAsync($"{route}/prepared", Submission(capabilities[0], "2027-03-03", draftId))).EnsureSuccessStatusCode();
+        (await host.Client.PostAsJsonAsync($"{route}/prepared", Submission(capabilities[1], "2027-03-10"))).EnsureSuccessStatusCode();
+        detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(route);
+        Assert.Equal(0, detail.GetProperty("drafts").GetArrayLength());
+        Assert.Equal(2, detail.GetProperty("proposals").GetArrayLength());
+        host.AsAdmin();
+        var notifications = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/notifications");
+        var notification = Assert.Single(notifications.EnumerateArray());
+        Assert.Equal("PlanReview", notification.GetProperty("relatedType").GetString());
+        Assert.Equal(host.SemesterId, notification.GetProperty("relatedSemesterId").GetInt32());
+        Assert.Contains("2 capacidades", notification.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task InstructorDraftIsHiddenFromAdminUntilSubmitted()
     {
         await using var host = await Host.CreateAsync();

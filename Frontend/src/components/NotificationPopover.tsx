@@ -4,7 +4,7 @@ import { Notifications } from "../pages/Notifications";
 
 export function NotificationPopover({ open, onOpenChange, unread, openRelated }: {
   open: boolean; onOpenChange: (open: boolean) => void; unread: number | null;
-  openRelated: (type: string, id: number, semesterId?: number | null) => void;
+  openRelated: (type: string, id: number, semesterId?: number | null, teacherId?: string) => void;
 }) {
   const id = useId();
   const area = useRef<HTMLDivElement>(null);
@@ -47,7 +47,7 @@ export function NotificationPopover({ open, onOpenChange, unread, openRelated }:
     </button>
     {open && <div id={id} role="dialog" aria-labelledby={`${id}-title`}
       className="fixed left-3 right-3 top-20 z-[60] max-h-[min(70dvh,32rem,calc(100dvh-6rem))] overflow-y-auto overscroll-contain rounded-panel border border-line bg-surface text-ink shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem]">
-      <Notifications openRelated={(type, relatedId, semesterId) => { close(); openRelated(type, relatedId, semesterId); }}
+      <Notifications openRelated={(type, relatedId, semesterId, teacherId) => { close(); openRelated(type, relatedId, semesterId, teacherId); }}
         renderHeader={markAllButton => <div className="flex items-center justify-between gap-3 border-b border-line p-4">
           <h2 id={`${id}-title`} className="text-base font-semibold text-ink">Notificações</h2>
           <div className="flex shrink-0 items-center gap-2">

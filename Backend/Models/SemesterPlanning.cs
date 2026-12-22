@@ -16,6 +16,19 @@ public sealed class SemesterPlan
     public List<PlanProposal> Proposals { get; set; } = new();
 }
 
+// O formulário pessoal pode ser interrompido antes de existir uma proposta válida.
+public sealed class PlanningDraft
+{
+    public int Id { get; set; }
+    public int SemesterPlanId { get; set; }
+    public int AssignmentId { get; set; }
+    public TeachingAssignment Assignment { get; set; } = null!;
+    public string OwnerId { get; set; } = "";
+    public string FormJson { get; set; } = "";
+    public int Version { get; set; } = 1;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
 public sealed class PlanProposal
 {
     public int Id { get; set; }

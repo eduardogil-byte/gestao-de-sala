@@ -118,11 +118,11 @@ function Activity({ item, onSelect, continuous = false, compact = false, standar
   </button>;
 }
 
-export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: User; onOpenRelated?: (type: "Booking" | "Loan", id: number) => void; onChanged?: () => Promise<void> }) {
+export function InstructorAgenda({ user, initialTeacherId, onOpenRelated, onChanged }: { user: User; initialTeacherId?: string | null; onOpenRelated?: (type: "Booking" | "Loan", id: number) => void; onChanged?: () => Promise<void> }) {
   const { data, loading: catalogLoading, error: catalogError, refreshRevision } = useData();
   const admin = user.roles.includes("Admin");
   const [semesterId, setSemesterId] = useState<string | null>(null);
-  const [teacherId, setTeacherId] = useState(admin ? "" : user.id);
+  const [teacherId, setTeacherId] = useState(admin ? initialTeacherId ?? "" : user.id);
   const [view, setView] = useState<TimelineView>("week");
   const semesterView = view === "semester";
   const [shiftId, setShiftId] = useState("");

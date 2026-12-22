@@ -227,10 +227,9 @@ test("editar abre na organização das aulas e salvar mantém o rascunho", { ski
       rooms: [{ id: 10, name: 'Sala', classification: 'Compatible', available: true, reasons: [] }],
     }] });
     await evaluate("adminTest.click('Salvar rascunho')");
-    await waitFor("adminTest.pending.some(r => r.path.endsWith('/prepared'))");
-    assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepared')).body.submit"), false);
-    assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepared')).body.replaceProposalId"), 101);
-    await reply('/api/semester-plans/1/prepared', { ids: [102] });
+    await waitFor("adminTest.pending.some(r => r.path.endsWith('/drafts'))");
+    assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/drafts')).body.form.replaceProposalId"), 101);
+    await reply('/api/semester-plans/1/drafts', { id: 102, version: 1 });
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 2, proposals: [] });
     await reply('/api/semester-plans/1/history', []);

@@ -1270,6 +1270,44 @@ namespace SalaGest.Api.Migrations
                     b.ToTable("PlanProposalSoftware", (string)null);
                 });
 
+            modelBuilder.Entity("SalaGest.Api.Models.PlanningDraft", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AssignmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("SemesterPlanId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId");
+
+                    b.HasIndex("SemesterPlanId", "OwnerId");
+
+                    b.ToTable("PlanningDrafts");
+                });
+
             modelBuilder.Entity("SalaGest.Api.Models.ResourceCatalogItem", b =>
                 {
                     b.Property<int>("Id")
@@ -2477,6 +2515,23 @@ namespace SalaGest.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Software");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanningDraft", b =>
+                {
+                    b.HasOne("SalaGest.Api.Models.TeachingAssignment", "Assignment")
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SalaGest.Api.Models.SemesterPlan", null)
+                        .WithMany()
+                        .HasForeignKey("SemesterPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Assignment");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.RoomLoan", b =>

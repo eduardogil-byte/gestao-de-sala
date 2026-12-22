@@ -414,20 +414,10 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
               ...(pedagogical ? data.classes.filter((c) => options.some((x) => x.classGroupId === c.id)) : data.classes)
                 .map((c) => ({ value: String(c.id), label: [c.code, c.name, data.semesters.find(item => item.id === c.semesterId)?.name,
                   data.shifts.find((s) => s.id === c.shiftId)?.name].filter(Boolean).join(" · ") }))]} />
-        {pedagogical && <Field label="Unidade curricular">
-          <select className="field" required value={unitId} disabled={!classGroupId || optionsBusy || !!optionsError} onChange={(e) => {
-            setUnitId(e.target.value); setCapabilityId("");
-          }}>
-            <option value="">Selecione uma UC</option>
-            {units.map((x) => <option key={x.curricularUnitId} value={x.curricularUnitId}>{x.unitName}</option>)}
-          </select>
-        </Field>}
-        {pedagogical && <Field label="Capacidade (opcional)">
-          <select className="field" value={capabilityId} disabled={!selectedUnit} onChange={(e) => setCapabilityId(e.target.value)}>
-            <option value="">Sem capacidade específica</option>
-            {selectedUnit?.capabilities.map((x) => <option key={x.id} value={x.id}>{x.description}</option>)}
-          </select>
-        </Field>}
+        {pedagogical && <SearchableSelect label="Unidade curricular" required value={unitId} disabled={!classGroupId || optionsBusy || !!optionsError}
+          onChange={value => { setUnitId(value); setCapabilityId(""); }} options={[{ value: "", label: "Selecione uma UC" }, ...units.map(x => ({ value: String(x.curricularUnitId), label: x.unitName }))]} />}
+        {pedagogical && <SearchableSelect label="Capacidade (opcional)" value={capabilityId} disabled={!selectedUnit} onChange={setCapabilityId}
+          options={[{ value: "", label: "Sem capacidade específica" }, ...(selectedUnit?.capabilities ?? []).map(x => ({ value: String(x.id), label: x.description }))]} />}
         <Field label="Quantidade de alunos"><input type="number" className="field" inputMode="numeric" required min={1} max={500} step={1}
           value={students || ""} onChange={event => setStudents(Number(event.target.value))} aria-invalid={studentsInvalid} aria-describedby={studentsInvalid ? studentsErrorId : undefined} />
           {studentsInvalid && <span id={studentsErrorId} className="mt-1 block text-sm text-ink">Informe entre 1 e 500 alunos.</span>}

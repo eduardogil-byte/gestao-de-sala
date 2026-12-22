@@ -17,7 +17,7 @@ public static partial class ApiEndpoints
         int MinRamGb = 0, List<int>? SoftwareIds = null);
     private sealed record PlanningPreparation(int AssignmentId, DateOnly StartDate, int WeekdaysMask,
         List<PlanningLine>? Lines, int? ReplaceProposalId = null, bool Submit = false,
-        List<string>? AcceptedTechnicalReasons = null);
+        List<string>? AcceptedTechnicalReasons = null, int? DraftId = null, int? DraftVersion = null);
     private sealed record PlanningDate(DateOnly Date, decimal Hours);
     private sealed record PlanningRoom(int Id, string Name, string Classification, bool Available,
         IReadOnlyList<string> Reasons, bool TechnicalExceptionAvailable, IReadOnlyList<string> TechnicalReasons,
@@ -32,6 +32,7 @@ public static partial class ApiEndpoints
     private static void MapPlanningPreparation(RouteGroupBuilder api)
     {
         MapPlanningCapabilityRequests(api);
+        MapPlanningDrafts(api);
         api.MapGet("/options", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
         {
             var teacherId = UserId(current);
@@ -104,6 +105,14 @@ public static partial class ApiEndpoints
             var plan = await db.SemesterPlans.Include(p => p.Semester).FirstOrDefaultAsync(p => p.Id == id);
             if (plan is null) return Results.NotFound();
             if (!await MayPrepare(db, input.AssignmentId, current)) return Results.Forbid();
+            PlanningDraft? personalDraft = null;
+            if (input.DraftId is int draftId)
+            {
+                personalDraft = await db.PlanningDrafts.FirstOrDefaultAsync(d => d.Id == draftId && d.SemesterPlanId == id && d.OwnerId == UserId(current));
+                if (personalDraft is null) return Results.NotFound();
+                if (!input.Submit || input.DraftVersion != personalDraft.Version)
+                    return Results.Conflict(new ApiError("O rascunho mudou. Abra novamente antes de enviar."));
+            }
             PlanProposal? replacing = null;
             if (input.ReplaceProposalId is int oldId)
             {
@@ -166,7 +175,9 @@ public static partial class ApiEndpoints
                 db.PlanProposals.Add(proposal); created.Add(proposal);
             }
             plan.Revision++;
+            if (personalDraft is not null) db.PlanningDrafts.Remove(personalDraft);
             await db.SaveChangesAsync();
+            if (input.Submit) await UpdatePlanReviewNotifications(db, id, result.Assignment!.TeacherId, UserId(current), true);
             foreach (var proposal in created)
                 AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Criada", UserId(current), null,
                     new { proposal.AssignmentId, proposal.CurricularCapabilityId, proposal.WorkloadHours,

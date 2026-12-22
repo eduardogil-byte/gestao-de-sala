@@ -78,21 +78,32 @@ const navIcons = {
 function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: () => void; onPasswordChanged: () => void; institutionalNotice?: string; institutionalError?: string }) {
   const { data, loading, error, refresh, refreshRevision } = useData();
   const [page, setPage] = useState<Page>(() => new URLSearchParams(window.location.search).has("catalog") ? "pedagogical-catalog" : "dashboard");
+  const planningCloseGuard = useRef<(() => Promise<boolean>) | null>(null);
   useEffect(() => {
-    const restore = () => {
-      if (new URLSearchParams(window.location.search).has("catalog")) setPage("pedagogical-catalog");
+    const restore = async () => {
+      if (new URLSearchParams(window.location.search).has("catalog")) {
+        if (planningCloseGuard.current && !await planningCloseGuard.current()) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("catalog");
+          window.history.pushState({ catalogReturnPage: "semester-planning" }, "", url);
+          return;
+        }
+        setPage("pedagogical-catalog");
+      }
       else setPage((current) => current === "pedagogical-catalog" ? (window.history.state?.catalogReturnPage ?? "dashboard") : current);
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
   const [related, setRelated] = useState<{ page: Page; id: number; semesterId?: number | null } | null>(null);
+  const [reviewFocus, setReviewFocus] = useState<{ semesterId: number; teacherId: string } | null>(null);
+  const [instructorAgendaTeacher, setInstructorAgendaTeacher] = useState<string | null>(null);
   const [bookingLaunch, setBookingLaunch] = useState<{ create: true } | { bookingId: number } | null>(null);
   useEffect(() => {
     if (page === "bookings" && bookingLaunch && !loading) setBookingLaunch(null);
   }, [page, bookingLaunch, loading]);
   const [agendaFocus, setAgendaFocus] = useState<{ date: string; roomId: number; occupationId: number } | null>(null);
-  const [timelineFilter, setTimelineFilter] = useState<{ semesterId: number; roomId: number; anchor: string; shiftId?: number } | null>(null);
+  const [timelineFilter, setTimelineFilter] = useState<{ semesterId: number; roomId?: number; classGroupId?: number; anchor: string; shiftId?: number } | null>(null);
   const timelineContext = useRef<TimelineContext | null>(null);
   const [opportunityFilter, setOpportunityFilter] = useState<{ semesterId: number; roomId: number } | null>(null);
   const [exportFilter, setExportFilter] = useState<{ semesterId: number; secondSemesterId: number | null; roomId: number | null } | null>(null);
@@ -263,12 +274,13 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     void reloadAgenda();
   }, [reloadAgenda]);
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  const open = (p: string) => {
-    if (p === "opportunities" && !opportunitiesEnabled) return;
+  const open = async (p: string) => {
+    if (p === "opportunities" && !opportunitiesEnabled) return false;
     if (p === "notifications") {
       setNotificationsOpen(true); setAccountOpen(false); setMenu(false);
-      return;
+      return true;
     }
+    if (page === "semester-planning" && planningCloseGuard.current && !await planningCloseGuard.current()) return false;
     setNotificationsOpen(false);
     if (p === "pedagogical-catalog" && page !== p) {
       window.history.replaceState({ ...window.history.state, catalogReturnPage: page }, "");
@@ -292,6 +304,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     }
     setAccountOpen(false);
     setRelated(null);
+    setReviewFocus(null);
+    setInstructorAgendaTeacher(null);
     setBookingLaunch(null);
     setAgendaFocus(null);
     setTimelineFilter(null);
@@ -301,6 +315,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     setPage(p as Page);
     setMenu(false);
     if (p !== "room-timeline" || !timelineContext.current?.scrollY) scrollToTop();
+    return true;
   };
   const openTimeline = (semesterId: number, roomId: number, anchor?: string, shiftId?: number) => {
     timelineContext.current = null;
@@ -320,13 +335,22 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     setPage("exports");
     scrollToTop();
   };
-  function openNotification(type: string, id: number, semesterId?: number | null) {
+  async function openNotification(type: string, id: number, semesterId?: number | null, teacherId?: string) {
     const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
-      SemesterPlan: "semester-planning", PlanProposal: "semester-planning",
+      SemesterPlan: "semester-planning", PlanProposal: "semester-planning", PlanReview: "semester-planning",
       Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
     if (!target) return;
-    open(target);
+    if (!await open(target)) return;
+    if (type === "PlanReview" && semesterId != null && teacherId) { setReviewFocus({ semesterId, teacherId }); return; }
     setRelated({ page: target, id, semesterId: type === "PlanProposal" ? semesterId : undefined });
+  }
+  async function openClassAgenda(classId: number, semesterId: number) {
+    if (!await open("room-timeline")) return;
+    timelineContext.current = null;
+    setTimelineFilter({ classGroupId: classId, semesterId, anchor: data.semesters.find(item => item.id === semesterId)?.startDate ?? localDate(new Date()) });
+  }
+  async function openInstructorAgenda(teacherId: string) {
+    if (await open("instructor-agenda")) setInstructorAgendaTeacher(teacherId);
   }
   const navigation = getNavigationSections(admin);
   const current = navigation.flatMap((section) => section.items).find((item) => item.page === page)
@@ -502,7 +526,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                   </div>
                 </div>}
                 {linkError && <p role="alert" className="px-2 text-xs text-rose-200">{linkError}</p>}
-                <button type="button" className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={onLogout}>
+                <button type="button" className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={async () => { if (!planningCloseGuard.current || await planningCloseGuard.current()) onLogout(); }}>
                   <LogOut size={18} aria-hidden="true" />Sair
                 </button>
               </div>}
@@ -526,8 +550,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             <Busy />
           ) : page === "dashboard" ? (
             <Dashboard user={user} navigate={open} occupations={occupations} openTimeline={openTimeline} openOpportunity={openOpportunity} onExport={openDashboardExport} unread={unread}
-              onCreateBooking={() => { open("bookings"); setBookingLaunch({ create: true }); }}
-              onChooseBooking={(bookingId) => { open("bookings"); setBookingLaunch({ bookingId }); }}
+              onCreateBooking={async () => { if (await open("bookings")) setBookingLaunch({ create: true }); }}
+              onChooseBooking={async (bookingId) => { if (await open("bookings")) setBookingLaunch({ bookingId }); }}
               agendaLoading={agendaLoading} agendaError={agendaError}
               onOpenOccupation={(item) => { setAgendaFocus({ date: item.date, roomId: item.roomId, occupationId: item.id }); setPage("agenda"); }} />
           ) : page === "agenda" ? (
@@ -538,7 +562,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
               focus={agendaFocus}
             />
           ) : page === "room-timeline" ? (
-            <RoomTimeline user={user} initialFilter={timelineFilter} contextRef={timelineContext} />
+            <RoomTimeline key={timelineFilter?.classGroupId ?? "rooms"} user={user} initialFilter={timelineFilter} contextRef={timelineContext} />
           ) : page === "opportunities" && admin && opportunitiesEnabled ? (
             <RoomOpportunities initial={opportunityFilter} onTimeline={openTimeline} />
           ) : page === "imports" && admin ? (
@@ -546,23 +570,22 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
           ) : page === "exports" && admin ? (
             <ExportData initial={exportFilter} onInstructorAgenda={() => open("instructor-agenda")} />
           ) : page === "instructor-agenda" ? (
-            <InstructorAgenda user={user} onOpenRelated={(type, id) => { const target = type === "Booking" ? "bookings" : "loans"; setRelated({ page: target, id }); setPage(target); }} onChanged={reloadAgenda} />
+            <InstructorAgenda key={instructorAgendaTeacher ?? "instructors"} user={user} initialTeacherId={instructorAgendaTeacher} onOpenRelated={(type, id) => { const target = type === "Booking" ? "bookings" : "loans"; setRelated({ page: target, id }); setPage(target); }} onChanged={reloadAgenda} />
           ) : page === "rooms" ? (
             <Rooms user={user} onImport={admin ? (kind) => { setImportKind(kind); setPage("imports"); scrollToTop(); } : undefined} />
           ) : page === "academic" ? (
-            <Academic user={user} onPlanning={() => open("semester-planning")} />
+            <Academic user={user} onPlanning={() => void open("semester-planning")} onAgenda={openClassAgenda} />
           ) : page === "pedagogical-catalog" ? (
             <PedagogicalCatalog user={user} />
           ) : page === "teachers" ? (
-            <Teachers user={user} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
+            <Teachers user={user} onAgenda={openInstructorAgenda} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
           ) : page === "schedules" && admin ? (
             <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
-            <SemesterPlanning user={user} reloadAgenda={reloadAgenda}
+            <SemesterPlanning user={user} reloadAgenda={reloadAgenda} closeGuard={planningCloseGuard} focusReview={reviewFocus ?? undefined} onReviewHandled={() => setReviewFocus(null)}
               focusProposal={related?.page === "semester-planning" && related.semesterId != null ? related : undefined}
-              onFocusHandled={() => setRelated(current => current === related ? null : current)} onOpen={(target, bookingId) => {
-              open(target);
-              if (target === "bookings" && bookingId != null) setRelated({ page: "bookings", id: bookingId });
+              onFocusHandled={() => setRelated(current => current === related ? null : current)} onOpen={async (target, bookingId) => {
+              if (await open(target) && target === "bookings" && bookingId != null) setRelated({ page: "bookings", id: bookingId });
             }} />
           ) : page === "bookings" ? (
             <Bookings user={user} reloadAgenda={reloadAgenda}

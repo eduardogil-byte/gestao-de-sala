@@ -32,6 +32,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<OccupationChange> OccupationChanges => Set<OccupationChange>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<SemesterPlan> SemesterPlans => Set<SemesterPlan>();
+    public DbSet<PlanningDraft> PlanningDrafts => Set<PlanningDraft>();
     public DbSet<PlanProposal> PlanProposals => Set<PlanProposal>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseModule> CourseModules => Set<CourseModule>();
@@ -203,6 +204,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<SemesterPlan>().HasOne(x => x.Semester).WithMany().HasForeignKey(x => x.SemesterId)
             .OnDelete(DeleteBehavior.Restrict);
         b.Entity<SemesterPlan>().HasIndex(x => x.SemesterId).IsUnique();
+        b.Entity<PlanningDraft>().HasOne<SemesterPlan>().WithMany().HasForeignKey(x => x.SemesterPlanId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanningDraft>().HasOne(x => x.Assignment).WithMany().HasForeignKey(x => x.AssignmentId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanningDraft>().Property(x => x.OwnerId).HasMaxLength(450);
+        b.Entity<PlanningDraft>().HasIndex(x => new { x.SemesterPlanId, x.OwnerId });
         b.Entity<PlanProposal>().HasOne(x => x.SemesterPlan).WithMany(x => x.Proposals)
             .HasForeignKey(x => x.SemesterPlanId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<PlanProposal>().HasOne(x => x.Assignment).WithMany().HasForeignKey(x => x.AssignmentId)

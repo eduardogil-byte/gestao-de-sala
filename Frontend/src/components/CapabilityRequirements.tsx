@@ -3,7 +3,7 @@ import { Trash2 } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { resultMessage } from "../lib/utils";
-import { Busy, Checkbox, Field, Modal, Notice, SubmitButton, useUnsavedChanges } from "./UI";
+import { Busy, Checkbox, Field, Modal, Notice, SearchableSelect, SubmitButton, useUnsavedChanges } from "./UI";
 import { InfoTooltip } from "./InfoTooltip";
 import type { ResourceCatalogItem } from "../types";
 
@@ -122,15 +122,14 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
             <td className="py-3"><button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover requisito de recurso ${index + 1}`} onClick={() => setDraft((current) => current && ({ ...current, resources: current.resources.filter((_, i) => i !== index) }))}><Trash2 size={18} aria-hidden="true" /></button></td>
           </tr>;
         })}</tbody></table></div>}
-        <Field label="Adicionar recurso do catálogo"><select className="field" value="" disabled={draft.resources.length >= 100} onChange={(event) => {
-          const item = resourceCatalog.find((candidate) => candidate.id === Number(event.target.value));
+        <SearchableSelect label="Adicionar recurso do catálogo" value="" disabled={draft.resources.length >= 100} onChange={value => {
+          const item = resourceCatalog.find(candidate => candidate.id === Number(value));
           if (item) setDraft({ ...draft, resources: [...draft.resources, { resourceCatalogItemId: item.id, name: item.name, type: item.category, quantity: 1, critical: false }] });
-        }}><option value="">Selecione</option>{resourceCatalog.filter((item) => item.active && !draft.resources.some((row) => row.resourceCatalogItemId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}</select></Field>
+        }} options={[{ value: "", label: "Selecione" }, ...resourceCatalog.filter(item => item.active && !draft.resources.some(row => row.resourceCatalogItemId === item.id)).map(item => ({ value: String(item.id), label: `${item.name} · ${item.category}` }))]} />
         <h3 className="font-semibold text-ink border-t border-line pt-4">Softwares exigidos</h3>
-        {admin && <Field label="Adicionar software exigido"><select className="field" value="" onChange={(e) => {
-          if (e.target.value) setDraft({ ...draft, software: [...draft.software, { softwareId: Number(e.target.value), requiredLicenses: null, critical: true }] });
-        }}><option value="">Selecione</option>{data.software.filter((s) => !draft.software.some((row) => row.softwareId === s.id))
-          .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>}
+        {admin && <SearchableSelect label="Adicionar software exigido" value="" onChange={value => {
+          if (value) setDraft({ ...draft, software: [...draft.software, { softwareId: Number(value), requiredLicenses: null, critical: true }] });
+        }} options={[{ value: "", label: "Selecione" }, ...data.software.filter(s => !draft.software.some(row => row.softwareId === s.id)).map(s => ({ value: String(s.id), label: s.name }))]} />}
         {draft.software.length > 0 && <div className="w-full overflow-hidden rounded-panel border border-line">
           <table className="w-full table-fixed text-left text-sm text-ink" aria-label="Softwares exigidos">
             <thead className="bg-canvas"><tr className="border-b border-line"><th scope="col" className="p-3 font-semibold">Software</th><th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Licenças <span className="block text-xs font-normal text-muted-ink">Opcional</span></th><th scope="col" className="w-16 px-1 py-3 text-center font-semibold">Crítico</th><th scope="col" className="w-12 py-3"><span className="sr-only">Ações</span></th></tr></thead>

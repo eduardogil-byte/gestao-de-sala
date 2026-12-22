@@ -59,17 +59,17 @@ function OccupationButton({ item, onSelect, classLabel, continuous = false }: {
   </button>;
 }
 
-export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; initialFilter?: { semesterId: number; roomId: number; anchor: string; shiftId?: number } | null; contextRef?: React.MutableRefObject<TimelineContext | null> }) {
+export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; initialFilter?: { semesterId: number; roomId?: number; classGroupId?: number; anchor: string; shiftId?: number } | null; contextRef?: React.MutableRefObject<TimelineContext | null> }) {
   const { data, error: catalogError, refreshRevision } = useData();
   const admin = user.roles.includes("Admin");
   const [savedContext] = useState(() => contextRef?.current);
   const [view, setView] = useState<TimelineView>(savedContext?.view ?? (initialFilter?.shiftId ? "month" : initialFilter ? "semester" : "week"));
   const [anchor, setAnchor] = useState(savedContext?.anchor ?? initialFilter?.anchor ?? localDate(new Date()));
   const [semesterId, setSemesterId] = useState(savedContext?.semesterId ?? (initialFilter ? String(initialFilter.semesterId) : ""));
-  const [roomId, setRoomId] = useState(savedContext?.roomId ?? (initialFilter ? String(initialFilter.roomId) : ""));
+  const [roomId, setRoomId] = useState(savedContext?.roomId ?? (initialFilter?.roomId != null ? String(initialFilter.roomId) : ""));
   const [roomKind, setRoomKind] = useState(savedContext?.roomKind ?? "");
   const [teacherId, setTeacherId] = useState(savedContext?.teacherId ?? "");
-  const [classGroupId, setClassGroupId] = useState(savedContext?.classGroupId ?? "");
+  const [classGroupId, setClassGroupId] = useState(savedContext?.classGroupId ?? (initialFilter?.classGroupId != null ? String(initialFilter.classGroupId) : ""));
   const [shiftId, setShiftId] = useState(savedContext?.shiftId ?? (initialFilter?.shiftId ? String(initialFilter.shiftId) : ""));
   const [kind, setKind] = useState(savedContext?.kind ?? "");
   const [filterNotice, setFilterNotice] = useState("");

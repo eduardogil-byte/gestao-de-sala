@@ -23,6 +23,34 @@ namespace SalaGest.Backend.Tests;
 public sealed class ClassUnitOfferingTests
 {
     [Fact]
+    public async Task BulkInstructorAssignmentIsAtomicAndPreservesPreviousResponsibilities()
+    {
+        await using var host = await Host.CreateAsync();
+        host.As("Admin");
+        var created = await host.Client.PostAsJsonAsync("/api/classes", host.CreateRequest(null));
+        created.EnsureSuccessStatusCode();
+        var classId = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        var route = $"/api/classes/{classId}/units/teachers";
+        var ids = new[] { host.PresentialUnitId, host.EadUnitId };
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(route, new ClassUnitTeachersInput(host.TeacherId, ids))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(route,
+            new ClassUnitTeachersInput(host.UnqualifiedTeacherId, [ids[0], host.ForeignUnitId]))).StatusCode);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.All(await db.ClassUnitOfferings.Where(x => x.ClassGroupId == classId).ToListAsync(), x => Assert.Equal(host.TeacherId, x.TeacherId));
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(route, new ClassUnitTeachersInput(host.UnqualifiedTeacherId, ids))).StatusCode);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var assignments = await db.Assignments.Where(x => x.ClassGroupId == classId).ToListAsync();
+            Assert.Equal(2, assignments.Count(x => x.TeacherId == host.TeacherId && x.EndedAtUtc != null));
+            Assert.Equal(2, assignments.Count(x => x.TeacherId == host.UnqualifiedTeacherId && x.EndedAtUtc == null));
+        }
+    }
+
+    [Fact]
     public async Task ContinuationHistoryKeepsFourSemestersSeparateFromOtherClasses()
     {
         await using var host = await Host.CreateAsync(); host.As("Admin");

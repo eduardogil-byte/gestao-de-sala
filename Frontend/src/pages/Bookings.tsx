@@ -26,6 +26,7 @@ import {
   Title,
   Checkbox,
   Field,
+  SearchableSelect,
   useConfirmation,
 } from "../components/UI";
 import { BookingForm } from "../components/BookingForm";
@@ -435,9 +436,8 @@ export function Bookings({
           <details className="relative sm:shrink-0">
             <summary className="btn-secondary min-h-11 cursor-pointer list-none"><SlidersHorizontal size={17} aria-hidden="true" />Filtros{filterCount > 0 && <span>({filterCount})</span>}<ChevronDown size={16} aria-hidden="true" /></summary>
             <div className="mt-3 space-y-3 rounded-panel border border-line bg-surface p-4 sm:absolute sm:right-0 sm:z-20 sm:w-80 sm:shadow-soft">
-              {admin && <Field label="Instrutor"><select className="field" value={teacherFilter} onChange={(event) => setTeacherFilter(event.target.value)}>
-                <option value="">Todos os instrutores</option>{data.teachers.map((item) => <option key={item.id} value={item.id}>{item.displayName}</option>)}
-              </select></Field>}
+              {admin && <SearchableSelect label="Instrutor" value={teacherFilter} onChange={setTeacherFilter}
+                options={[{ value: "", label: "Todos os instrutores" }, ...data.teachers.map(item => ({ value: item.id, label: item.displayName }))]} />}
               <Field label="Período a partir de"><input type="date" className="field" value={from} min={semester?.startDate.slice(0, 10)} max={until || semester?.endDate.slice(0, 10)} onChange={(event) => setFrom(event.target.value)} /></Field>
               <Field label="Período até"><input type="date" className="field" value={until} min={from || semester?.startDate.slice(0, 10)} max={semester?.endDate.slice(0, 10)} onChange={(event) => setUntil(event.target.value)} /></Field>
               <button type="button" className="btn-quiet" onClick={clearFilters}>Limpar filtros</button>

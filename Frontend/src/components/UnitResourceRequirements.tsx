@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Trash2 } from "lucide-react";
 import { put, read } from "../lib/api";
 import { resultMessage } from "../lib/utils";
-import { Busy, Field, Modal, Notice, SubmitButton, useUnsavedChanges } from "./UI";
+import { Busy, Field, Modal, Notice, SearchableSelect, SubmitButton, useUnsavedChanges } from "./UI";
 import { InfoTooltip } from "./InfoTooltip";
 import type { ResourceCatalogItem } from "../types";
 
@@ -69,11 +69,11 @@ export function UnitResourceRequirements({ path, admin, title = "Recursos da UC"
           </tr>)}</tbody>
         </table>
       </div>}
-      {admin && <Field label="Adicionar recurso do catálogo"><select className="field" value="" onChange={(event) => {
-        const item = catalog.find((candidate) => candidate.id === Number(event.target.value));
+      {admin && <SearchableSelect label="Adicionar recurso do catálogo" value="" onChange={value => {
+        const item = catalog.find((candidate) => candidate.id === Number(value));
         if (item) setRows((current) => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]);
-      }}><option value="">Selecione</option>{catalog.filter((item) => item.active && !rows.some((row) => row.resourceCatalogItemId === item.id))
-        .map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}</select></Field>}
+      }} options={[{ value: "", label: "Selecione" }, ...catalog.filter(item => item.active && !rows.some(row => row.resourceCatalogItemId === item.id))
+        .map(item => ({ value: String(item.id), label: `${item.name} · ${item.category}` }))]} />}
     </fieldset>}
     {!onClose && actions}
   </form>;

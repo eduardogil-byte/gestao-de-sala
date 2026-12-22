@@ -41,6 +41,7 @@ public static partial class ApiEndpoints
             return Results.Ok(await db.SemesterPlans.AsNoTracking()
                 .Where(p => semesterId == null || p.SemesterId == semesterId)
                 .Where(p => admin || p.Proposals.Any(x => x.Assignment.TeacherId == me) ||
+                    db.PlanningDrafts.Any(d => d.SemesterPlanId == p.Id && d.OwnerId == me) ||
                     db.Assignments.Any(a => a.TeacherId == me &&
                         a.ClassGroup.SemesterId == p.SemesterId && a.EndedAtUtc == null))
                 .Select(p => new { p.Id, p.SemesterId, p.Published, p.Revision, p.CreatedAtUtc,
@@ -78,9 +79,10 @@ public static partial class ApiEndpoints
             var admin = current.IsInRole("Admin");
             var me = UserId(current);
             if (!admin && !plan.Proposals.Any(p => p.Assignment.TeacherId == me) &&
+                !await db.PlanningDrafts.AnyAsync(d => d.SemesterPlanId == id && d.OwnerId == me) &&
                 !await db.Assignments.AnyAsync(a => a.TeacherId == me &&
                     a.ClassGroup.SemesterId == plan.SemesterId && a.EndedAtUtc == null)) return Results.Forbid();
-            return Results.Ok(new { plan.Id, plan.SemesterId, plan.Published, plan.Revision,
+            return Results.Ok(new { plan.Id, plan.SemesterId, plan.Published, plan.Revision, Drafts = await PersonalPlanningDrafts(db, id, me),
                 plan.PublishedAtUtc, Proposals = plan.Proposals
                     .Where(p => p.Assignment.TeacherId == me ||
                         (admin && (p.Status != PlanProposalStatus.Rascunho || p.CreatedById == me ||
@@ -178,6 +180,8 @@ public static partial class ApiEndpoints
             AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Enviada", UserId(current),
                 new { Status = PlanProposalStatus.Rascunho }, new { proposal.Status });
             await db.SaveChangesAsync();
+            await UpdatePlanReviewNotifications(db, id, proposal.Assignment.TeacherId, UserId(current), true);
+            await db.SaveChangesAsync();
             await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });
         });
@@ -197,6 +201,8 @@ public static partial class ApiEndpoints
             proposal.SemesterPlan.Revision++;
             AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Envio cancelado", UserId(current),
                 new { Status = PlanProposalStatus.Enviada }, new { proposal.Status });
+            await db.SaveChangesAsync();
+            await UpdatePlanReviewNotifications(db, id, proposal.Assignment.TeacherId, UserId(current), false);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });
@@ -257,6 +263,8 @@ public static partial class ApiEndpoints
                 decision == "approve" ? "Sua proposta semestral foi aprovada para publicação." :
                     $"Sua proposta semestral foi rejeitada: {proposal.RejectionReason}",
                 "PlanProposal", proposal.Id);
+            await db.SaveChangesAsync();
+            await UpdatePlanReviewNotifications(db, id, proposal.Assignment.TeacherId, UserId(current), false);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });

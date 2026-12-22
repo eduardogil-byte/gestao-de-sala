@@ -171,6 +171,9 @@ public static partial class ApiEndpoints
             var proposalIds = items.Where(n => n.RelatedType == "PlanProposal" && n.RelatedId != null).Select(n => n.RelatedId!.Value).Distinct().ToArray();
             var proposalSemesters = await db.PlanProposals.AsNoTracking().Where(p => proposalIds.Contains(p.Id))
                 .Select(p => new { p.Id, p.SemesterPlan.SemesterId }).ToDictionaryAsync(p => p.Id, p => p.SemesterId);
+            var planIds = items.Where(n => n.RelatedType == "PlanReview" && n.RelatedId != null).Select(n => n.RelatedId!.Value).Distinct().ToArray();
+            var planSemesters = await db.SemesterPlans.AsNoTracking().Where(p => planIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.SemesterId);
             return Results.Ok(items.Select(n => new
             {
                 n.Id,
@@ -182,7 +185,8 @@ public static partial class ApiEndpoints
                 n.RelatedType,
                 n.RelatedId,
                 RelatedSemesterId = n.RelatedType == "PlanProposal" && n.RelatedId is int proposalId &&
-                    proposalSemesters.TryGetValue(proposalId, out var semesterId) ? (int?)semesterId : null,
+                    proposalSemesters.TryGetValue(proposalId, out var semesterId) ? (int?)semesterId :
+                    n.RelatedType == "PlanReview" && n.RelatedId is int planId && planSemesters.TryGetValue(planId, out var reviewSemester) ? reviewSemester : null,
                 CreatedAtUtc = DateTime.SpecifyKind(n.CreatedAtUtc, DateTimeKind.Utc),
                 ReadAtUtc = n.ReadAtUtc is DateTime read
                     ? DateTime.SpecifyKind(read, DateTimeKind.Utc) : (DateTime?)null

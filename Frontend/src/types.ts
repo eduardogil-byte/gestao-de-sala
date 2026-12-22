@@ -352,6 +352,7 @@ export type Need = {
 };
 export type Notification = {
   id: number;
+  actorId?: string;
   actorName: string;
   subject: string | null;
   message: string;
