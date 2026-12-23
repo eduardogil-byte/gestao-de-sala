@@ -179,7 +179,7 @@ public static class EnvironmentCompatibility
             "Unknown" => $"{possible} computadores — compatibilidade não confirmada." +
                 (confirmed > 0 ? $" {confirmed} confirmados." : "") +
                 (possible != requiredComputers ? $" {requiredComputers} necessários." : ""),
-            _ => $"Até {possible} computadores compatíveis. Necessários: {requiredComputers}."
+            _ => $"Computadores compatíveis: até {possible} de {requiredComputers} necessários."
         };
         findings.Add(new("computers", computerStatus, computerDetail));
     }

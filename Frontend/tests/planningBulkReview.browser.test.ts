@@ -52,7 +52,7 @@ test("revisão seleciona por grupo, resume detalhes e aprova somente as capacida
     assert.equal(await evaluate("document.querySelector('.planning-bulk-review').textContent.includes('Outra turma ou instrutor')"), false);
     assert.equal(await evaluate("[...document.querySelectorAll('.planning-review-deselect')].every(button => !button.textContent.trim() && button.querySelector('svg') && button.getAttribute('aria-label').startsWith('Deselecionar capacidade:'))"), true);
     await evaluate("document.querySelector('.planning-review-item details').open = true");
-    assert.equal(await evaluate("document.querySelector('.planning-review-dates').textContent.includes('11/01/2027')"), true);
+    assert.equal(await evaluate("document.querySelector('.planning-review-item details[open]').textContent.includes('11/01/2027')"), true);
     await evaluate("document.querySelectorAll('.planning-review-item button')[1].click()");
     assert.equal(await evaluate("document.querySelector('.planning-bulk-review-actions .course-primary').textContent"), "Aprovar todos (1)");
     await evaluate("document.querySelector('.planning-review-deselect').click()");
@@ -77,7 +77,7 @@ test("revisão seleciona por grupo, resume detalhes e aprova somente as capacida
     await reply('/api/semester-plans/1/proposals/10/decision?decision=approve', {});
     await reply('/api/semester-plans/1/proposals/11/decision?decision=approve', {});
     await load([{ ...first, status: "Aprovada" }, { ...second, status: "Aprovada" }, third, published]);
-    await waitFor("document.body.innerText.includes('2 capacidade(s) aprovada(s)')");
+    await waitFor("document.body.innerText.includes('2 capacidades aprovadas')");
     assert.equal(await evaluate("!!document.querySelector('.planning-bulk-review')"), false);
     assert.equal(await evaluate("document.querySelector('.planning-proposal-select input').checked"), true);
     assert.deepEqual(await evaluate("adminTest.calls.filter(r => r.path.includes('/decision?')).map(r => r.path)"), [
@@ -108,7 +108,7 @@ test("revisão em grupo informa falha parcial e repete somente a aprovação res
     await reply('/api/semester-plans/1/proposals/11/decision?decision=approve', { error: "Datas em conflito" }, 409);
     await load([{ ...first, status: "Aprovada" }, second]);
     await waitFor("document.querySelector('.planning-bulk-review [role=alert]')?.textContent.includes('Datas em conflito')");
-    assert.equal(await evaluate("document.querySelector('.planning-bulk-review [role=alert]').textContent.includes('1 capacidade(s) aprovada(s)')"), true);
+    assert.equal(await evaluate("document.querySelector('.planning-bulk-review [role=alert]').textContent.includes('1 de 2 capacidades aprovadas')"), true);
     assert.equal(await evaluate("document.querySelectorAll('.planning-review-item').length"), 1);
     await evaluate("adminTest.click('Aprovar todos (1)')");
     await reply('/api/semester-plans/1/proposals/11/decision?decision=approve', {});

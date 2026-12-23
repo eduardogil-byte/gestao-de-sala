@@ -76,18 +76,13 @@ public static partial class ApiEndpoints
                 await transaction.CommitAsync();
                 return Results.Ok(new { occupation.Id, occupation.RoomId, occupation.StartsAt, occupation.EndsAt });
             }
-            catch (SqlException error) when (error.Number is 1205 or 3960 or 1222 or 2601 or 2627)
+            catch (Exception error) when (IsSqlWriteConflict(error))
             {
                 return Results.Conflict(new ApiError("Conflito de concorrência. Consulte a prévia novamente"));
             }
             catch (DbUpdateConcurrencyException)
             {
                 return Results.Conflict(new ApiError("A ocupação foi alterada durante a confirmação"));
-            }
-            catch (DbUpdateException error) when (error.InnerException is SqlException sql &&
-                sql.Number is 1205 or 3960 or 1222 or 2601 or 2627)
-            {
-                return Results.Conflict(new ApiError("Conflito de concorrência. Consulte a prévia novamente"));
             }
         }).RequireAuthorization("Admin");
     }

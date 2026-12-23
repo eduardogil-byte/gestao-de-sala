@@ -663,12 +663,7 @@ public static partial class ApiEndpoints
                     TechnicalWarnings = technicalWarnings
                 });
             }
-            catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 1205 or 2601 or 2627)
-            {
-                return Results.Conflict(new ApiError("A disponibilidade mudou. Atualize as datas antes de confirmar."));
-            }
-            catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException sql &&
-                sql.Number is 1205 or 2601 or 2627)
+            catch (Exception ex) when (IsSqlWriteConflict(ex))
             {
                 return Results.Conflict(new ApiError("A disponibilidade mudou. Atualize as datas antes de confirmar."));
             }

@@ -48,7 +48,7 @@ public sealed class EnvironmentCompatibilityTests
             Group(10, 8, 10, 1, 10, 10));
         var result = EnvironmentCompatibility.Evaluate(requirement, room, 25, Today);
         Assert.Equal("Partial", result.Classification);
-        Assert.Contains(result.Findings, x => x.Requirement == "computers" && x.Detail.Contains("faltam 5"));
+        Assert.Contains(result.Findings, x => x.Requirement == "computers" && x.Status == "Partial" && x.Detail.Contains("até 15 de 20 necessários"));
 
         room.ComputerGroups[0].Quantity = 20;
         room.ComputerGroups[0].OperationalQuantity = 20;
@@ -95,7 +95,7 @@ public sealed class EnvironmentCompatibilityTests
         group.Software.Add(new GroupSoftware { SoftwareId = 2, InstalledQuantity = 10 });
         var result = EnvironmentCompatibility.Evaluate(requirement, RoomWithGroups(group), null, Today);
         Assert.Equal("Partial", result.Classification);
-        Assert.Contains(result.Findings, x => x.Requirement == "computers" && x.Detail.Contains("comprovados: 0"));
+        Assert.Contains(result.Findings, x => x.Requirement == "computers" && x.Status == "Unknown" && x.Detail.Contains("10 computadores") && x.Detail.Contains("compatibilidade não confirmada"));
     }
 
     [Fact]

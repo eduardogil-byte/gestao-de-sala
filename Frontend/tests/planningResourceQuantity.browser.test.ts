@@ -22,6 +22,7 @@ test("recursos da capacidade permitem editar quantidade sem sair da tabela", { s
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: 'Turma', unitName: 'UC',
       plannedHours: 8, weekday: null, isEad: false, capabilities: [{ id: 40, description: 'Capacidade', requiredHours: 4,
         resources: [{ resourceCatalogItemId: 1, quantity: 2 }] }] }]);
+    await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Continuar' && !b.disabled)");
     await evaluate("adminTest.click('Continuar')");
     await evaluate("document.querySelector('.planning-capability-edit').click()");
     await waitFor("!!document.querySelector('.planning-capability-resources > summary')");

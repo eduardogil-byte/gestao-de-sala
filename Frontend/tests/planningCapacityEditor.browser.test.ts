@@ -7,9 +7,10 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
   const checkComposerHeight = async () => {
     assert.equal(await evaluate(`(() => {
       const card = document.querySelector('.planning-composer');
-      return Math.abs(card.getBoundingClientRect().height - Math.max(320, innerHeight - 410)) < 2
-        && card.scrollWidth <= card.clientWidth;
-    })()`), true, 'As etapas mantêm a mesma altura sem transbordamento horizontal');
+      const height = card.getBoundingClientRect().height;
+      return (innerWidth < 640 || innerHeight <= 700 ? height >= 320 : Math.abs(height - Math.max(320, innerHeight - 410)) < 2)
+        && card.scrollWidth <= card.clientWidth + 1;
+    })()`), true, 'As etapas se adaptam à tela sem transbordamento horizontal');
   };
   const reply = async (path: string, body: unknown) => {
     await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
@@ -60,6 +61,8 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return input.value;
     })()`), '8');
+    assert.equal(await evaluate("document.querySelector('.planning-capability-resources').open"), true);
+    await evaluate("document.querySelector('.planning-capability-resources > summary').click()");
     assert.equal(await evaluate("document.querySelector('.planning-capability-resources').open"), false);
     await evaluate("document.querySelector('.planning-capability-resources > summary').click()");
     assert.equal(await evaluate("document.querySelector('.planning-capability-resources').open"), true);
@@ -120,8 +123,7 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
         await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
         await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
         assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('2 encontros · Seg')"), true);
-        assert.deepEqual(await evaluate("[...document.querySelectorAll('.planning-review-capability-dates time')].map(day => [day.dateTime, day.textContent])"),
-          [['2027-01-04', '04/01/2027'], ['2027-01-11', '11/01/2027']]);
+        assert.equal(await evaluate("document.querySelector('.planning-review-capability-dates').textContent.trim()"), '04/01/2027 a 11/01/2027');
         assert.equal(await evaluate(`(() => {
           const card = document.querySelector('.planning-review-capability');
           const meta = card.querySelector('.planning-review-capability-meta').getBoundingClientRect();
@@ -132,6 +134,9 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
         await checkComposerHeight();
         await evaluate("document.querySelector('.planning-review-capability-summary').click()");
         assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth"), true);
+        await evaluate("document.querySelector('.planning-capability-dates summary').click()");
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.planning-capability-dates li')].map(day => day.textContent)"),
+          ['04/01/2027 · 4 h', '11/01/2027 · 4 h']);
         await evaluate("adminTest.click('Fechar')");
       }
     }

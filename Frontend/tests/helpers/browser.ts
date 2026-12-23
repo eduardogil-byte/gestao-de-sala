@@ -13,13 +13,28 @@ export const chromePath = process.env.SALAGEST_TEST_CHROME ?? [
 // Uses the installed browser and synthetic HTTP responses; no API or SQL Server.
 export async function openAdminFixture(fixture = "adminCritical") {
   const profile = await mkdtemp(join(tmpdir(), "salagest-admin-tests-"));
+  // This fixture contains semesters and occupations in March 2027.
+  const clockScript = fixture === "adminIntegrations" ? `<script>(() => {
+      const RealDate = Date;
+      const start = RealDate.now();
+      const fixed = new RealDate("2027-03-01T12:00:00").getTime();
+      function FixtureDate(...args) {
+        const now = fixed + RealDate.now() - start;
+        if (!new.target) return new RealDate(now).toString();
+        return args.length ? new RealDate(...args) : new RealDate(now);
+      }
+      Object.setPrototypeOf(FixtureDate, RealDate);
+      FixtureDate.prototype = RealDate.prototype;
+      FixtureDate.now = () => fixed + RealDate.now() - start;
+      window.Date = FixtureDate;
+    })()</script>` : "";
   const server = await createServer({ configFile: false, cacheDir: join(profile, "vite-cache"),
     optimizeDeps: { entries: [`tests/fixtures/${fixture}.tsx`] },
     server: { host: "127.0.0.1", port: 0, hmr: false },
     plugins: [{ name: "admin-test-fixture", configureServer(vite) {
       vite.middlewares.use("/__admin-test", async (_req, res) => {
         res.setHeader("Content-Type", "text/html");
-        res.end(await vite.transformIndexHtml("/__admin-test", `<html><head><meta name="viewport" content="width=device-width, initial-scale=1" /></head><body><div id="root"></div><script type="module" src="/tests/fixtures/${fixture}.tsx"></script></body></html>`));
+        res.end(await vite.transformIndexHtml("/__admin-test", `<html><head><meta name="viewport" content="width=device-width, initial-scale=1" />${clockScript}</head><body><div id="root"></div><script type="module" src="/tests/fixtures/${fixture}.tsx"></script></body></html>`));
       });
     } }] });
   await server.listen();

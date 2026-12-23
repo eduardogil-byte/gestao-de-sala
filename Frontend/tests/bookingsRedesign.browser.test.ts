@@ -358,13 +358,13 @@ test("criação e edição protegem rascunho ao fechar e durante envio", options
     await waitFor("document.querySelectorAll('#booking-resources [role=option]').length===1");
     await evaluate("document.querySelector('#booking-resources [role=combobox]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));document.querySelector('#booking-resources [role=combobox]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
     await waitFor("!!document.querySelector('button[aria-label=\"Remover Máquina reta\"]')");
-    assert.equal(await evaluate("document.querySelector('table caption')?.textContent"), 'Recursos adicionais da reserva');
+    assert.equal(await evaluate("document.querySelector('table caption')?.textContent"), 'Recursos da reserva');
     await captureViews(browser,'Admin-resource-table', 'form table');
-    await evaluate("const i=document.querySelector('input[type=url]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'https://example.test/plano');i.dispatchEvent(new Event('input',{bubbles:true}))");
+    await evaluate("adminTest.input('Quantidade de Máquina reta','3')");
     await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).parentElement.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))");
     await waitFor("document.querySelectorAll('[role=dialog]').length===3");
     await lastButton('Cancelar');
-    assert.equal(await evaluate("document.querySelector('input[type=url]').value"),'https://example.test/plano');
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Quantidade de Máquina reta')).querySelector('input').value"),'3');
     assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='PUT')"),false);
     await captureViews(browser,'Admin-edit');
     await evaluate(setup('Professor')); await waitFor("!document.querySelector('[role=dialog]') && !!document.getElementById('booking-7')");

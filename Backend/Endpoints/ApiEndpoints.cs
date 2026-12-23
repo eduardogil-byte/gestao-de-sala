@@ -50,6 +50,14 @@ public static partial class ApiEndpoints
 
     private static IResult Error(string message) => Results.BadRequest(new ApiError(message));
 
+    private static bool IsSqlWriteConflict(Exception error)
+    {
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+            if (cause is Microsoft.Data.SqlClient.SqlException { Number: 1205 or 3960 or 1222 or 2601 or 2627 })
+                return true;
+        return false;
+    }
+
     private static async Task<bool> SoftwareExists(AppDbContext db, IEnumerable<int> ids)
     {
         var unique = ids.Distinct().ToArray();

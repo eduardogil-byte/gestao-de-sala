@@ -111,18 +111,13 @@ public static partial class ApiEndpoints
                 return Results.Ok(new { assessment.Plan.Id, assessment.Preview.AssignmentId,
                     MovedMeetings = changed.Length, assessment.Plan.Revision });
             }
-            catch (SqlException error) when (error.Number is 1205 or 3960 or 1222 or 2601 or 2627)
+            catch (Exception error) when (IsSqlWriteConflict(error))
             {
                 return Results.Conflict(new ApiError("Os dados mudaram durante a confirmação. Consulte a prévia novamente"));
             }
             catch (DbUpdateConcurrencyException)
             {
                 return Results.Conflict(new ApiError("O bloco foi alterado durante a confirmação. Consulte a prévia novamente"));
-            }
-            catch (DbUpdateException error) when (error.InnerException is SqlException sql &&
-                sql.Number is 1205 or 3960 or 1222 or 2601 or 2627)
-            {
-                return Results.Conflict(new ApiError("A disponibilidade ou os dados mudaram durante a confirmação. Consulte a prévia novamente"));
             }
         }).RequireAuthorization("Admin");
 
@@ -205,7 +200,7 @@ public static partial class ApiEndpoints
                 await transaction.CommitAsync();
                 return Results.Ok(new { occupation.Id, occupation.RoomId, occupation.StartsAt, occupation.EndsAt });
             }
-            catch (SqlException error) when (error.Number is 1205 or 3960 or 1222)
+            catch (Exception error) when (IsSqlWriteConflict(error))
             {
                 return Results.Conflict(new ApiError("A disponibilidade mudou durante a confirmação. Atualize o cronograma e tente novamente"));
             }

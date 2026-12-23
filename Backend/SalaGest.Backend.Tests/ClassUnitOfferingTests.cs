@@ -562,8 +562,11 @@ public sealed class ClassUnitOfferingTests
             await db.SaveChangesAsync();
             replacementRoomId = replacement.Id;
         }
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(
-            $"/api/occupations/{occupationId}/room", new MoveOccupation(replacementRoomId))).StatusCode);
+        var requiresAcceptance = await host.Client.PutAsJsonAsync(
+            $"/api/occupations/{occupationId}/room", new MoveOccupation(replacementRoomId));
+        Assert.Equal(HttpStatusCode.Conflict, requiresAcceptance.StatusCode);
+        var technicalReasons = await requiresAcceptance.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.NotEmpty(technicalReasons.GetProperty("technicalReasons").EnumerateArray());
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

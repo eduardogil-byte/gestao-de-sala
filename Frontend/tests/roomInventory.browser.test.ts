@@ -84,7 +84,7 @@ test("ambientes carregam inventário completo e enviam IDs e remoções explíci
     });
     await t.test("remoção exige confirmação e envia IDs específicos", async () => {
       await open();
-      await evaluate("adminTest.click('Remover software CAD')");
+      await evaluate("document.querySelector('button[aria-label=\"Remover software CAD\"]').click()");
       await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
       await evaluate("adminTest.click('Remover software')");
       await waitFor("!document.body.innerText.includes('Remover software CAD')");
@@ -94,7 +94,7 @@ test("ambientes carregam inventário completo e enviam IDs e remoções explíci
       await reply('/api/rooms/10', null, 204);
       await waitFor("!document.querySelector('[role=dialog]')");
       await open();
-      await evaluate("adminTest.click('Remover grupo 1')");
+      await evaluate("document.querySelector('button[aria-label^=\"Remover grupo de computadores\"]').click()");
       await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
       await evaluate("adminTest.click('Remover grupo')");
       await waitFor("!document.body.innerText.includes('Grupo 1 · ID 7')");

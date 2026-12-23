@@ -490,7 +490,7 @@ public sealed class SemesterPlanningTests
         (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/proposals/{rejectedId}/decision?decision=reject", new { reason = "Rever período" })).EnsureSuccessStatusCode();
         var approvedId = proposals[1].GetProperty("id").GetInt32();
         (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/proposals/{approvedId}/decision?decision=approve", new { })).EnsureSuccessStatusCode();
-        Assert.False((await host.Preview(plan)).GetProperty("allowed").GetBoolean());
+        Assert.True((await host.Preview(plan)).GetProperty("allowed").GetBoolean());
         (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{rejectedId}/withdraw", null)).EnsureSuccessStatusCode();
         (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{approvedId}/withdraw", null)).StatusCode);
@@ -920,7 +920,7 @@ public sealed class SemesterPlanningTests
     }
 
     [Fact]
-    public async Task SelectedDatesRespectMeetingCountSequenceAndFixedAssignmentDay()
+    public async Task SelectedDatesRespectMeetingCountAndFixedAssignmentDayWithoutForcingSequence()
     {
         await using var host = await Host.CreateAsync();
         var capabilities = await ConfigurePreparation(host);
@@ -932,7 +932,11 @@ public sealed class SemesterPlanningTests
             lines = new[] {
                 new { capabilityId = capabilities[0], hours = 4, roomId = host.RoomId, dates = new[] { "2027-03-17" } },
                 new { capabilityId = capabilities[1], hours = 4, roomId = host.RoomId, dates = new[] { "2027-03-03" } } } };
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", sequence)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", sequence)).StatusCode);
+        var duplicateDate = sequence with { lines = new[] {
+            new { capabilityId = capabilities[0], hours = 4, roomId = host.RoomId, dates = new[] { "2027-03-17" } },
+            new { capabilityId = capabilities[1], hours = 4, roomId = host.RoomId, dates = new[] { "2027-03-17" } } } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", duplicateDate)).StatusCode);
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.Assignments.FindAsync(host.AssignmentId))!.Weekday = 1;
