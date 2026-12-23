@@ -33,6 +33,12 @@ A primeira execução completa teve 215 resultados, com 141 aprovados e 74 falha
 
 Na repetição dos 36 cenários prioritários, 26 passaram e 10 falharam. Após ajustar a conferência das datas da capacidade ao layout atual, esse teste também passou isoladamente. O resultado combinado é de 27 cenários aprovados e 9 pendentes nesse conjunto. Reservas, revisão em grupo, recursos das capacidades, edição de capacidades e inventário passaram nos cenários repetidos. Permanecem falhas relacionadas a filtros, seleção de instrutores, remanejamento, detalhes e retorno ao cronograma. É necessário distinguir regressões reais de expectativas antigas nesses casos. A suíte completa de 215 resultados ainda precisa ser repetida após essa revisão.
 
+### Revisão específica das agendas
+
+Os testes passaram a conferir a transferência individual pelo modal de gerenciamento, o retorno à data atual com os filtros preservados conforme as regras existentes, os filtros de instrutor e semestre, e os formatos atuais de semana, mês e semestre. A diferença de cor entre a barra de rolagem da página e as barras internas no tema claro foi corrigida no CSS global. A compilação de produção do frontend foi concluída.
+
+Resultado da revisão específica: 17 de 17 testes das agendas e 3 de 3 cenários de agenda na suíte de integrações administrativas passaram. Os nove cenários pendentes da revisão prioritária foram resolvidos. A validação cobriu desktop, celular, temas claro e escuro, permissões e os estados de erro e confirmação do remanejamento. Os demais cenários da suíte completa ainda precisam de revisão e nova execução.
+
 ## Pendências para a implantação institucional
 
 - Revisar os testes de interface restantes e repetir os fluxos completos com os perfis de instrutor e admin, em desktop e celular nos temas claro e escuro.

@@ -85,11 +85,11 @@
 [data-theme="light"] :is(main, [role="dialog"]) :is(.text-slate-400, .text-slate-500) {
   color: var(--color-muted-ink);
 }
-[data-theme="light"] * {
+[data-theme="light"], [data-theme="light"] * {
   scrollbar-color: var(--color-scroll-thumb) var(--color-canvas);
 }
-[data-theme="light"] ::-webkit-scrollbar-thumb { background: var(--color-scroll-thumb); }
-[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: var(--color-muted-ink); }
+[data-theme="light"]::-webkit-scrollbar-thumb, [data-theme="light"] ::-webkit-scrollbar-thumb { background: var(--color-scroll-thumb); }
+[data-theme="light"]::-webkit-scrollbar-thumb:hover, [data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: var(--color-muted-ink); }
 [data-theme="light"] ::selection { background: var(--color-action-soft); color: var(--color-ink); }
 body {
   margin: 0;

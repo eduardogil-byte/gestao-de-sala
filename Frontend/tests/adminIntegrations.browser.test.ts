@@ -389,13 +389,13 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await reset("timeline"); await waitFor("!!document.querySelector('[aria-controls=timeline-filters]')");
       await evaluate("adminTest.click('Semana')");
       await waitFor("document.querySelector('button[aria-pressed=true]')?.textContent.trim() === 'Semana'");
-      await waitFor("document.querySelector('table')?.innerText.includes('Turma sintética')");
+      await waitFor("document.querySelector('[aria-label=\"Lista semanal por dia\"]')?.innerText.includes('Turma sintética')");
       await capture("cronograma-mobile");
       await evaluate("window.scrollTo(0, document.body.scrollHeight)");
       await capture("cronograma-mobile-grade");
       await evaluate("window.scrollTo(0, 0)");
       assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true);
-      const mobileOccupations = "[...document.querySelectorAll('table button')].filter(b => b.textContent.includes('Turma sintética'))";
+      const mobileOccupations = "[...document.querySelectorAll('[aria-label=\"Lista semanal por dia\"] button')].filter(b => b.textContent.includes('Turma sintética'))";
       assert.equal(await evaluate(`${mobileOccupations}.length`), 1);
       await evaluate(`${mobileOccupations}[0].click()`);
       await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Detalhes da ocupação')");
@@ -493,7 +493,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true);
       await capture("instrutores-mobile-lista");
       await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-      await evaluate("adminTest.input('Buscar instrutor', 'Docente 0')");
+      await evaluate("adminTest.input('Instrutor', 'Docente 0')");
       await waitFor("!!document.querySelector('[role=option]')");
       await evaluate("document.querySelector('[role=option]').click()");
       await waitFor("document.querySelectorAll('.instructor-schedule-group').length === 1");
@@ -516,7 +516,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await capture("instrutores-mobile-mes-grade");
       await evaluate("window.scrollTo(0, 0)");
       await evaluate("adminTest.click('Semestre')");
-      await waitFor("document.body.innerText.includes('Distribuição no semestre')");
+      await waitFor("document.body.innerText.includes('Meses do semestre')");
       await reset("instructor", "Professor");
       await waitFor("document.body.textContent.includes('Minha Agenda') && !!document.querySelector('.instructor-schedule')");
       assert.equal(await evaluate("[...document.querySelectorAll('label span')].some(span => span.textContent === 'Instrutor')"), false);
