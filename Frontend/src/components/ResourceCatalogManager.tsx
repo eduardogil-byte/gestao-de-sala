@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { post, put, remove } from "../lib/api";
 import { resultMessage } from "../lib/utils";
 import type { ResourceCatalogItem } from "../types";
@@ -42,6 +42,7 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
     try {
       await put(`/resource-catalog/${item.id}`, { name: item.name, category: item.category, description: item.description, active: true });
       await onChanged();
+      setDraft(current => ({ ...current, active: true }));
       setSuccess("Recurso reativado.");
     } catch (cause) { setError(resultMessage(cause)); }
     finally { setBusy(false); }
@@ -67,12 +68,16 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
       <button type="button" className="btn-primary" disabled={busy} onClick={() => { setEditingId(null); setDraft(empty); setError(""); setSuccess(""); setEditorOpen(true); }}><Plus size={17} aria-hidden="true" />Novo tipo de recurso</button>
     </div>
     {error && !editorOpen && <Notice message={error} />}{success && <Notice type="success" message={success} />}
-    {catalog.length ? <ul aria-label="Recursos do catálogo" tabIndex={0} className="grid max-h-80 overflow-y-auto gap-2 sm:grid-cols-2 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
-      {catalog.map((item) => <li key={item.id} className="rounded-control border border-line p-3 flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0"><strong className="text-ink">{item.name}</strong><p className="text-sm text-muted-ink">{item.category}</p>{item.description && <p className="text-sm text-muted-ink">{item.description}</p>}</div>
-        <div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" aria-label={`Editar recurso ${item.name}`} disabled={busy} onClick={() => edit(item)}><Pencil size={16} aria-hidden="true" />Editar</button>
-          {!item.active && <button type="button" aria-label={`Reativar recurso ${item.name}`} className="btn-secondary"
-            disabled={busy} onClick={() => void reactivate(item)}><RotateCcw size={16} aria-hidden="true" />Reativar</button>}</div>
+    {catalog.length ? <ul aria-label="Recursos do catálogo" tabIndex={0} className="grid max-h-[min(50dvh,20rem)] auto-rows-max overflow-y-auto overscroll-contain gap-2 sm:grid-cols-2 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
+      {catalog.map((item) => <li key={item.id} className="min-w-0">
+        <button type="button" aria-label={`Editar recurso ${item.name}`} aria-haspopup="dialog" disabled={busy} onClick={() => edit(item)}
+          className="flex h-full min-h-16 w-full min-w-0 items-center rounded-panel border border-line bg-surface px-3 py-3 text-left transition-colors hover:bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-skybrand-500">
+          <span className="block min-w-0 break-words">
+            <span className="block font-semibold text-ink">{item.name}</span>
+            <span className="block text-sm text-muted-ink">{item.category}</span>
+            {item.description && <span className="block text-sm text-muted-ink">{item.description}</span>}
+          </span>
+        </button>
       </li>)}
     </ul> : <p className="muted">Nenhum tipo cadastrado. Cadastre o primeiro recurso para associá-lo a um ambiente.</p>}
     {editorOpen && <Modal title={editingId ? "Editar tipo de recurso" : "Novo tipo de recurso"} width="max-w-xl" onClose={() => { if (!busy) { setEditorOpen(false); setError(""); } }}>
@@ -84,6 +89,10 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
         <Field label="Descrição"><input className="field" maxLength={500} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></Field>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
+        {editingId !== null && !draft.active && <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+          const item = catalog.find(item => item.id === editingId);
+          if (item) void reactivate(item);
+        }}><RotateCcw size={16} aria-hidden="true" />Reativar</button>}
         {editingId !== null && <button type="button" disabled={busy}
           className="btn-secondary mr-auto min-h-11 border-[var(--color-remove-line)] text-[var(--color-remove-ink)] hover:bg-[var(--color-remove-soft)] hover:border-[var(--color-remove-line)] focus-visible:outline-[var(--color-remove-ink)]"
           onClick={() => void deleteResource()}><Trash2 size={18} aria-hidden="true" />Excluir recurso</button>}

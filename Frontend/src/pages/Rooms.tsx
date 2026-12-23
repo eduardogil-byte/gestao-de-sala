@@ -415,7 +415,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           {softwareSuccess && <div className="mt-3"><Notice type="success" message={softwareSuccess} onClose={() => setSoftwareSuccess("")} /></div>}
           <p className="muted mt-3 mb-3" role="status">{data.software.length} software(s) cadastrado(s)</p>
           {data.software.length > 8 && <Field label="Buscar software"><input className="field" type="search" value={softwareSearch} onChange={(event) => setSoftwareSearch(event.target.value)} placeholder="Nome do software…" /></Field>}
-          {data.software.length ? <ul aria-label="Softwares do catálogo" tabIndex={0} className="grid max-h-80 overflow-y-auto gap-2 sm:grid-cols-2 mt-3 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
+          {data.software.length ? <ul aria-label="Softwares do catálogo" tabIndex={0} className="grid max-h-[min(50dvh,20rem)] auto-rows-max overflow-y-auto overscroll-contain gap-2 sm:grid-cols-2 mt-3 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
             {data.software.filter((item) => item.name.toLocaleLowerCase("pt-BR").includes(softwareSearch.toLocaleLowerCase("pt-BR"))).map((item) =>
               <li key={item.id} className="flex min-w-0 items-center gap-3 rounded-panel border border-line bg-surface px-3 py-3">
                 <AppWindow size={18} className="shrink-0 text-skybrand-500" aria-hidden="true" />
