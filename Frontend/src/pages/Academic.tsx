@@ -418,7 +418,7 @@ export function Academic({ user, onPlanning, onAgenda }: { user: User; onPlannin
               }}
             >
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Ano"><input className="field" type="number" required min={1900} max={9998} value={year}
+                <Field label="Ano"><input className="field" type="number" required min={1900} max={9998} value={year || ""}
                   onChange={(event) => { const value = Number(event.target.value); setYear(value);
                     if (value >= 1900 && value <= 9998) setSemester(semesterDates(value, term)); }} /></Field>
                 <Field label="Semestre"><select className="field" value={term} onChange={(event) => {
@@ -537,7 +537,8 @@ export function Academic({ user, onPlanning, onAgenda }: { user: User; onPlannin
                     type="number"
                     min="1"
                     max="500"
-                    value={cls.students}
+                    required
+                    value={cls.students || ""}
                     onChange={(e) =>
                       setCls({ ...cls, students: Number(e.target.value) })
                     }
@@ -780,15 +781,15 @@ export function Academic({ user, onPlanning, onAgenda }: { user: User; onPlannin
           {onAgenda && <button type="button" className="btn-secondary" disabled={!!action} onClick={async () => { if (await closeClass()) onAgenda(selectedClass.id, selectedClass.semesterId); }}>Ver agenda</button>}
         </div>}
       </div></Modal>}
-      {admin && selectedClass && bulkOpen && unitSelection && <Modal title="Escolher instrutor" width="max-w-lg" onClose={() => { if (!action) setBulkOpen(false); }}>
-        <form className="space-y-4" onSubmit={event => { event.preventDefault(); void assignSelectedUnits(); }}>
+      {admin && selectedClass && bulkOpen && unitSelection && <Modal title="Escolher instrutor" width="max-w-2xl" height="h-[36rem]" onClose={() => { if (!action) setBulkOpen(false); }}
+        footer={<><button type="button" className="btn-secondary" disabled={!!action} onClick={() => setBulkOpen(false)}>Cancelar</button>
+          <SubmitButton form="bulk-instructor-form" busy={action === "bulk-instructor"} disabled={!bulkTeacherId}>Confirmar atribuição</SubmitButton></>}>
+        <form id="bulk-instructor-form" className="space-y-4" onSubmit={event => { event.preventDefault(); void assignSelectedUnits(); }}>
           <p className="text-sm text-muted-ink">{selectedClass.name} · {unitSelection.length} UC(s) selecionada(s)</p>
-          <InstructorSearch label="Instrutor responsável" teachers={data.teachers} value={bulkTeacherId} onChange={setBulkTeacherId} showAllOnFocus disabled={!!action} />
+          <InstructorSearch label="Instrutor responsável" teachers={data.teachers} value={bulkTeacherId} onChange={setBulkTeacherId} showAllOnFocus inlineResults disabled={!!action} />
           {bulkTeacherId && classUnits?.units.some(unit => unitSelection.includes(unit.curricularUnitId) && unit.teacherId && unit.teacherId !== bulkTeacherId) &&
             <Notice type="info" message="As UCs que já possuem responsável passarão a usar o instrutor escolhido nas próximas aulas. O histórico será preservado." />}
           {bulkError && <Notice message={bulkError} />}
-          <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={!!action} onClick={() => setBulkOpen(false)}>Cancelar</button>
-            <SubmitButton busy={action === "bulk-instructor"} disabled={!bulkTeacherId}>Confirmar atribuição</SubmitButton></div>
         </form>
       </Modal>}
       {admin && selectedClass && assignmentUnit && <Modal title={assignmentUnit.teacherId ? "Alterar instrutor" : "Definir instrutor"} width="max-w-lg" onClose={() => void closeAssignment()}>

@@ -583,8 +583,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
                     type="number"
                     min="1"
                     max="1000"
+                    required
                     className="field"
-                    value={form.seats}
+                    value={form.seats || ""}
                     onChange={(e) => set("seats", Number(e.target.value))}
                   />
                 </Field>

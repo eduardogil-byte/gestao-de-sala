@@ -3,10 +3,10 @@ import { Search, X } from "lucide-react";
 
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
-export function SearchCombobox({ options, value, onChange, label, placeholder, clearLabel, resultsLabel, emptyMessage, disabled = false, showAllOnFocus = false, floatingResults = false, clearOnEmpty = true }: {
+export function SearchCombobox({ options, value, onChange, label, placeholder, clearLabel, resultsLabel, emptyMessage, disabled = false, showAllOnFocus = false, floatingResults = false, clearOnEmpty = true, inlineResults = false }: {
   options: { id: string; displayName: string }[]; value: string; onChange: (id: string) => void;
   label: string; placeholder: string; clearLabel: string; resultsLabel: string; emptyMessage: string;
-  disabled?: boolean; showAllOnFocus?: boolean; floatingResults?: boolean; clearOnEmpty?: boolean;
+  disabled?: boolean; showAllOnFocus?: boolean; floatingResults?: boolean; clearOnEmpty?: boolean; inlineResults?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -16,8 +16,9 @@ export function SearchCombobox({ options, value, onChange, label, placeholder, c
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   useEffect(() => { setQuery(selectedName); setOpen(false); setActive(-1); }, [selectedName, value]);
-  const matches = options.filter(option => normalize(option.displayName).includes(normalize(query.trim())));
-  const expanded = open && !disabled && (showAllOnFocus || query.trim().length > 0);
+  const search = inlineResults && !open ? "" : normalize(query.trim());
+  const matches = options.filter(option => normalize(option.displayName).includes(search));
+  const expanded = !disabled && (inlineResults || open && (showAllOnFocus || query.trim().length > 0));
   useLayoutEffect(() => {
     const field = input.current;
     const panel = results.current;
@@ -72,7 +73,7 @@ export function SearchCombobox({ options, value, onChange, label, placeholder, c
             setQuery(event.target.value); setOpen(true); setActive(-1);
             if (clearOnEmpty && !event.target.value.trim()) onChange("");
           }} onKeyDown={event => {
-            if (event.key === "Escape" && expanded) { event.preventDefault(); event.stopPropagation(); setOpen(false); setQuery(selectedName); return; }
+            if (event.key === "Escape" && expanded && (!inlineResults || open)) { event.preventDefault(); event.stopPropagation(); setOpen(false); setQuery(selectedName); return; }
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault(); setOpen(true);
               setActive(index => !matches.length ? -1 : event.key === "ArrowDown" ? Math.min(index + 1, matches.length - 1) : Math.max(index - 1, 0));
@@ -86,7 +87,7 @@ export function SearchCombobox({ options, value, onChange, label, placeholder, c
     </label>
     {(query || value) && <button type="button" className="absolute right-0 top-[1.625rem] flex min-h-11 min-w-11 items-center justify-center rounded-control text-muted-ink hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"
       aria-label={clearLabel} disabled={disabled} onClick={() => { setQuery(""); setOpen(false); setActive(-1); onChange(""); input.current?.focus(); }}><X size={17} aria-hidden="true" /></button>}
-    {expanded && <div ref={results} className={"overflow-y-auto rounded-control border border-line bg-surface p-1 shadow-soft " + (floatingResults ? "fixed z-30" : "absolute inset-x-0 z-20 mt-1 max-h-64")}>
+    {expanded && <div ref={results} className={"overflow-y-auto rounded-control border border-line bg-surface p-1 shadow-soft " + (floatingResults ? "fixed z-30" : inlineResults ? "relative mt-2 max-h-72 shadow-none" : "absolute inset-x-0 z-20 mt-1 max-h-64")}>
       <ul id={`${id}-options`} role="listbox" aria-label={resultsLabel}>{matches.map((option, index) => <li key={option.id}>
         <button id={`${id}-option-${index}`} type="button" role="option" tabIndex={-1} aria-selected={option.id === value}
           className={`min-h-11 w-full rounded px-3 py-2 text-left text-sm text-ink [overflow-wrap:anywhere] hover:bg-canvas ${active === index ? "bg-canvas outline outline-2 outline-inset outline-skybrand-500" : ""}`}

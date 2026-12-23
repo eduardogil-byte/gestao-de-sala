@@ -223,6 +223,7 @@ export function Modal({
   children,
   onClose,
   width = "max-w-2xl",
+  height,
   descriptionId,
   titleAction,
   footer,
@@ -232,6 +233,7 @@ export function Modal({
   children: ReactNode;
   onClose: () => void;
   width?: string;
+  height?: string;
   descriptionId?: string;
   titleAction?: ReactNode;
   footer?: ReactNode;
@@ -304,7 +306,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className={`bg-surface text-ink rounded-panel shadow-xl w-full ${width} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col min-h-0`}
+        className={`bg-surface text-ink rounded-panel shadow-xl w-full ${width} ${height ?? ""} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col min-h-0`}
       >
         <div className="flex shrink-0 justify-between items-center border-b border-line px-4 sm:px-6 py-3 sm:py-4 gap-3">
           <div className="flex min-w-0 items-center gap-2"><h2 id={titleId} className="text-lg font-semibold">{title}</h2>{titleAction}</div>
@@ -317,7 +319,7 @@ export function Modal({
             <X aria-hidden="true" size={19} />
           </button>
         </div>
-        <div className="modal-scroll min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">{children}</div>
+        <div className={`modal-scroll min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 ${height ? "flex-1" : ""}`}>{children}</div>
         {footer && <div className="shrink-0 border-t border-line bg-surface rounded-b-panel p-4 sm:px-6 flex flex-wrap justify-end gap-2">{footer}</div>}
       </div>
     </div>

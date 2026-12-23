@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, Plus, Trash2, X } from "lucide-
 import { ApiError, post, read } from "../../lib/api";
 import { Field, Modal, SearchableSelect, useConfirmation } from "../UI";
 import { InfoTooltip } from "../InfoTooltip";
+import { PlanningMessages } from "./PlanningMessages";
 import { defaultNeed, NeedFields } from "../NeedFields";
 import { SearchCombobox } from "../SearchCombobox";
 import { SemesterCalendar } from "../SemesterCalendar";
@@ -60,10 +61,11 @@ export function ProposalRejectionReason({ reason }: { reason?: string | null }) 
   </section> : null;
 }
 
-export function PlanningComposer({ planId, semester, editing, draft, closeGuard, savedCapabilities, onSaved, onCancel }: {
+export function PlanningComposer({ planId, semester, editing, draft, closeGuard, savedCapabilities, onSaved, onCancel, onDraftSaved }: {
   planId: number; semester: Semester; editing?: PlanningEdit | null; savedCapabilities: SavedCapability[];
   draft?: PersonalPlanningDraft | null; closeGuard?: PlanningCloseGuard;
   onSaved: (submitted: boolean) => Promise<void>; onCancel: () => void;
+  onDraftSaved?: (id: number) => void;
 }) {
   const { data } = useData();
   const confirm = useConfirmation();
@@ -80,7 +82,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
   const stepFocusPending = useRef(false);
   const [datePreview, setDatePreview] = useState<{ payload: string; result: Preview } | null>(null);
   const [datesLoading, setDatesLoading] = useState(false);
-  const [datesError, setDatesError] = useState("");
+  const [datesError, setDatesError] = useState<string | string[]>("");
   const [dateRevision, setDateRevision] = useState(0);
   const dateRequest = useRef(0);
   const [busy, setBusy] = useState(false);
@@ -89,7 +91,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
   const leaveAnswer = useRef<((allow: boolean) => void) | null>(null);
   const baseline = useRef("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | string[]>("");
   const [calendarId, setCalendarId] = useState<number | null>(null);
   const [calendarDays, setCalendarDays] = useState<CalendarDay[]>([]);
   const [calendarDates, setCalendarDates] = useState<string[]>([]);
@@ -359,7 +361,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       const saved = await post<{ id: number; version: number }>(`/semester-plans/${planId}/drafts`, {
         assignmentId: Number(assignmentId), form: draftForm, draftId: personalDraft?.id, version: personalDraft?.version,
       });
-      setPersonalDraft(saved); baseline.current = JSON.stringify(draftForm);
+      setPersonalDraft(saved); baseline.current = JSON.stringify(draftForm); onDraftSaved?.(saved.id);
       return true;
     } catch (cause) { setError(resultMessage(cause)); return false; }
     finally { setBusy(false); }
@@ -395,7 +397,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     setDatesLoading(true);
     const timer = window.setTimeout(() => {
       post<Preview>(`/semester-plans/${planId}/prepare?includeRooms=false`, JSON.parse(datePayload))
-          .then(result => { if (request === dateRequest.current) { setDatePreview({ payload: datePayload, result }); setDatesError(result.blocks.join(" ")); } })
+          .then(result => { if (request === dateRequest.current) { setDatePreview({ payload: datePayload, result }); setDatesError(result.blocks.length ? result.blocks : ""); } })
         .catch(cause => { if (request === dateRequest.current) setDatesError(resultMessage(cause)); })
         .finally(() => { if (request === dateRequest.current) setDatesLoading(false); });
     }, 250);
@@ -408,7 +410,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     try {
       const result = await post<Preview>(`/semester-plans/${planId}/prepare`, payload());
       if (!active.current || request !== generation.current) return;
-      if (!result.allowed) { setError(result.blocks.join(" ")); return; }
+      if (!result.allowed) { setError(result.blocks); return; }
       setPreview(result);
       goToStep(2);
       setLines(old => old.map(line => {
@@ -442,7 +444,10 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       if (active.current) {
       setPreview(null); await onSaved(submit); onCancel();
     } }
-    catch (cause) { if (active.current) setError(resultMessage(cause)); }
+    catch (cause) {
+      const blocks = cause instanceof ApiError ? (cause.details as { blocks?: string[] })?.blocks : undefined;
+      if (active.current) setError(blocks?.length ? blocks : resultMessage(cause));
+    }
     finally { if (active.current) setBusy(false); }
   }
   const canSave = preview?.allowed && preview.lines.every(l => l.isEad || lines.find(row => row.capabilityId === l.capabilityId)?.roomId);
@@ -461,7 +466,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       {step > 0 && option && <p className="planning-step-context">{option.className}<span>{option.unitName}</span></p>}
     </header>
     {loading ? <p role="status">Carregando UCs atribuídas…</p> : <>
-      {error && <div ref={errorRef} role="alert" tabIndex={-1} className="course-error">{error}</div>}
+      {error && <div ref={errorRef} role="alert" tabIndex={-1} className="course-error"><PlanningMessages messages={error} /></div>}
       {!options.length && <p>Nenhuma UC ativa atribuída neste semestre. Solicite a atribuição ao Admin.</p>}
       <fieldset disabled={busy} hidden={step === 2} className="planning-composer-fields">
         <div hidden={step !== 0} className="planning-unit-step">
@@ -475,7 +480,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
           <div className="planning-workload-summary"><p><strong>{formatNumber(lines.reduce((sum, l) => sum + (Number(l.hours) || 0), 0))} h</strong> de {option.plannedHours ?? "—"} h · {option.alreadyPlannedHours ?? 0} h já planejadas{option.isEad && " · EAD sem sala"}</p>
             <InfoTooltip label="Sobre a distribuição da CH">A ordem da lista orienta as sugestões de datas. Use 0 h para planejar uma capacidade depois. A duração dos encontros segue o turno, e o último pode ser mais curto.</InfoTooltip></div>
           <div className="planning-capability-list" role="region" aria-label="Capacidades planejadas" tabIndex={0}>
-          {datesError && <p role="alert" className="course-error col-span-full">{datesError}</p>}
+          {!error && datesError && <div role="alert" className="course-error col-span-full"><PlanningMessages messages={datesError} /></div>}
           {confirmedCapabilities.length > 0 && <details key={`${option.classGroupId}:${option.curricularUnitId}`} className="group col-start-1 min-w-0 rounded-panel border border-line bg-surface px-3">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-control py-2 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
               Aprovadas e publicadas ({confirmedCapabilities.length})<ChevronDown size={16} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
@@ -552,8 +557,8 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
             {detail.dates.length > 0 && <details className="planning-capability-dates"><summary>Ver todas as datas ({detail.dates.length})</summary><ul>{detail.dates.map(day => <li key={day.date}>{dateLabel(day.date)}{day.hours != null && ` · ${formatNumber(day.hours)} h`}</li>)}</ul></details>}
           </section>
           <section className="planning-capability-detail-section"><h3>{savedDetail ? "Sala" : "Sala sugerida"}</h3><p>{detail.room}</p>
-            {reviewRoom && <><p className="planning-capability-note">{roomCompatibility(reviewRoom)} · Livre em todas as datas</p>
-              {reviewRoom.reasons.length > 0 && <ul>{reviewRoom.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}</>}
+            {reviewRoom && <><p className="planning-capability-note">{roomCompatibility(reviewRoom)} · {reviewRoom.available ? "Livre em todas as datas" : "Indisponível nas datas escolhidas"}</p>
+              {reviewRoom.reasons.length > 0 && <PlanningMessages messages={reviewRoom.reasons} />}</>}
           </section>
         </div>
       </Modal>}
@@ -564,7 +569,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
           )}
           {((line: Line) => <>              <label>Descrição da capacidade<input type="text" autoFocus maxLength={300} value={line.localCapabilityDescription ?? option.capabilities.find(c => c.id === line.capabilityId)?.description ?? ""} onChange={e => update(line.capabilityId, { localCapabilityDescription: e.target.value })} /></label>
             <div className="planning-capability-main">
-              <div className="planning-capability-hours"><label>Horas planejadas<input type="number" min="0" max="10000" step="4" value={line.hours} onChange={e => changeHours(line, Number(e.target.value))} /></label>
+              <div className="planning-capability-hours"><label>Horas planejadas<input type="number" min="0" max="10000" step="4" value={line.hours || ""} onChange={e => changeHours(line, Number(e.target.value))} /></label>
                 {!option.flexibleEad && <label>A partir de<input type="date" value={line.startDate} min={semester.startDate} max={semester.endDate} onChange={e => update(line.capabilityId, { startDate: e.target.value })} /></label>}
                 <p className="planning-days-summary planning-meeting-count">{option.flexibleEad ? "Sem horário fixo" : line.dates ? `${line.dates.length} de ${requiredMeetings(line)} encontros` : `${requiredMeetings(line)} ${requiredMeetings(line) === 1 ? "encontro estimado" : "encontros estimados"}`}</p>
                 {!option.flexibleEad && line.hours > 0 && <><p className="planning-days-summary planning-selected-days" aria-live="polite">{datesLoading ? "Calculando datas…" :
@@ -606,7 +611,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
                   <thead className="bg-canvas"><tr className="border-b border-line"><th scope="col" className="p-3 font-semibold">Recurso</th><th scope="col" className="w-28 px-2 py-3 font-semibold">Quantidade</th><th scope="col" className="w-14 px-1 py-3"><span className="sr-only">Ações</span></th></tr></thead>
                   <tbody className="divide-y divide-line bg-surface">{line.resources.map((resource, index) => <tr key={resource.resourceCatalogItemId}>
                     <th scope="row" className="break-words p-3 font-medium"><button type="button" className="min-h-11 text-left" aria-label={`Detalhes do recurso ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "indisponível"}`} onClick={() => openResource(line, index)}>{catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "Recurso indisponível"}</button></th>
-                    <td className="px-2 py-3"><input aria-label={`Quantidade de ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "recurso"}`} type="number" min={1} max={100000} step={1} required value={resource.quantity} onChange={event => { setCapabilityError(""); update(line.capabilityId, { resources: line.resources.map((item, i) => i === index ? { ...item, quantity: Number(event.target.value) } : item) }); }} /></td>
+                    <td className="px-2 py-3"><input aria-label={`Quantidade de ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "recurso"}`} type="number" min={1} max={100000} step={1} required value={resource.quantity || ""} onChange={event => { setCapabilityError(""); update(line.capabilityId, { resources: line.resources.map((item, i) => i === index ? { ...item, quantity: Number(event.target.value) } : item) }); }} /></td>
                     <td className="px-1 py-3"><button type="button" className="planning-icon-button" aria-label={`Remover recurso ${catalog.find(r => r.id === resource.resourceCatalogItemId)?.name ?? "indisponível"}`} onClick={() => update(line.capabilityId, { resources: line.resources.filter((_, i) => i !== index) })}><Trash2 size={18} aria-hidden="true" /></button></td>
                   </tr>)}</tbody>
                 </table>
@@ -670,7 +675,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     </>}
     {leaveOpen && <Modal title="Salvar rascunho?" onClose={() => { if (!busy) answerLeave(false); }}>
       <p className="text-sm text-ink">Há alterações no planejamento. Salve para continuar depois.</p>
-      {error && <p role="alert" className="mt-3 course-error">{error}</p>}
+      {error && <div role="alert" className="mt-3 course-error"><PlanningMessages messages={error} /></div>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => answerLeave(false)}>Continuar editando</button>
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => answerLeave(true)}>Descartar alterações</button>

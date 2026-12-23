@@ -519,7 +519,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         <NeedFields value={need} requiredNeed={requiredNeed} onChange={(value) => { setDirty(true); setPerComputer(displayedRatio); setNeed(value); }} software={data.software} resourcePicker showEquipmentRequirements={false}
           computerFields={(usesComputerRatio || requiredNeed.requiredComputers != null) && (
             <Field label="Alunos por computador (1, dupla ou grupo)">
-              <input type="number" className="field" min="1" max="20" value={displayedRatio}
+              <input type="number" className="field" min="1" max="20" required value={displayedRatio || ""}
                 onChange={(e) => { setDirty(true); setNeed(current => ({ ...current, needsStudentComputers: true })); setPerComputer(Number(e.target.value)); }} />
             </Field>
           )}

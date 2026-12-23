@@ -131,7 +131,11 @@ public static partial class ApiEndpoints
                 if (room is null) blocks.Add($"{line.CapabilityName}: selecione um ambiente disponível.");
                 else technicalReasons.AddRange(room.TechnicalReasons.Select(r => $"{line.CapabilityName} — {room.Name}: {r}"));
             }
-            if (blocks.Count > 0) return Error(string.Join(" ", blocks.Distinct()));
+            if (blocks.Count > 0)
+            {
+                var distinctBlocks = blocks.Distinct().ToArray();
+                return Results.BadRequest(new { Error = string.Join(" ", distinctBlocks), Blocks = distinctBlocks });
+            }
             var currentReasons = technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray();
             if (currentReasons.Length > 0 && (input.AcceptedTechnicalReasons is null ||
                 !currentReasons.SequenceEqual(input.AcceptedTechnicalReasons)))
@@ -448,7 +452,7 @@ public static partial class ApiEndpoints
                 Dates: meetings.Count > 0 && !proposal.FlexibleEad ? meetings.Where(m => m.Date != null).Select(m => m.Date!.Value).ToList() : null,
                 StudentsPerComputer: proposal.StudentsPerComputer, MinTier: proposal.MinTier, MinRamGb: proposal.MinRamGb,
                 SoftwareIds: softwareIds)], proposal.Id), false);
-        if (prepared.Blocks.Count > 0) return string.Join(" ", prepared.Blocks);
+        if (prepared.Blocks.Count > 0) return string.Join("\n", prepared.Blocks.Distinct());
         var line = prepared.Lines.Single();
         if (meetings.Count > 0 && !proposal.FlexibleEad && !line.Dates.Select(d => (Date: (DateOnly?)d.Date, d.Hours))
             .SequenceEqual(meetings.Select(m => (m.Date, m.Hours))))

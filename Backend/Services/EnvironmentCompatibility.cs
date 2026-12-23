@@ -173,8 +173,14 @@ public static class EnvironmentCompatibility
         var computerStatus = confirmed >= requiredComputers ? "Met" :
             possible >= requiredComputers ? "Unknown" :
             needsAdditionalComputers || requirement?.ComputersCritical == true ? "UnmetCritical" : "Partial";
-        findings.Add(new("computers", computerStatus,
-            $"Computadores adequados comprovados: {confirmed}; possíveis: {possible}; necessários: {requiredComputers}; " +
-            $"faltam {Math.Max(0, requiredComputers - confirmed)} comprovados"));
+        var computerDetail = computerStatus switch
+        {
+            "Met" => $"{confirmed} computadores compatíveis ({requiredComputers} necessários).",
+            "Unknown" => $"{possible} computadores — compatibilidade não confirmada." +
+                (confirmed > 0 ? $" {confirmed} confirmados." : "") +
+                (possible != requiredComputers ? $" {requiredComputers} necessários." : ""),
+            _ => $"Até {possible} computadores compatíveis. Necessários: {requiredComputers}."
+        };
+        findings.Add(new("computers", computerStatus, computerDetail));
     }
 }

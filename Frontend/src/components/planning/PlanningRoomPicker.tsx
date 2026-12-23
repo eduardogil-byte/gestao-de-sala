@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { Checkbox, Field, Modal } from "../UI";
 import { RoomPickerFilters } from "../RoomPickerFilters";
+import { PlanningMessages } from "./PlanningMessages";
 import { RoomChoiceFacts } from "../RoomChoiceFacts";
 import { useData } from "../../lib/data";
 import { matchingRoomResources, matchesRoomInventory, operationalRoomComputers, roomRequirementLabels } from "../RoomPickerControls";
@@ -45,9 +46,11 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
       </div>
       <div className="grid gap-3 sm:grid-cols-2" aria-label={label}>
         {visible.map(room => {
-          const warning = fullyCompatible(room) ? undefined : room.technicalFindings?.find(item => item.status !== "Met")?.detail ??
+          const firstWarning = fullyCompatible(room) ? undefined : room.technicalFindings?.find(item => item.status !== "Met")?.detail ??
             room.reasons[0] ?? room.technicalReasons?.[0] ?? "Recursos precisam de atenção";
-          const details = [...new Set([...room.reasons, ...(room.technicalFindings ?? []).map(item => item.detail)])].filter(reason => reason !== warning);
+          const datedConflict = firstWarning != null && /^\d{2}\/\d{2}:/.test(firstWarning);
+          const warning = datedConflict ? "Conflito nas datas escolhidas" : firstWarning;
+          const details = [...new Set([...room.reasons, ...(room.technicalFindings ?? []).map(item => item.detail)])].filter(reason => datedConflict || reason !== warning);
           return <div key={room.id} className="room-choice min-w-0 rounded-panel border border-line bg-surface">
           <button type="button" aria-pressed={selected === room.id} disabled={!canChooseRoom(room)} onClick={() => onSelect(room.id)}
             className={`min-h-11 w-full space-y-2 rounded-panel p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 disabled:cursor-not-allowed ${selected === room.id ? "ring-2 ring-inset ring-skybrand-500 bg-canvas" : "enabled:hover:bg-canvas"}`}>
@@ -60,7 +63,7 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
               resources={roomRequirementLabels(room.technicalFindings ?? [], data.software)} resourceMatches={matchingRoomResources(inventoryOf(room), search)} />
             <span className="room-choice-action">{selected === room.id ? "Selecionada" : canChooseRoom(room) ? "Usar esta sala" : "Não disponível para escolha"}{selected === room.id ? <Check size={18} aria-hidden="true" /> : canChooseRoom(room) && <ArrowRight size={18} aria-hidden="true" />}</span>
           </button>
-          {details.length > 0 && <details className="px-4 pb-3 text-sm text-muted-ink"><summary className="min-h-11 cursor-pointer py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">Ver detalhes</summary><ul className="space-y-2 break-words">{details.map(reason => <li key={reason}>{reason}</li>)}</ul></details>}
+          {details.length > 0 && <details className="px-4 pb-3 text-sm text-muted-ink"><summary className="min-h-11 cursor-pointer py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">Ver detalhes</summary><PlanningMessages messages={details} /></details>}
         </div>})}
       </div>
       {!visible.length && <div className="space-y-2"><p role="status" className="text-sm text-muted-ink">Nenhuma sala encontrada.</p>{(search || onlyFree || onlyCompatible) && <button type="button" className="btn-secondary min-h-11" onClick={() => { setSearch(""); setOnlyFree(false); setOnlyCompatible(false); }}>Limpar filtros</button>}</div>}

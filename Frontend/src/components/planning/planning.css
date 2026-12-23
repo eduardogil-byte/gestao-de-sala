@@ -340,3 +340,5 @@
 .sgp .planning-capability-resource-table tbody th { background: var(--card); color: var(--text); }
 .sgp .planning-capability-resource-table input { min-width: 0; max-width: 100%; }
 .sgp .planning-capability-modal .planning-capability-resources > summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-weight: 600; }
+
+.sgp .planning-recent-draft { outline: 2px solid var(--primary); outline-offset: -2px; }

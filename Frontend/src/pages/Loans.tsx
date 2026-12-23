@@ -385,8 +385,9 @@ export function Loans({
                           type="number"
                           min="1"
                           max="500"
+                          required
                           className="field"
-                          value={students}
+                          value={students || ""}
                           onChange={(e) => setStudents(Number(e.target.value))}
                         />
                       </Field>
@@ -401,7 +402,8 @@ export function Loans({
                           className="field"
                           min="1"
                           max="20"
-                          value={perComputer}
+                          required
+                          value={perComputer || ""}
                           onChange={(e) =>
                             setPerComputer(Number(e.target.value))
                           }

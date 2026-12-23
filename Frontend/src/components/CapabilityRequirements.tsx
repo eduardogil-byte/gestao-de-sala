@@ -117,7 +117,7 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
                 {resourceCatalog.filter((item) => item.active || item.id === resource.resourceCatalogItemId).map((item) =>
                   <option key={item.id} value={item.id}>{item.name} · {item.category}{item.active ? "" : " (inativo)"}</option>)}</select></label>
             </td>
-            <td className="px-2 py-3"><input aria-label={`Quantidade exigida de ${resource.name || `recurso ${index + 1}`}`} className="field min-h-11 w-full" required type="number" min={1} max={100000} step={1} value={resource.quantity} onChange={(e) => change({ quantity: Number(e.target.value) })} /></td>
+            <td className="px-2 py-3"><input aria-label={`Quantidade exigida de ${resource.name || `recurso ${index + 1}`}`} className="field min-h-11 w-full" required type="number" min={1} max={100000} step={1} value={resource.quantity || ""} onChange={(e) => change({ quantity: Number(e.target.value) })} /></td>
             <td className="px-1 py-3 text-center"><label className="inline-flex min-h-11 min-w-11 items-center justify-center"><input type="checkbox" className="h-5 w-5" aria-label={`Recurso crítico: ${resource.name || index + 1}`} checked={resource.critical} onChange={event => change({ critical: event.target.checked })} /></label></td>
             <td className="py-3"><button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover requisito de recurso ${index + 1}`} onClick={() => setDraft((current) => current && ({ ...current, resources: current.resources.filter((_, i) => i !== index) }))}><Trash2 size={18} aria-hidden="true" /></button></td>
           </tr>;
