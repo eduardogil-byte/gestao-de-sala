@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using SalaGest.Api.Contracts;
 using SalaGest.Api.Data;
@@ -32,15 +33,13 @@ namespace SalaGest.Api.Endpoints
             if (user is null)
                 return Results.Unauthorized();
 
-            if (required && input.NewPassword == PasswordResetPolicy.TemporaryPassword)
+            if (required && await manager.CheckPasswordAsync(user, input.NewPassword))
                 return Error("Escolha uma senha diferente da senha temporária.");
 
             await using var transaction = required ? await db.Database.BeginTransactionAsync() : null;
-            var result = await manager.ChangePasswordAsync(
-                user,
-                required ? PasswordResetPolicy.TemporaryPassword : input.CurrentPassword,
-                input.NewPassword
-            );
+            var result = required
+                ? await manager.ResetPasswordAsync(user, await manager.GeneratePasswordResetTokenAsync(user), input.NewPassword)
+                : await manager.ChangePasswordAsync(user, input.CurrentPassword, input.NewPassword);
 
             if (!result.Succeeded)
             {
@@ -70,30 +69,46 @@ namespace SalaGest.Api.Endpoints
         .RequireAuthorization()
         .WithTags("Autenticação");
 
-            app.MapPost("/api/teachers/{teacherId}/reset-password", async (string teacherId,
+            app.MapPost("/api/teachers/{teacherId}/reset-password", (string teacherId,
                 ClaimsPrincipal current, UserManager<AppUser> manager, AppDbContext db, HttpContext context) =>
+                ResetAccountPassword(teacherId, current, manager, db, context, allowAdministrator: false))
+                .RequireAuthorization("Admin").WithTags("Instrutores");
+
+            app.MapPost("/api/accounts/{id}/reset-password", (string id,
+                ClaimsPrincipal current, UserManager<AppUser> manager, AppDbContext db, HttpContext context) =>
+                ResetAccountPassword(id, current, manager, db, context, allowAdministrator: true))
+                .RequireAuthorization("Admin").WithTags("Usuários");
+        }
+
+        private static async Task<IResult> ResetAccountPassword(string id, ClaimsPrincipal current,
+            UserManager<AppUser> manager, AppDbContext db, HttpContext context, bool allowAdministrator)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var account = await manager.FindByIdAsync(id);
+            if (account is null) return Results.NotFound();
+
+            var isAdministrator = await manager.IsInRoleAsync(account, "Admin");
+            var isInstructor = await manager.IsInRoleAsync(account, "Professor");
+            if (!isInstructor && (!allowAdministrator || !isAdministrator)) return Results.NotFound();
+            if (isAdministrator && !allowAdministrator) return Results.Forbid();
+
+            var temporaryPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(8)) + "a1!";
+
+            var claims = await manager.GetClaimsAsync(account);
+            if (!claims.Any(claim => claim.Type == PasswordResetPolicy.RequiredClaim && claim.Value == "true"))
             {
-                await using var transaction = await db.Database.BeginTransactionAsync();
-                var teacher = await manager.FindByIdAsync(teacherId);
-                if (teacher is null || !await manager.IsInRoleAsync(teacher, "Professor")) return Results.NotFound();
-                if (await manager.IsInRoleAsync(teacher, "Admin")) return Results.Forbid();
+                var added = await manager.AddClaimAsync(account, new Claim(PasswordResetPolicy.RequiredClaim, "true"));
+                if (!added.Succeeded) return Results.Problem("Não foi possível preparar a redefinição de senha.");
+            }
+            var token = await manager.GeneratePasswordResetTokenAsync(account);
+            var result = await manager.ResetPasswordAsync(account, token, temporaryPassword);
+            if (!result.Succeeded) return Error(string.Join("; ", result.Errors.Select(error => error.Description)));
 
-                var claims = await manager.GetClaimsAsync(teacher);
-                if (!claims.Any(claim => claim.Type == PasswordResetPolicy.RequiredClaim && claim.Value == "true"))
-                {
-                    var added = await manager.AddClaimAsync(teacher, new Claim(PasswordResetPolicy.RequiredClaim, "true"));
-                    if (!added.Succeeded) return Results.Problem("Não foi possível preparar a redefinição de senha.");
-                }
-                var token = await manager.GeneratePasswordResetTokenAsync(teacher);
-                var result = await manager.ResetPasswordAsync(teacher, token, PasswordResetPolicy.TemporaryPassword);
-                if (!result.Succeeded) return Error(string.Join("; ", result.Errors.Select(error => error.Description)));
-
-                AuditTrail.Add(db, "Account", teacher.Id, "Senha temporária definida", UserId(current), null, new { RequiresPasswordChange = true });
-                await db.SaveChangesAsync();
-                await transaction.CommitAsync();
-                context.Response.Headers.CacheControl = "no-store";
-                return Results.Ok(new { temporaryPassword = PasswordResetPolicy.TemporaryPassword });
-            }).RequireAuthorization("Admin").WithTags("Instrutores");
+            AuditTrail.Add(db, "Account", account.Id, "Senha temporária definida", UserId(current), null, new { RequiresPasswordChange = true });
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new { temporaryPassword });
         }
     }
 }

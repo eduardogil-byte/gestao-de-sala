@@ -18,7 +18,7 @@ function AccessProfileField({ value, onChange, disabled }: { value: AccountRole;
   </select></Field>;
 }
 
-export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: () => void; onAgenda?: (teacherId: string) => void }) {
+export function Teachers({ user, onImport, onAgenda, onOwnPasswordReset }: { user: User; onImport?: () => void; onAgenda?: (teacherId: string) => void; onOwnPasswordReset?: (password: string) => void }) {
   const admin = user.roles.includes("Admin");
   const { data, reload, loading, revision } = useData();
   const [accounts, setAccounts] = useState<Teacher[]>([]);
@@ -65,8 +65,10 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
     if (!admin || resetBusy || temporaryPassword) return;
     setResetBusy(true); setResetError("");
     try {
-      const result = await post<{ temporaryPassword: string }>(`/teachers/${encodeURIComponent(teacherId)}/reset-password`);
-      setTemporaryPassword(result.temporaryPassword);
+      const route = directory.find(item => item.id === teacherId)?.role === "Admin" ? "accounts" : "teachers";
+      const result = await post<{ temporaryPassword: string }>(`/${route}/${encodeURIComponent(teacherId)}/reset-password`);
+      if (teacherId === user.id && onOwnPasswordReset) onOwnPasswordReset(result.temporaryPassword);
+      else setTemporaryPassword(result.temporaryPassword);
     } catch (cause) { setResetError(resultMessage(cause)); }
     finally { setResetBusy(false); }
   }
@@ -192,7 +194,7 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
       {selected?.role !== "Admin" && <TeacherProfile key={`${teacherId}|${selected?.displayName ?? ""}`} teacherId={teacherId} admin={admin} onStateChange={setProfileState} />}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
         {admin && selected?.role !== "Admin" && onAgenda && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={async () => { if (await closeProfile()) onAgenda(teacherId); }}>Ver agenda</button>}
-        {admin && selected?.role === "Professor" && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} aria-haspopup="dialog" onClick={() => setResetOpen(true)}><KeyRound size={16} aria-hidden="true" />Redefinir senha</button>}
+        {admin && selected && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} aria-haspopup="dialog" onClick={() => setResetOpen(true)}><KeyRound size={16} aria-hidden="true" />Redefinir senha</button>}
         {admin && selected && <button type="button" className="btn-secondary" disabled={profileState.busy} aria-haspopup="dialog"
           onClick={() => { setError(""); setSuccess(""); setAccount({ name: selected.displayName, email: selected.email ?? "", registrationNumber: selected.registrationNumber ?? "", role: selected.role ?? "Professor", weeklyHours: String(selected.weeklyWorkloadLimitHours ?? ""), semesterHours: String(selected.semesterWorkloadLimitHours ?? "") }); }}>Editar</button>}
         <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={() => void closeProfile()}>Fechar</button>
@@ -203,11 +205,11 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
         <p className="font-semibold text-ink break-words">{selected.displayName}</p>
         {resetError && <Notice message={resetError} />}
         {temporaryPassword ? <>
-          <Notice type="success" message="Senha redefinida. Entregue a senha temporária ao instrutor." />
+          <Notice type="success" message="Senha redefinida. Entregue a senha temporária ao usuário." />
           <Field label="Senha temporária"><input className="field font-mono" readOnly value={temporaryPassword} /></Field>
           <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={copyPassword}><Copy size={16} aria-hidden="true" />{copiedPassword ? "Copiada" : "Copiar senha"}</button><button type="button" className="btn-primary" onClick={closeReset}>Concluir</button></div>
         </> : <>
-          <p className="text-sm text-muted-ink">As sessões anteriores serão encerradas. O instrutor deverá trocar a senha no próximo acesso.</p>
+          <p className="text-sm text-muted-ink">As sessões anteriores serão encerradas. O usuário deverá trocar a senha no próximo acesso.</p>
           <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={resetBusy} onClick={closeReset}>Cancelar</button><button type="button" className="btn-primary" disabled={resetBusy} onClick={() => void resetPassword()}>{resetBusy ? "Redefinindo…" : "Redefinir senha"}</button></div>
         </>}
       </div>

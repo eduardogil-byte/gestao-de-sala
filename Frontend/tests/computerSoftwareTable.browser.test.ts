@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
-test("softwares usam tabela, instalação automática, licença expansível e modal", { skip: !chromePath, timeout: 60000 }, async () => {
+test("softwares usam tabela, instalação automática e modal de licenças", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture();
   const select = (label: string, value: string) => evaluate(`(() => { const el = document.querySelector('select[aria-label=${JSON.stringify(label)}]'); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   try {
@@ -21,7 +21,11 @@ test("softwares usam tabela, instalação automática, licença expansível e mo
     await select("Instalação de CAD", "quantity");
     assert.equal(await evaluate('document.querySelector("input[aria-label=\\"Quantidade de CAD\\"]").value'), "12");
     await evaluate('document.querySelector("button[aria-label=\\"Licença de CAD\\"]").click()');
-    await waitFor('!!document.querySelector("input[type=date]")');
+    await waitFor('document.querySelectorAll("[role=dialog]").length === 2 && !!document.querySelector("input[type=date]")');
+    await evaluate("adminTest.input('Licenças (opcional)', '8'); adminTest.input('Validade da licença (opcional)', '2027-12-31'); adminTest.click('Salvar')");
+    await waitFor('document.querySelectorAll("[role=dialog]").length === 1');
+    assert.equal(await evaluate('document.querySelector(\'button[aria-label="Licença de CAD"]\').textContent.includes("8 licenças")'), true);
+    assert.equal(await evaluate('document.querySelector(\'button[aria-label="Licença de CAD"]\').textContent.includes("31/12/2027")'), true);
     for (const theme of ["light", "dark"]) for (const width of [375, 1366]) {
       await evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
       await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });

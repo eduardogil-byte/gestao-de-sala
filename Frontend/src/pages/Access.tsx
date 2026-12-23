@@ -165,10 +165,6 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
           <p className="mt-6 text-center text-sm text-muted-ink">
             Esqueceu a senha ou precisa de uma conta? Procure a administração.
           </p>
-          <p className="text-center text-xs text-muted-ink mt-10">
-            A conta de administrador é criada no backend, por configuração
-            segura.
-          </p>
         </div>
       </div>
     </div>

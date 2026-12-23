@@ -523,7 +523,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       </Modal>}
       {form && (
         <Modal
-          width="max-w-3xl"
+          width="max-w-4xl"
           title={editing ? "Editar ambiente" : duplicateSource ? "Duplicar ambiente" : "Cadastrar ambiente"}
           onClose={() => { if (!busy) setForm(null); }}
         >

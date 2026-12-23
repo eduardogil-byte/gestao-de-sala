@@ -43,7 +43,7 @@ export function RoomInventoryFields({ groups, resources, software, catalog, stud
     {groups.map((group, index) => <fieldset key={group.id ?? `new-${index}`} className="relative rounded-panel border border-line p-4 pt-5 sm:p-5 space-y-5">
       <legend className="font-semibold px-1 pr-12 max-w-full break-words">Grupo {index + 1}{group.id ? ` · ID ${group.id}` : " · Novo"}</legend>
       <RemoveIconButton label={`Remover grupo de computadores ${group.description || index + 1}`} onClick={() => onRemoveGroup(index)} />
-      <ComputerGroupFields group={group} software={software} reviewLicenses={reviewLicenses} onChange={(patch) => changeGroup(index, patch)} onRemoveSoftware={(id) => onRemoveSoftware(index, id)} />
+      <ComputerGroupFields group={group} software={software} onChange={(patch) => changeGroup(index, patch)} onRemoveSoftware={(id) => onRemoveSoftware(index, id)} />
     </fieldset>)}
     </details>
     <div className="flex flex-wrap justify-between gap-3 items-center border-t border-line pt-5">

@@ -105,14 +105,17 @@ test("grupos usam opções rápidas sem confirmar disponibilidade ou licenças a
     assert.equal(await value('RAM'), '16');
     assert.equal(await value('Armazenamento'), '1 TB');
     await evaluate("adminTest.select('Adicionar software instalado', '1')");
-    await waitFor("document.body.innerText.includes('Instalação de CAD')");
-    await evaluate("adminTest.select('Instalação de CAD', 'all')");
+    await waitFor("!!document.querySelector('select[aria-label=\"Instalação de CAD\"]')");
+    await evaluate("document.querySelector('button[aria-label=\"Licença de CAD\"]').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     assert.equal(await value('Licenças (opcional)'), '');
+    await evaluate("adminTest.click('Cancelar')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     await evaluate("adminTest.click('Duplicar configuração')");
     await waitFor("[...document.querySelectorAll('input')].some(item => item.value === 'Grupo 2')");
     const modes = await evaluate<string[]>("[...document.querySelectorAll('label')].filter(item => item.querySelector('span')?.textContent === 'Computadores operacionais').map(item => item.querySelector('select').value)");
     assert.deepEqual(modes, ['all', 'unknown']);
-    assert.equal(await evaluate("[...document.querySelectorAll('details')].filter(item => item.querySelector('summary')?.textContent === 'Detalhes técnicos').every(item => !item.open)"), true);
+    assert.equal(await evaluate("[...document.querySelectorAll('details')].some(item => item.querySelector('summary')?.textContent === 'Detalhes técnicos')"), false);
   } finally { await close(); }
 });
 

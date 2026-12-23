@@ -27,6 +27,59 @@ namespace SalaGest.Backend.Tests;
 public sealed class AuthenticationPermissionTests
 {
     [Fact]
+    public async Task AdministratorCanResetAdministratorPasswordAndMustChangeItBeforeAccess()
+    {
+        await using var host = await Host.Create();
+        await host.Login("admin");
+        const string email = "resetadmin@example.test";
+        var registered = await host.Client.PostAsJsonAsync("/api/auth/register", new
+        {
+            name = "Administrador de teste", email, password = "InitialTest123!", role = "Admin"
+        });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var accounts = await host.Client.GetFromJsonAsync<JsonElement>("/api/accounts");
+        var administratorId = accounts.EnumerateArray().Single(account => account.GetProperty("email").GetString() == email).GetProperty("id").GetString();
+        var resetPath = $"/api/accounts/{administratorId}/reset-password";
+
+        await host.Login("teacher");
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsync(resetPath, null)).StatusCode);
+        await host.Login("admin");
+        async Task<string> Reset()
+        {
+            var response = await host.Client.PostAsync(resetPath, null);
+            response.EnsureSuccessStatusCode();
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            return body.GetProperty("temporaryPassword").GetString()!;
+        }
+        var firstPassword = await Reset();
+        var temporaryPassword = await Reset();
+        Assert.NotEqual(firstPassword, temporaryPassword);
+
+        async Task LoginWithPassword(string password)
+        {
+            var response = await host.Client.PostAsJsonAsync("/api/auth/login", new { email, password });
+            response.EnsureSuccessStatusCode();
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            host.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.GetProperty("accessToken").GetString());
+        }
+
+        await LoginWithPassword(temporaryPassword);
+        Assert.True((await host.Client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("requiresPasswordChange").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync("/api/accounts")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = "", newPassword = temporaryPassword })).StatusCode);
+        const string newPassword = "ChangedTest456!";
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = "", newPassword })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+        await LoginWithPassword(newPassword);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/accounts")).StatusCode);
+
+        var ownTemporaryPassword = await Reset();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+        await LoginWithPassword(ownTemporaryPassword);
+        Assert.True((await host.Client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("requiresPasswordChange").GetBoolean());
+    }
+
+    [Fact]
     public async Task AdminResetsInstructorPasswordAndRequiresChangeBeforeAccess()
     {
         await using var host = await Host.Create();
@@ -43,7 +96,13 @@ public sealed class AuthenticationPermissionTests
         var reset = await host.Client.PostAsync(resetPath, null);
         Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
         var temporaryPassword = (await reset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("temporaryPassword").GetString();
-        Assert.Equal("SenhaPadrao123", temporaryPassword);
+        Assert.False(string.IsNullOrWhiteSpace(temporaryPassword));
+        var firstTemporaryPassword = temporaryPassword!;
+        var secondReset = await host.Client.PostAsync(resetPath, null);
+        Assert.Equal(HttpStatusCode.OK, secondReset.StatusCode);
+        temporaryPassword = (await secondReset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("temporaryPassword").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(temporaryPassword));
+        Assert.NotEqual(firstTemporaryPassword, temporaryPassword);
         host.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", oldToken);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
 
@@ -71,8 +130,11 @@ public sealed class AuthenticationPermissionTests
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var audit = await db.AuditEntries.Where(entry => entry.EntityId == teacherId && entry.Action.Contains("Senha temporária")).ToListAsync();
-        Assert.Equal(2, audit.Count);
-        Assert.All(audit, entry => Assert.DoesNotContain(temporaryPassword!, entry.AfterJson ?? ""));
+        Assert.Equal(3, audit.Count);
+        Assert.All(audit, entry => {
+            Assert.DoesNotContain(firstTemporaryPassword, entry.AfterJson ?? "");
+            Assert.DoesNotContain(temporaryPassword!, entry.AfterJson ?? "");
+        });
     }
 
     [Fact]

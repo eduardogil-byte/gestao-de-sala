@@ -69,7 +69,7 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
     {error && !editorOpen && <Notice message={error} />}{success && <Notice type="success" message={success} />}
     {catalog.length ? <ul aria-label="Recursos do catálogo" tabIndex={0} className="grid max-h-80 overflow-y-auto gap-2 sm:grid-cols-2 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
       {catalog.map((item) => <li key={item.id} className="rounded-control border border-line p-3 flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0"><strong className="text-ink">{item.name}</strong><p className="text-sm text-muted-ink">{item.category} · {item.active ? "Ativo" : "Inativo"}</p>{item.description && <p className="text-sm text-muted-ink">{item.description}</p>}</div>
+        <div className="min-w-0"><strong className="text-ink">{item.name}</strong><p className="text-sm text-muted-ink">{item.category}</p>{item.description && <p className="text-sm text-muted-ink">{item.description}</p>}</div>
         <div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" aria-label={`Editar recurso ${item.name}`} disabled={busy} onClick={() => edit(item)}><Pencil size={16} aria-hidden="true" />Editar</button>
           {!item.active && <button type="button" aria-label={`Reativar recurso ${item.name}`} className="btn-secondary"
             disabled={busy} onClick={() => void reactivate(item)}><RotateCcw size={16} aria-hidden="true" />Reativar</button>}</div>
