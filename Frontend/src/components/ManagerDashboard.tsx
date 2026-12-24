@@ -208,7 +208,10 @@ export function ManagerDashboard({ onTimeline, onOpportunity, userId = "" }: { o
   useEffect(() => {
     if (!semesterId && data.semesters.length) {
       const today = localDate(new Date());
-      setSemesterId(String((data.semesters.find((s) => s.startDate <= today && today <= s.endDate) ?? data.semesters[0]).id));
+      const current = data.semesters.find(s => s.startDate <= today && today <= s.endDate);
+      // Os próximos semestres vêm do mais distante para o mais próximo.
+      const next = data.semesters.filter(s => s.startDate > today).at(-1);
+      setSemesterId(String((current ?? next ?? data.semesters[0]).id));
     }
   }, [data.semesters, semesterId]);
   const key = `${semesterId}|${roomId}|${revision}`;

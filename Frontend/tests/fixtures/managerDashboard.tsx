@@ -29,7 +29,8 @@ window.fetch = async (input, init) => {
   if (init?.method && init.method !== "GET") return new Response(null, { status: 405 });
   if (path === "/api/rooms") return Response.json(rooms);
   if (path === "/api/semesters") return Response.json([{ id: 1, name: "2027/1", startDate: semesterReport.from, endDate: semesterReport.to },
-    { id: 2, name: "2027/2", startDate: unknownReport.from, endDate: unknownReport.to }]);
+    { id: 2, name: "2027/2", startDate: unknownReport.from, endDate: unknownReport.to },
+    { id: 3, name: "2028/2", startDate: "2028-08-07", endDate: "2028-12-23" }]);
   if (path === "/api/shifts") return Response.json([{ id: 1, name: "Manhã", startsAt: "08:00:00", endsAt: "12:00:00" },
     { id: 2, name: "Tarde", startsAt: "13:00:00", endsAt: "17:00:00" }, { id: 3, name: "Noite", startsAt: "18:00:00", endsAt: "22:00:00" }]);
   if (path.startsWith("/api/occupancy-indicators/compare")) return Response.json({ first: semesterReport, second: unknownReport });
