@@ -397,9 +397,10 @@ public static partial class ApiEndpoints
             !Enumerable.Range(0, input.EndDate.DayNumber - input.StartDate.DayNumber + 1)
                 .Any(d => (int)input.StartDate.AddDays(d).DayOfWeek == (assignment.Weekday ?? (int)input.StartDate.DayOfWeek)))
             return "Intervalo fora do semestre ou sem encontros da atribuição";
-        if ((assignment.Weekday ?? (int)input.StartDate.DayOfWeek) is < 1 or > 5 ||
-            (assignment.PreferredShiftId is int assignedShift && assignedShift != input.ShiftId))
-            return "Dia ou turno não corresponde à atribuição pedagógica";
+        if ((assignment.Weekday ?? (int)input.StartDate.DayOfWeek) is < 1 or > 5)
+            return "O dia não corresponde à atribuição pedagógica";
+        if (PlanningShiftId(assignment) is int shiftId && shiftId != input.ShiftId)
+            return "O turno da proposta difere do turno atual da turma. Revise a proposta.";
         if (!await db.Rooms.AnyAsync(r => r.Id == input.RoomId && r.Active))
             return "Ambiente não encontrado ou inativo";
         if (input.CurricularCapabilityId is int capabilityId &&

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { ApiError, post, read } from "../../lib/api";
-import { Field, Modal, SearchableSelect, useConfirmation } from "../UI";
+import { Field, Modal, Notice, SearchableSelect, useConfirmation } from "../UI";
 import { InfoTooltip } from "../InfoTooltip";
 import { PlanningMessages } from "./PlanningMessages";
 import { defaultNeed, NeedFields } from "../NeedFields";
@@ -19,7 +19,7 @@ type InheritedCapabilityNeed = { roomKind: string | null; requiresProjector: boo
 type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[]; inheritedNeeds?: InheritedCapabilityNeed | null };
 type Option = { id: number; classGroupId: number; curricularUnitId: number; className: string; unitName: string; plannedHours: number | null;
   weekday: number | null; isEad: boolean; flexibleEad?: boolean; pedagogicalHours?: number; capabilities: Capability[]; resources?: Resource[];
-  assignmentNeeds?: Need; nextStartDate?: string | null; alreadyPlannedHours?: number };
+  assignmentNeeds?: Need; nextStartDate?: string | null; alreadyPlannedHours?: number; shiftWarning?: string | null };
 type ComputerRequirements = Pick<Need, "needsStudentComputers" | "minTier" | "minRamGb" | "softwareIds"> & { studentsPerComputer: number };
 const defaultComputerRequirements: ComputerRequirements = {
   needsStudentComputers: false, studentsPerComputer: 1, minTier: "Basico", minRamGb: 0, softwareIds: [],
@@ -455,7 +455,8 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     !Number.isFinite(l.hours) || l.hours < 0 || l.hours > 10000 || l.hours > 0 &&
     (!option.flexibleEad && (!l.startDate || l.startDate < semester.startDate || l.startDate > semester.endDate || !l.weekdaysMask) || (l.capabilityId < 0 || l.localCapabilityDescription !== undefined) && !l.localCapabilityDescription?.trim()));
   const stepLabels = ["Escolher a UC", "Organizar as aulas", "Conferir e enviar"];
-  const reviewWarnings = preview?.warnings.filter(message => message !== "A UC não consta nas habilitações do instrutor; confira com a coordenação.") ?? [];
+  const reviewWarnings = preview?.warnings.filter(message => message !== option?.shiftWarning &&
+    message !== "A UC não consta nas habilitações do instrutor; confira com a coordenação.") ?? [];
   return <section className={`courses-panel planning-section planning-composer planning-composer-step-${step}`} aria-label="Preparar proposta">
     <ol className="planning-flow-steps" aria-label="Etapas do preenchimento">{stepLabels.map((label, index) =>
       <li key={label} className={index < step ? "is-done" : ""} aria-current={step === index ? "step" : undefined}><span aria-hidden="true">{index < step ? <Check size={16} /> : index + 1}</span>{label}</li>)}</ol>
@@ -464,6 +465,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
         {step === 2 && reviewWarnings.length > 0 && <InfoTooltip variant="warning" label={`Avisos do planejamento (${reviewWarnings.length})`}><ul className="space-y-2">{reviewWarnings.map((message, index) => <li key={index}>{message}</li>)}</ul></InfoTooltip>}
       </div>
       {step > 0 && option && <p className="planning-step-context">{option.className}<span>{option.unitName}</span></p>}
+      {option?.shiftWarning && <div className="mt-2"><Notice type="info" message={option.shiftWarning} /></div>}
     </header>
     {loading ? <p role="status">Carregando UCs atribuídas…</p> : <>
       {error && <div ref={errorRef} role="alert" tabIndex={-1} className="course-error"><PlanningMessages messages={error} /></div>}

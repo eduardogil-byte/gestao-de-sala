@@ -450,6 +450,59 @@ public sealed class SemesterPlanningTests
         Assert.Equal(3, await db.PlanProposals.CountAsync(p => p.Status == PlanProposalStatus.Publicada));
     }
 
+    [Fact]
+    public async Task NewPlanningUsesOfficialClassShiftAfterChangeAndPreservesPublishedMeetings()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        var plan = await host.CreatePlan();
+        var path = $"/api/semester-plans/{plan}";
+        host.AsTeacher();
+        (await host.Client.PostAsJsonAsync($"{path}/prepared",
+            PreparedInput(host, [capabilities[0]], "2027-03-01"))).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var afternoon = new SchoolShift { Name = "Tarde", StartsAt = new(13, 0), EndsAt = new(17, 0), PedagogicalHours = 6 };
+        (await db.Classes.SingleAsync()).Shift = afternoon;
+        await db.SaveChangesAsync();
+
+        host.AsTeacher();
+        var options = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/options?semesterId={host.SemesterId}");
+        var option = Assert.Single(options.EnumerateArray());
+        Assert.Equal(afternoon.Id, option.GetProperty("shiftId").GetInt32());
+        Assert.Equal(6, option.GetProperty("pedagogicalHours").GetDecimal());
+        var warning = option.GetProperty("shiftWarning").GetString()!;
+        Assert.Contains("Tarde", warning);
+
+        var input = PreparedInput(host, [capabilities[1]], "2027-03-15");
+        var previewResponse = await host.Client.PostAsJsonAsync($"{path}/prepare", input);
+        previewResponse.EnsureSuccessStatusCode();
+        var preview = await previewResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(preview.GetProperty("allowed").GetBoolean());
+        Assert.Contains(preview.GetProperty("warnings").EnumerateArray(), item => item.GetString() == warning);
+        Assert.Equal(6, preview.GetProperty("lines")[0].GetProperty("dates")[0].GetProperty("hours").GetDecimal());
+        var legacy = await host.Client.PostAsJsonAsync($"{path}/proposals", new
+        {
+            assignmentId = host.AssignmentId, roomId = host.RoomId, shiftId = host.ShiftId,
+            startDate = "2027-03-15", endDate = "2027-03-15"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, legacy.StatusCode);
+        Assert.Contains("turno atual da turma", await legacy.Content.ReadAsStringAsync());
+
+        (await host.Client.PostAsJsonAsync($"{path}/prepared", input)).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+
+        var proposals = await db.PlanProposals.AsNoTracking().OrderBy(p => p.Id).ToListAsync();
+        Assert.Equal(new[] { host.ShiftId, afternoon.Id }, proposals.Select(p => p.ShiftId));
+        var occupations = await db.Occupations.AsNoTracking().OrderBy(o => o.StartsAt).ToListAsync();
+        Assert.Equal(new[] { 8, 8, 13, 13 }, occupations.Select(o => o.StartsAt.Hour));
+        Assert.Equal(host.ShiftId, (await db.Assignments.AsNoTracking().SingleAsync()).PreferredShiftId);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

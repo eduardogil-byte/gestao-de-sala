@@ -69,8 +69,9 @@ public static partial class ApiEndpoints
                 a.CurricularUnitId, UnitName = a.DisciplineName, a.CurricularUnit!.PlannedHours,
                 AssignmentNeeds = new { a.NeedsProjector, a.NeedsTeacherComputer, a.NeedsStudentComputers, a.NeedsDedicatedGpu,
                     a.MinRamGb, a.MinTier, SoftwareIds = a.Software.Select(s => s.SoftwareId) },
-                ShiftId = a.PreferredShiftId ?? a.ClassGroup.ShiftId, a.Weekday,
-                PedagogicalHours = shifts.GetValueOrDefault(a.PreferredShiftId ?? a.ClassGroup.ShiftId ?? 0)?.PedagogicalHours ?? 4m,
+                ShiftId = PlanningShiftId(a), a.Weekday,
+                PedagogicalHours = shifts.GetValueOrDefault(PlanningShiftId(a) ?? 0)?.PedagogicalHours ?? 4m,
+                ShiftWarning = PlanningShiftWarning(a, shifts.GetValueOrDefault(PlanningShiftId(a) ?? 0)),
                 FlexibleEad = offerings.Any(o => o.ClassGroupId == a.ClassGroupId && o.CurricularUnitId == a.CurricularUnitId &&
                     o.DeliveryMode == UnitDeliveryMode.Ead && o.EadScheduleMode == EadScheduleMode.SemHorarioFixo),
                 AlreadyPlannedHours = planned.Where(p => p.ClassGroupId == a.ClassGroupId && p.CurricularUnitId == a.CurricularUnitId).Sum(p => p.WorkloadHours ?? 0),
@@ -241,13 +242,22 @@ public static partial class ApiEndpoints
     private static Task<bool> MayPrepare(AppDbContext db, int assignmentId, ClaimsPrincipal current) =>
         db.Assignments.AnyAsync(a => a.Id == assignmentId && (current.IsInRole("Admin") || a.TeacherId == UserId(current)));
 
+    private static int? PlanningShiftId(TeachingAssignment? assignment) =>
+        assignment?.ClassGroup.ShiftId ?? assignment?.PreferredShiftId;
+
+    private static string? PlanningShiftWarning(TeachingAssignment assignment, SchoolShift? shift) =>
+        shift is not null && assignment.ClassGroup.ShiftId is int officialShiftId &&
+        assignment.PreferredShiftId is int assignedShiftId && assignedShiftId != officialShiftId
+            ? $"A UC está vinculada a outro turno. O planejamento usará o turno da turma ({shift.Name})."
+            : null;
+
     private static async Task<PreparationResult> PreparePlanning(AppDbContext db, SemesterPlan plan,
         PlanningPreparation input, bool rooms)
     {
         var blocks = new List<string>(); var warnings = new List<string>(); var lines = new List<PreparedLine>();
         var assignment = await db.Assignments.AsNoTracking().Include(a => a.ClassGroup).Include(a => a.Software)
             .Include(a => a.CurricularUnit).FirstOrDefaultAsync(a => a.Id == input.AssignmentId);
-        var shiftId = assignment?.PreferredShiftId ?? assignment?.ClassGroup.ShiftId;
+        var shiftId = PlanningShiftId(assignment);
         var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
         if (shift is not null) shift.PedagogicalHours ??= 4m;
         PreparationResult Result() => new(assignment, shift, lines, blocks, warnings);
@@ -257,6 +267,7 @@ public static partial class ApiEndpoints
         { blocks.Add("Selecione uma UC atribuída e ativa do módulo atual da turma."); return Result(); }
         if (shift is null || shift.EndsAt <= shift.StartsAt || shift.PedagogicalHours is not > 0)
         { blocks.Add("Configure as horas pedagógicas do turno da turma."); return Result(); }
+        if (PlanningShiftWarning(assignment, shift) is string shiftWarning) warnings.Add(shiftWarning);
         if (input.StartDate < plan.Semester.StartDate || input.StartDate > plan.Semester.EndDate ||
             plan.Semester.EndDate.DayNumber - input.StartDate.DayNumber > 370 ||
             input.WeekdaysMask <= 0 || (input.WeekdaysMask & ~62) != 0 ||
@@ -452,13 +463,15 @@ public static partial class ApiEndpoints
                 Dates: meetings.Count > 0 && !proposal.FlexibleEad ? meetings.Where(m => m.Date != null).Select(m => m.Date!.Value).ToList() : null,
                 StudentsPerComputer: proposal.StudentsPerComputer, MinTier: proposal.MinTier, MinRamGb: proposal.MinRamGb,
                 SoftwareIds: softwareIds)], proposal.Id), false);
+        if (prepared.Shift is not null && prepared.Shift.Id != proposal.ShiftId)
+            return "O turno da proposta difere do turno atual da turma. Refaça a proposta no turno da turma.";
         if (prepared.Blocks.Count > 0) return string.Join("\n", prepared.Blocks.Distinct());
         var line = prepared.Lines.Single();
         if (meetings.Count > 0 && !proposal.FlexibleEad && !line.Dates.Select(d => (Date: (DateOnly?)d.Date, d.Hours))
             .SequenceEqual(meetings.Select(m => (m.Date, m.Hours))))
             return "As horas por encontro mudaram. Refaça a proposta antes de enviar.";
-        if (line.IsEad != proposal.IsEad || line.FlexibleEad != proposal.FlexibleEad || prepared.Shift!.Id != proposal.ShiftId)
-            return "Modalidade ou turno mudou. Refaça a proposta antes de enviar.";
+        if (line.IsEad != proposal.IsEad || line.FlexibleEad != proposal.FlexibleEad)
+            return "A modalidade mudou. Refaça a proposta antes de enviar.";
         if (line.EndDate != proposal.EndDate) return "O calendário mudou e alterou o término. Refaça a proposta.";
         return null;
     }
