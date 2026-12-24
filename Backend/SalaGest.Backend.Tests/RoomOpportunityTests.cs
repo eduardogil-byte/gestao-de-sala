@@ -252,7 +252,7 @@ public sealed class RoomOpportunityTests
             new DateOnly(2027, 3, 1), oneComputerPerStudent: true);
         Assert.Equal("Incompatible", result.Classification);
         Assert.Contains(result.Findings, x => x.Requirement == "computers" &&
-            x.Status == "UnmetCritical" && x.Detail.Contains("até 20 de 25 necessários"));
+            x.Status == "UnmetCritical" && x.Detail == "PCs operacionais: 20 · Compatíveis: 20 · Necessários: 25.");
     }
 
     private sealed class Host : IAsyncDisposable

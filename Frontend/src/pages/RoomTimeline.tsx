@@ -193,7 +193,8 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       new Date(`${monthStart}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
   const detailDate = range && selectedDay >= range.from && selectedDay < range.to ? selectedDay :
     range && anchor >= range.from && anchor < range.to ? anchor : range?.from ?? "";
-  const semesterIndex = data.semesters.findIndex(s => String(s.id) === semesterId);
+  const chronologicalSemesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id);
+  const semesterIndex = chronologicalSemesters.findIndex(s => String(s.id) === semesterId);
 
   function selectSemester(value: string) {
     setFilterNotice("");
@@ -208,8 +209,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
 
   function navigate(direction: number) {
     if (view === "semester") {
-      const index = data.semesters.findIndex((s) => String(s.id) === semesterId);
-      const next = data.semesters[index - direction];
+      const next = chronologicalSemesters[semesterIndex + direction];
       if (next) selectSemester(String(next.id));
     } else goToDate(movePeriod(view, anchor, direction));
   }
@@ -320,11 +320,11 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
           {{ week: "Semana", month: "Mês", semester: "Semestre" }[choice]}
         </button>)}</div>
         <div className={`flex min-w-0 items-center gap-1 md:min-w-[20rem] ${view === "semester" ? "" : "rounded-control border border-line bg-surface p-1"}`} aria-label="Navegação entre períodos">
-          <button type="button" className="btn-quiet shrink-0" disabled={view === "semester" && !data.semesters[semesterIndex + 1]} onClick={() => navigate(-1)} aria-label="Período anterior">‹</button>
+          <button type="button" className="btn-quiet shrink-0" disabled={view === "semester" && !chronologicalSemesters[semesterIndex - 1]} onClick={() => navigate(-1)} aria-label="Período anterior">‹</button>
           {view === "semester" ? <select className="field min-w-0 flex-1" aria-label="Selecionar semestre" value={semesterId} onChange={event => selectSemester(event.target.value)}>
             <option value="" disabled>Selecione um semestre</option>{data.semesters.map(semester => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
           </select> : <TimelinePeriodPicker view={view} anchor={anchor} semesterId={semesterId} semesters={data.semesters} label={periodName} onDate={goToDate} onSemester={selectSemester} />}
-          <button type="button" className="btn-quiet shrink-0" disabled={view === "semester" && !data.semesters[semesterIndex - 1]} onClick={() => navigate(1)} aria-label="Próximo período">›</button>
+          <button type="button" className="btn-quiet shrink-0" disabled={view === "semester" && !chronologicalSemesters[semesterIndex + 1]} onClick={() => navigate(1)} aria-label="Próximo período">›</button>
         </div>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] [&>label]:min-w-0 [&>label:first-child]:col-span-2 sm:[&>label:first-child]:col-span-1">

@@ -8,9 +8,6 @@ import {
   ChevronDown,
   Search,
   SlidersHorizontal,
-  MapPin,
-  Monitor,
-  Users,
 } from "lucide-react";
 import { useData } from "../lib/data";
 import { ApiError, post, read } from "../lib/api";
@@ -31,7 +28,7 @@ import {
 } from "../components/UI";
 import { BookingForm } from "../components/BookingForm";
 import { matchingRoomResources, matchesRoomInventory, operationalRoomComputers, roomRequirementLabels, RoomPickerCard, RoomPickerSearch } from "../components/RoomPickerControls";
-import { RoomChoiceFacts } from "../components/RoomChoiceFacts";
+import { RoomChoiceDetails, RoomChoiceFacts } from "../components/RoomChoiceFacts";
 import { BookingDetailsModal } from "../components/BookingDetailsModal";
 import type {
   Booking,
@@ -424,7 +421,7 @@ export function Bookings({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           {semesters.length > 0 && <label className="min-w-0 sm:w-64"><span className="field-label">Semestre</span>
             <select className="field" value={semesterId} onChange={(event) => changeSemester(event.target.value)}>
-              {[...semesters].reverse().map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {data.semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               {(outside.length > 0 || semesterId === outsideSemesters) && <option value={outsideSemesters}>Fora dos semestres cadastrados</option>}
             </select>
           </label>}
@@ -559,11 +556,8 @@ export function Bookings({
       {booking && selected && <Modal title={selected.name} width="max-w-2xl" onClose={closeRoom} initialFocus="dialog">
           <section className="room-choice space-y-4" aria-label="Detalhes da sala selecionada">
             <div className="space-y-3">
-              <p className="flex items-start gap-2 text-sm text-muted-ink"><MapPin size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{[kindOf(selected) && roomKind(kindOf(selected)), selected.location].filter(Boolean).join(" · ") || "Localização não informada"}</span></p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Users size={17} aria-hidden="true" />Lugares</span><strong className="mt-1 block text-2xl tabular-nums text-ink">{selected.seats}</strong></div>
-                <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Monitor size={17} className="shrink-0" aria-hidden="true" />PCs operacionais</span><strong className={`mt-1 block text-ink ${operationalRoomComputers(inventoryOf(selected)) == null ? "text-sm" : "text-2xl tabular-nums"}`}>{operationalRoomComputers(inventoryOf(selected)) ?? "Não informado"}</strong></div>
-              </div>
+              <RoomChoiceDetails location={[kindOf(selected) && roomKind(kindOf(selected)), selected.location].filter(Boolean).join(" · ")}
+                seats={selected.seats} computers={operationalRoomComputers(inventoryOf(selected))} />
               <div className="space-y-1 border-b border-line pb-3 text-sm">
                 <p className="break-words font-semibold text-ink">{turma(booking.classGroupId)} · {booking.students} alunos</p>
                 {booking.curricularUnitName && <p className="break-words text-muted-ink">{booking.curricularUnitName}</p>}

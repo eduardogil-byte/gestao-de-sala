@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { read } from "./api";
-import { resultMessage } from "./utils";
+import { resultMessage, sortSemestersForSelection } from "./utils";
 import type {
   Room,
   Software,
@@ -93,7 +93,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         rooms,
         software,
         teachers,
-        semesters,
+        semesters: sortSemestersForSelection(semesters),
         shifts,
         classes,
         assignments,

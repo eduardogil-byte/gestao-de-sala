@@ -1,6 +1,16 @@
 import { Check, MapPin, Monitor, TriangleAlert, Users } from "lucide-react";
 import "./room-choice.css";
 
+export function RoomChoiceDetails({ location, seats, computers }: { location?: string | null; seats?: number; computers?: number | null }) {
+  return <div className="space-y-3">
+    <p className="flex items-start gap-2 text-sm text-muted-ink"><MapPin size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{location || "Localização não informada"}</span></p>
+    <div className="grid grid-cols-2 gap-3">
+      <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Users size={17} aria-hidden="true" />Lugares</span><strong className={`mt-1 block text-ink ${seats == null ? "text-sm" : "text-2xl tabular-nums"}`}>{seats ?? "Não informado"}</strong></div>
+      <div className="rounded-panel border border-line bg-canvas p-3"><span className="flex items-center gap-2 text-sm text-muted-ink"><Monitor size={17} className="shrink-0" aria-hidden="true" />PCs operacionais</span><strong className={`mt-1 block text-ink ${computers == null ? "text-sm" : "text-2xl tabular-nums"}`}>{computers ?? "Não informado"}</strong></div>
+    </div>
+  </div>;
+}
+
 export function RoomChoiceFacts({ location, seats, computers, availability, free, partial = false, warning, resources = [], resourceMatches = [] }: {
   location?: string; seats?: number; computers?: number | null; availability?: string; free?: boolean; partial?: boolean;
   warning?: string; resources?: { label: string; met: boolean }[];

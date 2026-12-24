@@ -114,19 +114,22 @@ export function SemesterPlanning({ user, reloadAgenda, onOpen, focusProposal, on
     if (focusProposal?.semesterId != null) setSemesterId(String(focusProposal.semesterId));
   }, [focusProposal]);
   useEffect(() => { if (focusReview) setSemesterId(String(focusReview.semesterId)); }, [focusReview]);
+  const admin = user.roles.includes("Admin");
+  const assignedSemesters = new Set(data.assignments.filter(item => item.teacherId === user.id &&
+    item.endedAtUtc == null && item.curricularUnitId != null).map(item => item.semesterId));
+  const semesters = admin ? data.semesters : data.semesters.filter(item => assignedSemesters.has(item.id));
   const today = localDate(new Date());
-  const semesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const current = semesters.find(item => item.startDate.slice(0, 10) <= today && item.endDate.slice(0, 10) >= today);
-  const defaultSemester = current ?? semesters.find(item => item.startDate.slice(0, 10) > today) ?? semesters.at(-1);
-  const semesterId = semesterChoice || String(defaultSemester?.id ?? "");
-  const semester = data.semesters.find((item) => String(item.id) === semesterId);
+  const current = semesters.find(item => item.startDate <= today && today <= item.endDate);
+  const nextForAdmin = admin ? semesters.filter(item => item.startDate > today).at(-1) : undefined;
+  const semester = semesters.find(item => String(item.id) === semesterChoice) ?? current ?? nextForAdmin ?? semesters[0];
+  const semesterId = String(semester?.id ?? "");
   const semesterSelector = <label><span>Semestre</span><select aria-label="Selecionar semestre do planejamento" value={semesterId} onChange={async (event) => { const next = event.target.value; if (!guard.current || await guard.current()) setSemesterId(next); }}>
-    <option value="">Selecione</option>{data.semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+    <option value="" disabled>Selecione</option>{semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
   </select></label>;
   return <>
     <Title title="Planejamento Semestral" />
     <div className="sgp"><div className="courses-page planning-page">
-      {!semester && <><div className="planning-context">{semesterSelector}</div><p className="planning-empty">{data.semesters.length ? "Selecione um semestre para consultar o planejamento." : "Cadastre um semestre para iniciar o planejamento."}</p></>}
+      {!semester && <><div className="planning-context">{semesterSelector}</div><p className="planning-empty">{admin ? "Cadastre um semestre para iniciar o planejamento." : "Nenhuma turma atribuída para planejar."}</p></>}
       {semester && <SemesterPlan key={semesterId} semester={semester} user={user} reloadAgenda={reloadAgenda} onOpen={onOpen} semesterSelector={semesterSelector} closeGuard={guard}
         focusProposal={focusProposal?.semesterId === semester.id ? focusProposal : undefined} onFocusHandled={onFocusHandled}
         focusReview={focusReview?.semesterId === semester.id ? focusReview : undefined} onReviewHandled={onReviewHandled} />}

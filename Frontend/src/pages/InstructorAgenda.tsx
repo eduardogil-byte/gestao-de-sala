@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { api } from "../lib/api";
 import { useData } from "../lib/data";
 import { agendaErrorMessage, loadInstructorPeriodAgenda, loadSemesterAgenda, teacherActivities } from "../lib/instructorAgenda";
@@ -146,6 +145,7 @@ export function InstructorAgenda({ user, initialTeacherId, onOpenRelated, onChan
   const semester = data.semesters.find((s) => String(s.id) === semesterId);
   const today = localDate(new Date());
   const currentSemester = data.semesters.find(entry => entry.startDate <= today && today <= entry.endDate);
+  const chronologicalSemesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id);
   const unfilteredPeriod = !semesterView && semesterId === "" ? period(view, anchor) : null;
   const rangeStart = unfilteredPeriod?.from;
   const rangeEnd = unfilteredPeriod?.to;
@@ -206,8 +206,8 @@ export function InstructorAgenda({ user, initialTeacherId, onOpenRelated, onChan
     if (selectedSemester) setAnchor(selectedSemester.startDate);
   }
   function adjacentSemester(direction: number) {
-    const index = data.semesters.findIndex(item => item.id === semester?.id);
-    return data.semesters[index - direction];
+    const index = chronologicalSemesters.findIndex(item => item.id === semester?.id);
+    return chronologicalSemesters[index + direction];
   }
   function navigate(direction: number) {
     if (view === "semester" && semester) {
@@ -288,32 +288,12 @@ export function InstructorAgenda({ user, initialTeacherId, onOpenRelated, onChan
           </div>
         </div>
       </div>
-      {admin && !semesterView ? <div role="group" aria-label="Filtros" className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-        <div className="col-span-2 min-w-0 sm:col-span-1">{instructorFilter}</div>
+      <div role="group" aria-label="Filtros" className={`grid items-start gap-3 ${admin && !semesterView ? "sm:grid-cols-3" : admin || !semesterView ? "sm:grid-cols-2" : "sm:w-fit"}`}>
+        {admin && instructorFilter}
+        {!admin && !semesterView && semesterFilter}
         {shiftFilter}
-        <details className="group pt-[1.625rem]" onToggle={event => {
-          if (event.currentTarget.open) event.currentTarget.querySelector("select")?.focus();
-        }} onBlur={event => {
-          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-        }} onKeyDown={event => {
-          if (event.key === "Escape" && event.currentTarget.open) {
-            event.stopPropagation();
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector("summary")?.focus();
-          }
-        }}>
-          <summary className="btn-secondary w-full cursor-pointer list-none sm:w-auto [&::-webkit-details-marker]:hidden">
-            <SlidersHorizontal size={17} aria-hidden="true" />Mais filtros
-            <ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" />
-          </summary>
-          <div className="absolute right-3 z-20 mt-2 w-[calc(100%-1.5rem)] rounded-panel border border-line bg-surface p-3 shadow-soft sm:w-72">
-            {semesterFilter}
-          </div>
-        </details>
-      </div> : <div role="group" aria-label="Filtros" className={`grid items-start gap-3 ${admin || !semesterView ? "sm:grid-cols-2" : "sm:w-fit"}`}>
-        {admin ? instructorFilter : !semesterView && semesterFilter}
-        {shiftFilter}
-      </div>}
+        {admin && !semesterView && semesterFilter}
+      </div>
     </Card>
     {catalogError && <Notice message={"Não foi possível carregar os cadastros: " + catalogError} />}
     {!catalogLoading && !catalogError && !semester && semesterView && <Notice message="Selecione um semestre cadastrado para consultar a agenda." />}

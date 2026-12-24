@@ -40,6 +40,7 @@ public static partial class ApiEndpoints
                 .Select(u => new { u.Id, u.DisplayName }).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
             return Results.Ok(changes.Select(c => new { c.Id, c.RoomOccupationId, c.ChangedById,
                 ActorName = names.GetValueOrDefault(c.ChangedById, "Usuário"), c.Action, c.Details,
+                c.FromRoomId, c.FromStartsAt, c.FromEndsAt, c.ToRoomId, c.ToStartsAt, c.ToEndsAt,
                 CanUndo = current.IsInRole("Admin") && occ.CancelledAtUtc is null &&
                     c.Id == reference?.Id && c.FromRoomId is not null &&
                     (latest?.Action is "Remanejada" or "Refeita") &&

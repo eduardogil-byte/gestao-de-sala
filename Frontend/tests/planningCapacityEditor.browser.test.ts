@@ -143,6 +143,9 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
     await evaluate("document.querySelector('.planning-review-capability > .course-secondary').click()");
     await waitFor("!!document.querySelector('[role=dialog]')");
     await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent.includes('Sala B')).click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+    assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('Sala B')"), false);
+    await evaluate("adminTest.click('Usar esta sala')");
     await waitFor("!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('Sala B')"), true);
     await evaluate("document.querySelector('.planning-review-capability-summary').click()");

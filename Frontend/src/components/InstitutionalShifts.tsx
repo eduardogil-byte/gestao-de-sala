@@ -94,7 +94,7 @@ export function InstitutionalShifts() {
           <section className="space-y-3 rounded-panel border border-line bg-canvas p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0"><h3 className="text-sm font-semibold text-ink">Horas pedagógicas por encontro</h3>
-                <p className="mt-1 font-medium tabular-nums text-ink">{(shift.pedagogicalHours ?? 4).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} h{shift.pedagogicalHours == null && <span className="text-sm font-normal text-muted-ink"> (padrão do planejamento)</span>}</p>
+                <p className="mt-1 font-medium tabular-nums text-ink">{(shift.pedagogicalHours ?? 4).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} h</p>
               </div>
               {!editing && <button ref={editHoursButton} type="button" className="btn-quiet" aria-label="Alterar horas pedagógicas" onClick={() => beginEditing("hours")}>Alterar</button>}
             </div>

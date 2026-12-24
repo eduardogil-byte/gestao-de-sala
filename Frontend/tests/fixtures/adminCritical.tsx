@@ -23,7 +23,7 @@ const api = {
       "/api/software": [{ id: 1, name: "CAD" }],
       "/api/teachers": [{ id: "t0", displayName: "Docente sintético", email: "" }],
       "/api/classes": [{ id: 20, semesterId: 1, name: "Turma sintética", students: 20 }],
-      "/api/assignments": [{ id: 30, semesterId: 1, classGroupId: 20, teacherId: "t0", curricularUnitId: 40,
+      "/api/assignments": [{ id: 30, semesterId: 1, classGroupId: 20, teacherId: role === "Admin" ? "t0" : user.id, curricularUnitId: 40,
         disciplineName: "UC sintética", endedAtUtc: null }],
       "/api/shifts": [{ id: 1, name: "Manhã", startsAt: "08:00:00", endsAt: "12:00:00" }],
       "/api/rooms": [{ id: 10, code: "LAB-10", name: "Laboratório sintético", location: "Bloco A", kind: "Laboratorio", seats: 30, desks: 30,

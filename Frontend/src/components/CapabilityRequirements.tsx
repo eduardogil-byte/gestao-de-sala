@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { post, put, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { resultMessage } from "../lib/utils";
-import { Busy, Checkbox, Field, Modal, Notice, SearchableSelect, SubmitButton, useUnsavedChanges } from "./UI";
+import { Busy, Field, Modal, Notice, SubmitButton, useUnsavedChanges } from "./UI";
 import { InfoTooltip } from "./InfoTooltip";
+import { SearchCombobox } from "./SearchCombobox";
 import type { ResourceCatalogItem } from "../types";
 
 type Requirements = {
@@ -26,6 +27,7 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [resourceCatalog, setResourceCatalog] = useState<ResourceCatalogItem[]>([]);
+  const [picker, setPicker] = useState<"resource" | "software" | null>(null);
   const mounted = useRef(false);
   const [saved, setSaved] = useState("");
   const formId = useId();
@@ -57,9 +59,30 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
     try {
       if (registered) await put(`${path}/environment-requirements`, draft);
       else await post(`${path}/environment-requirements`, draft);
-      if (mounted.current) { setRegistered(true); setSaved(JSON.stringify(draft)); setSuccess("Requisitos técnicos salvos."); }
+      if (mounted.current) {
+        if (onClose) onClose();
+        else { setRegistered(true); setSaved(JSON.stringify(draft)); setSuccess("Requisitos técnicos salvos."); }
+      }
     } catch (cause) { if (mounted.current) setError(resultMessage(cause)); }
     finally { if (mounted.current) setBusy(false); }
+  }
+  const availableResources = resourceCatalog.filter(item => item.active && !draft?.resources.some(row => row.resourceCatalogItemId === item.id));
+  const availableSoftware = data.software.filter(item => !draft?.software.some(row => row.softwareId === item.id));
+  const pickerOptions = picker === "resource"
+    ? availableResources.map(item => ({ id: String(item.id), displayName: item.name + " — " + item.category }))
+    : availableSoftware.map(item => ({ id: String(item.id), displayName: item.name }));
+  const pickerName = picker === "resource" ? "recurso" : "software";
+  function addRequirement(id: string) {
+    if (!draft || busy) return;
+    if (picker === "resource") {
+      const item = availableResources.find(candidate => candidate.id === Number(id));
+      if (!item) return;
+      setDraft({ ...draft, resources: [...draft.resources, { resourceCatalogItemId: item.id, name: item.name, type: item.category, quantity: 1, critical: false }] });
+    } else {
+      if (!availableSoftware.some(item => item.id === Number(id))) return;
+      setDraft({ ...draft, software: [...draft.software, { softwareId: Number(id), requiredLicenses: null, critical: true }] });
+    }
+    setPicker(null);
   }
   const actions = <>
     {onClose && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void requestClose()}>{admin ? "Cancelar" : "Fechar"}</button>}
@@ -75,16 +98,18 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
       <section><h3 className="font-semibold text-ink mb-2">Ambiente e computadores</h3>
         <dl className="grid gap-3 sm:grid-cols-2 text-sm">
           <div><dt className="muted">Tipo de ambiente</dt><dd>{({ Comum: "Sala comum", Laboratorio: "Laboratório", Hibrida: "Híbrida", Oficina: "Oficina" } as Record<string, string>)[draft.roomKind ?? ""] ?? "Sem exigência de tipo"}</dd></div>
-          <div><dt className="muted">Computadores</dt><dd>{draft.requiredComputers ?? "Sem quantidade exigida"}{draft.computersCritical && " · Crítico"}</dd></div>
+          <div><dt className="muted">Computadores</dt><dd>{draft.requiredComputers ?? "Sem quantidade exigida"}</dd></div>
           {draft.minRamGb !== null && <div><dt className="muted">RAM mínima por computador</dt><dd>{draft.minRamGb} GB</dd></div>}
-          <div><dt className="muted">Projetor</dt><dd>{draft.requiresProjector ? "Obrigatório" : "Sem exigência"}</dd></div>
         </dl>
       </section>
       <section><h3 className="font-semibold text-ink mb-2">Recursos</h3>
-        {draft.resources.length === 0 ? <p className="muted">Nenhum recurso específico.</p> : <ul className="space-y-2 text-sm">{draft.resources.map((row, index) => <li key={index} className="break-words">{row.name}: {row.quantity} · {row.type}{row.critical && " · Crítico"}</li>)}</ul>}
+        {!draft.resources.length && !draft.requiresProjector ? <p className="muted">Nenhum recurso específico.</p> : <ul className="space-y-2 text-sm">
+          {draft.requiresProjector && <li>Projetor — 1</li>}
+          {draft.resources.map((row, index) => <li key={index} className="break-words">{row.name} — {row.quantity}<span className="block text-xs text-muted-ink">{row.type}</span></li>)}
+        </ul>}
       </section>
       <section><h3 className="font-semibold text-ink mb-2">Softwares</h3>
-        {draft.software.length === 0 ? <p className="muted">Nenhum software exigido.</p> : <ul className="space-y-2 text-sm">{draft.software.map((row) => <li key={row.softwareId}>{data.software.find((item) => item.id === row.softwareId)?.name ?? `Software ${row.softwareId}`}{row.requiredLicenses !== null && ` · ${row.requiredLicenses} licenças`}{row.critical && " · Crítico"}</li>)}</ul>}
+        {draft.software.length === 0 ? <p className="muted">Nenhum software exigido.</p> : <ul className="space-y-2 text-sm">{draft.software.map((row) => <li key={row.softwareId}>{data.software.find((item) => item.id === row.softwareId)?.name ?? `Software ${row.softwareId}`}{row.requiredLicenses !== null && ` · ${row.requiredLicenses} licenças`}</li>)}</ul>}
       </section>
     </div>}
     {draft && admin && <>
@@ -100,44 +125,37 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
           <Field label="RAM mínima por computador (GB, opcional)"><input className="field" type="number" min={1} max={4096}
             value={draft.minRamGb ?? ""} onChange={(e) => setDraft({ ...draft, minRamGb: optionalNumber(e.target.value) })} /></Field>
         </div>
-        <Checkbox label="Projetor obrigatório" checked={draft.requiresProjector} onChange={(requiresProjector) => setDraft({ ...draft, requiresProjector })} />
-        <Checkbox label="Computadores são requisito crítico" checked={draft.computersCritical} onChange={(computersCritical) => setDraft({ ...draft, computersCritical })} />
-        <h3 className="font-semibold text-ink border-t border-line pt-4">Recursos exigidos</h3>
-        {draft.resources.length > 0 && <div className="w-full overflow-hidden rounded-panel border border-line">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+          <h3 className="font-semibold text-ink">Recursos exigidos</h3>
+          <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={draft.resources.length >= 100} onClick={() => setPicker("resource")}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>
+        </div>
+        {(draft.resources.length > 0 || draft.requiresProjector) && <div className="w-full overflow-hidden rounded-panel border border-line">
           <table className="w-full table-fixed text-left text-sm text-ink" aria-label="Recursos exigidos">
-            <thead className="bg-canvas"><tr className="border-b border-line"><th scope="col" className="p-3 font-semibold">Recurso</th><th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Quantidade</th><th scope="col" className="w-16 px-1 py-3 text-center font-semibold">Crítico</th><th scope="col" className="w-12 px-0 py-3"><span className="sr-only">Ações</span></th></tr></thead>
-            <tbody className="divide-y divide-line bg-surface">{draft.resources.map((resource, index) => {
-          const change = (patch: Partial<typeof resource>) => setDraft({ ...draft, resources: draft.resources.map((row, i) => i === index ? { ...row, ...patch } : row) });
+            <thead className="bg-canvas"><tr className="border-b border-line"><th scope="col" className="p-3 font-semibold">Recurso</th><th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Quantidade</th><th scope="col" className="w-12 px-0 py-3"><span className="sr-only">Ações</span></th></tr></thead>
+            <tbody className="divide-y divide-line bg-surface">
+          {draft.requiresProjector && <tr><th scope="row" className="p-3 font-medium">Projetor</th><td className="px-2 py-3">1</td>
+            <td className="py-3"><button type="button" className="btn-quiet min-h-11 min-w-11 text-[var(--color-remove-ink)]" aria-label="Remover requisito de projetor" onClick={() => setDraft({ ...draft, requiresProjector: false })}><Trash2 size={18} aria-hidden="true" /></button></td></tr>}
+          {draft.resources.map((resource, index) => {
+          const catalogItem = resourceCatalog.find(item => item.id === resource.resourceCatalogItemId);
           return <tr key={index}>
-            <td className="min-w-0 p-3 space-y-2">
-              <label className="block"><span className="sr-only">Recurso do catálogo</span><select aria-label={`Recurso do catálogo ${index + 1}`} className="field w-full min-w-0" required={!resource.name} value={resource.resourceCatalogItemId ?? ""} onChange={(e) => {
-                const item = resourceCatalog.find((candidate) => candidate.id === Number(e.target.value));
-                if (item) change({ resourceCatalogItemId: item.id, name: item.name, type: item.category });
-              }}><option value="">{!resource.resourceCatalogItemId && resource.name ? `${resource.name} · ${resource.type} (legado)` : "Selecione"}</option>
-                {resourceCatalog.filter((item) => item.active || item.id === resource.resourceCatalogItemId).map((item) =>
-                  <option key={item.id} value={item.id}>{item.name} · {item.category}{item.active ? "" : " (inativo)"}</option>)}</select></label>
-            </td>
-            <td className="px-2 py-3"><input aria-label={`Quantidade exigida de ${resource.name || `recurso ${index + 1}`}`} className="field min-h-11 w-full" required type="number" min={1} max={100000} step={1} value={resource.quantity || ""} onChange={(e) => change({ quantity: Number(e.target.value) })} /></td>
-            <td className="px-1 py-3 text-center"><label className="inline-flex min-h-11 min-w-11 items-center justify-center"><input type="checkbox" className="h-5 w-5" aria-label={`Recurso crítico: ${resource.name || index + 1}`} checked={resource.critical} onChange={event => change({ critical: event.target.checked })} /></label></td>
+            <th scope="row" className="break-words p-3 font-medium">{catalogItem?.name ?? resource.name}
+              <span className="block text-xs font-normal text-muted-ink">{catalogItem?.category ?? resource.type}</span></th>
+            <td className="px-2 py-3"><input aria-label={`Quantidade exigida de ${catalogItem?.name ?? resource.name}`} className="field min-h-11 w-full" required type="number" min={1} max={100000} step={1} value={resource.quantity || ""}
+              onChange={event => setDraft({ ...draft, resources: draft.resources.map((row, i) => i === index ? { ...row, quantity: Number(event.target.value) } : row) })} /></td>
             <td className="py-3"><button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover requisito de recurso ${index + 1}`} onClick={() => setDraft((current) => current && ({ ...current, resources: current.resources.filter((_, i) => i !== index) }))}><Trash2 size={18} aria-hidden="true" /></button></td>
           </tr>;
         })}</tbody></table></div>}
-        <SearchableSelect label="Adicionar recurso do catálogo" value="" disabled={draft.resources.length >= 100} onChange={value => {
-          const item = resourceCatalog.find(candidate => candidate.id === Number(value));
-          if (item) setDraft({ ...draft, resources: [...draft.resources, { resourceCatalogItemId: item.id, name: item.name, type: item.category, quantity: 1, critical: false }] });
-        }} options={[{ value: "", label: "Selecione" }, ...resourceCatalog.filter(item => item.active && !draft.resources.some(row => row.resourceCatalogItemId === item.id)).map(item => ({ value: String(item.id), label: `${item.name} · ${item.category}` }))]} />
-        <h3 className="font-semibold text-ink border-t border-line pt-4">Softwares exigidos</h3>
-        {admin && <SearchableSelect label="Adicionar software exigido" value="" onChange={value => {
-          if (value) setDraft({ ...draft, software: [...draft.software, { softwareId: Number(value), requiredLicenses: null, critical: true }] });
-        }} options={[{ value: "", label: "Selecione" }, ...data.software.filter(s => !draft.software.some(row => row.softwareId === s.id)).map(s => ({ value: String(s.id), label: s.name }))]} />}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+          <h3 className="font-semibold text-ink">Softwares exigidos</h3>
+          <button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setPicker("software")}><Plus size={16} aria-hidden="true" />Adicionar software</button>
+        </div>
         {draft.software.length > 0 && <div className="w-full overflow-hidden rounded-panel border border-line">
           <table className="w-full table-fixed text-left text-sm text-ink" aria-label="Softwares exigidos">
-            <thead className="bg-canvas"><tr className="border-b border-line"><th scope="col" className="p-3 font-semibold">Software</th><th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Licenças <span className="block text-xs font-normal text-muted-ink">Opcional</span></th><th scope="col" className="w-16 px-1 py-3 text-center font-semibold">Crítico</th><th scope="col" className="w-12 py-3"><span className="sr-only">Ações</span></th></tr></thead>
+            <thead className="bg-canvas"><tr className="border-b border-line"><th scope="col" className="p-3 font-semibold">Software</th><th scope="col" className="w-24 px-2 py-3 font-semibold sm:w-32">Licenças <span className="block text-xs font-normal text-muted-ink">Opcional</span></th><th scope="col" className="w-12 py-3"><span className="sr-only">Ações</span></th></tr></thead>
             <tbody className="divide-y divide-line bg-surface">{draft.software.map((software) => <tr key={software.softwareId}>
               <th scope="row" className="break-words p-3 font-medium">{data.software.find((s) => s.id === software.softwareId)?.name ?? `Software ${software.softwareId}`}</th>
               <td className="px-2 py-3"><label className="block"><span className="sr-only">Licenças necessárias (opcional)</span><input aria-label={`Licenças necessárias de ${data.software.find((s) => s.id === software.softwareId)?.name ?? software.softwareId} (opcional)`} className="field min-h-11 w-full" type="number" min={1} max={1000} step={1} value={software.requiredLicenses ?? ""}
                 onChange={(e) => setDraft({ ...draft, software: draft.software.map((row) => row.softwareId === software.softwareId ? { ...row, requiredLicenses: optionalNumber(e.target.value) } : row) })} /></label></td>
-              <td className="px-1 py-3 text-center"><label className="inline-flex min-h-11 min-w-11 items-center justify-center"><input type="checkbox" className="h-5 w-5" aria-label={`Software crítico: ${data.software.find((s) => s.id === software.softwareId)?.name ?? software.softwareId}`} checked={software.critical} onChange={event => setDraft({ ...draft, software: draft.software.map(row => row.softwareId === software.softwareId ? { ...row, critical: event.target.checked } : row) })} /></label></td>
               <td className="py-3"><button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover requisito de software ${data.software.find((s) => s.id === software.softwareId)?.name ?? software.softwareId}`} onClick={() => setDraft((current) => current && ({ ...current, software: current.software.filter((row) => row.softwareId !== software.softwareId) }))}><Trash2 size={18} aria-hidden="true" /></button></td>
             </tr>)}</tbody>
           </table>
@@ -146,5 +164,14 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
     </>}
     {!onClose && actions}
   </form>;
-  return onClose ? <Modal title={title} onClose={() => void requestClose()} width="max-w-3xl" footer={actions}>{content}</Modal> : content;
+  return <>
+    {onClose ? <Modal title={title} onClose={() => void requestClose()} width="max-w-3xl" footer={actions}>{content}</Modal> : content}
+    {picker && <Modal title={"Adicionar " + pickerName} width="max-w-lg" onClose={() => setPicker(null)}
+      footer={<button type="button" className="btn-secondary" onClick={() => setPicker(null)}>Cancelar</button>}>
+      {pickerOptions.length ? <div className="min-h-[18rem]">
+        <SearchCombobox label={"Buscar " + pickerName} placeholder={"Nome do " + pickerName} showAllOnFocus inlineResults
+          options={pickerOptions} value="" onChange={addRequirement} clearLabel="Limpar busca" resultsLabel="Itens do catálogo" emptyMessage="Nenhum item encontrado." />
+      </div> : <p className="muted">Nenhum outro item disponível no catálogo.</p>}
+    </Modal>}
+  </>;
 }

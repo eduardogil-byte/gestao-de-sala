@@ -33,12 +33,17 @@ const occupation = { id: 5, roomId: 10, roomName: room.name, date: "2027-03-01",
 
 function Content({ mode, role }: { mode: string; role: string }) {
   const { refresh } = useData();
+  const [requirementsOpen, setRequirementsOpen] = React.useState(true);
   const user = { id: role === "Admin" ? "admin" : "t0", displayName: role, email: "", roles: [role] };
   return <main className="app-workspace p-4 max-w-5xl mx-auto"><button className="btn-secondary" aria-label="Atualizar dados" onClick={() => void refresh()}>Atualizar dados</button>
     {mode === "dashboard" ? <ManagerDashboard admin={role === "Admin"} onTimeline={() => {}} onOpportunity={() => {}} onExport={() => {}} /> :
       mode === "dashboard-full" ? <Dashboard user={user} occupations={[occupation]} navigate={() => {}} openTimeline={() => {}} openOpportunity={() => {}} onExport={() => {}} unread={0} /> :
       mode === "bookings" ? <Bookings user={user} reloadAgenda={async () => {}} /> :
       mode === "requirements" ? <CapabilityRequirements path="/courses/1/modules/2/curricular-units/3/capabilities/4" admin={role === "Admin"} /> :
+      mode === "requirements-dialog" ? <>
+        <button type="button" onClick={() => setRequirementsOpen(true)}>Requisitos da capacidade</button>
+        {requirementsOpen && <CapabilityRequirements path="/courses/1/modules/2/curricular-units/3/capabilities/4" admin={role === "Admin"} onClose={() => setRequirementsOpen(false)} />}
+      </> :
       mode === "catalog" ? <PedagogicalCatalog user={user} /> :
       mode === "academic" ? <Academic user={user} /> :
       mode === "schedules" ? <Schedules user={user} reloadAgenda={async () => {}} /> :

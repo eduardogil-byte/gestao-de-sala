@@ -178,11 +178,10 @@ test("agenda sugere instrutores ao digitar e apresenta turma e UC nos dois temas
     await evaluate("adminTest.reset('instructor', 'Admin', {'/api/shifts': [{id:1,name:'Manhã',startsAt:'08:00:00',endsAt:'12:00:00'},{id:2,name:'Tarde',startsAt:'13:00:00',endsAt:'17:00:00'}]})");
     await waitFor("!!document.querySelector('[role=combobox]')");
     await waitFor("document.querySelectorAll('.instructor-schedule-group').length === 14");
-    const filters = "document.querySelector('[aria-label=Filtros] details')";
-    assert.equal(await evaluate(`${filters}.open`), false);
-    await evaluate(`${filters}.querySelector('summary').click()`);
-    await waitFor(`${filters}.open && ${filters}.querySelector('select').getClientRects().length > 0`);
-    await evaluate(`${filters}.querySelector('summary').click()`);
+    const filters = "document.querySelector('[aria-label=Filtros]')";
+    assert.deepEqual(await evaluate(`[...${filters}.querySelectorAll('label > span:first-child')].map(label => label.textContent)`),
+      ['Instrutor', 'Turno', 'Semestre']);
+    assert.equal(await evaluate(`${filters}.querySelectorAll('details').length`), 0);
     assert.equal(await evaluate("/Carga horária|Carga semanal|Carga semestral/.test(document.body.innerText)"), false);
     assert.equal(await evaluate("document.querySelector('.instructor-schedule-group').textContent.includes('Turma sintética') && document.querySelector('.instructor-schedule-group').textContent.includes('Laboratório sintético')"), true);
     assert.equal(await evaluate("document.body.innerText.includes('Consulte semana, mês ou semestre mantendo')"), false);
