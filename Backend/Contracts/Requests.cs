@@ -50,7 +50,7 @@ public record BookingCreate(int? ClassGroupId, DateTime StartsAt, DateTime EndsA
     int StudentsPerComputer = 1, int? RecurringEadWeekday = null,
     int? CurricularUnitId = null, int? CurricularCapabilityId = null, string? TeacherId = null,
     bool TurnExceptionConfirmed = false, bool? NoSpecialRequirements = null,
-    List<BookingResourceInput>? Resources = null);
+    List<BookingResourceInput>? Resources = null, ActivityRequirements? RequirementOverrides = null);
 public record BookingResourceInput(int ResourceCatalogItemId, int Quantity);
 public record BookingUpdate(BookingCreate Booking, string Version);
 public record ConfirmBooking(int RoomId, bool ConfirmPartial = false, bool ReplaceOwnClassBooking = false,

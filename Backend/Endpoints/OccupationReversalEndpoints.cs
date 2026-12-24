@@ -12,7 +12,7 @@ namespace SalaGest.Api.Endpoints;
 public static partial class ApiEndpoints
 {
     private sealed record ReversalConfirm(bool Confirm, int ExpectedRoomId,
-        DateTime ExpectedStartsAt, DateTime ExpectedEndsAt, int ExpectedLastChangeId);
+        DateTime ExpectedStartsAt, DateTime ExpectedEndsAt, int ExpectedLastChangeId, List<string>? AcceptedTechnicalReasons = null);
 
     private static void MapOccupationReversals(RouteGroupBuilder api)
     {
@@ -27,7 +27,7 @@ public static partial class ApiEndpoints
             return Results.Ok(new { Action = action, OccupationId = id, ReferenceChangeId = changeId,
                 ExpectedLastChangeId = state.Latest!.Id, assessment.Origin, assessment.Destination,
                 assessment.Allowed, assessment.Blocks, assessment.Warnings,
-                assessment.TechnicalClassification, assessment.TechnicalFindings,
+                assessment.TechnicalClassification, assessment.TechnicalFindings, assessment.TechnicalReasons,
                 assessment.AffectedOccupationIds });
         }).RequireAuthorization("Admin");
 
@@ -50,6 +50,8 @@ public static partial class ApiEndpoints
                 var assessment = await AssessMove(db, occupation, state.Target!);
                 if (!assessment.Allowed)
                     return Results.Conflict(new { Error = "O destino não atende às regras atuais", assessment.Blocks });
+                if (!assessment.TechnicalReasons.SequenceEqual(input.AcceptedTechnicalReasons ?? [], StringComparer.Ordinal))
+                    return Results.Conflict(new { Error = "Confira e aceite os avisos técnicos atuais.", assessment.TechnicalReasons });
                 occupation.RoomId = assessment.Destination.RoomId;
                 occupation.StartsAt = assessment.Destination.StartsAt;
                 occupation.EndsAt = assessment.Destination.EndsAt;
@@ -64,7 +66,8 @@ public static partial class ApiEndpoints
                     ToStartsAt = assessment.Destination.StartsAt, ToEndsAt = assessment.Destination.EndsAt,
                     Details = $"Movimentação {changeId} {(undo ? "desfeita" : "refeita")}: " +
                         $"{assessment.Origin.RoomName} → {assessment.Destination.RoomName} " +
-                        $"({assessment.Destination.StartsAt:dd/MM/yyyy HH:mm})"
+                        $"({assessment.Destination.StartsAt:dd/MM/yyyy HH:mm})" +
+                        (assessment.TechnicalReasons.Count > 0 ? $"; Avisos aceitos: {string.Join("; ", assessment.TechnicalReasons)}" : "")
                 });
                 if (occupation.TeacherId is string teacherId)
                     AuditTrail.Notify(db, teacherId, UserId(current),

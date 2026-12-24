@@ -529,7 +529,7 @@ public static partial class ApiEndpoints
     private static async Task<List<(OccupationMovePreview Preview, bool Available)>> AssessMoves(AppDbContext db,
         RoomOccupation occupation, DateOnly date, int shiftId, IReadOnlyList<(int Id, Room? Room)> rooms,
         IReadOnlyCollection<int>? exceptOccupationIds = null, bool allowUnchanged = false, bool includeOccupantDetails = true,
-        bool allowTechnicalAcceptance = true)
+        bool allowTechnicalAcceptance = true, bool roomOnly = false)
     {
         var blocks = new List<string>();
         var warnings = new List<string>();
@@ -540,10 +540,10 @@ public static partial class ApiEndpoints
         var origin = new OccupationMoveSlot(occupation.RoomId, sourceRoom?.Name ?? "Ambiente não encontrado",
             DateOnly.FromDateTime(occupation.StartsAt), sourceShift?.Id, sourceShift?.Name,
             occupation.StartsAt, occupation.EndsAt);
-        var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
-        if (shift is null) blocks.Add("Turno de destino não encontrado");
+        var shift = roomOnly ? sourceShift : await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
+        if (!roomOnly && shift is null) blocks.Add("Turno de destino não encontrado");
         if (date == DateOnly.MinValue) blocks.Add("Data de destino inválida");
-        if (sourceShift is null) blocks.Add("A ocupação original não corresponde a um turno cadastrado");
+        if (!roomOnly && sourceShift is null) blocks.Add("A ocupação original não corresponde a um turno cadastrado");
         if (occupation.Kind == OccupationKind.Bloqueio) blocks.Add("Bloqueios não podem ser remanejados");
         var startsAt = shift is null ? occupation.StartsAt : date.ToDateTime(shift.StartsAt);
         var endsAt = shift is null ? occupation.EndsAt : date.ToDateTime(shift.EndsAt);
@@ -656,7 +656,7 @@ public static partial class ApiEndpoints
             planProposal is not null ? Need(planProposal.Assignment) :
             classGroup is not null ? new RoomNeed(Math.Max(1, classGroup.Students), false,
                 false, false, HardwareTier.Basico, Array.Empty<int>(), 0, false) : null;
-        var conflicts = shift is not null && date != DateOnly.MinValue
+        var conflicts = (roomOnly || shift is not null) && date != DateOnly.MinValue
             ? await ReservationRules.ConflictsAsync(db, rooms.Where(r => r.Room is not null).Select(r => r.Id).ToArray(),
                 startsAt, endsAt, occupation.TeacherId, occupation.ClassGroupId, occupation.Id, exceptOccupationIds)
             : new Dictionary<int, string>();
@@ -687,7 +687,7 @@ public static partial class ApiEndpoints
                     technical.AddRange(assessment.Findings);
                     if (allowTechnicalAcceptance)
                     {
-                        var reasons = BookingTechnicalException.Pedagogical(requirement, room, assessment, requestNeed);
+                        var reasons = BookingTechnicalException.Pedagogical(pedagogicalRequest.RequirementOverrides is null ? requirement : null, room, assessment, requestNeed);
                         if (classification != "Compatible" && reasons is null)
                             roomBlocks.Add("A sala não atende aos requisitos técnicos da atividade.");
                         else

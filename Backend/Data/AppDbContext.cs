@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using SalaGest.Api.Models;
+using System.Text.Json;
 
 namespace SalaGest.Api.Data;
 
@@ -180,6 +181,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<BookingRequest>().HasOne(x => x.CurricularUnit).WithMany()
             .HasForeignKey(x => x.CurricularUnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<BookingRequest>().Property(x => x.Revision).IsConcurrencyToken();
+        b.Entity<BookingRequest>().Property(x => x.RequirementOverrides).HasConversion(
+            value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<ActivityRequirements>(json, (JsonSerializerOptions?)null));
+        b.Entity<PlanProposal>().Property(x => x.RequirementOverrides).HasConversion(
+            value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<ActivityRequirements>(json, (JsonSerializerOptions?)null));
         b.Entity<BookingRequest>().HasOne(x => x.CurricularCapability).WithMany()
             .HasForeignKey(x => x.CurricularCapabilityId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<AssignmentSoftware>().HasKey(x => new { x.TeachingAssignmentId, x.SoftwareId });

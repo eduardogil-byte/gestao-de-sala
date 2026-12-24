@@ -250,6 +250,34 @@ public sealed class OccupationMoveTests
     }
 
     [Fact]
+    public async Task UndoRequiresCurrentTechnicalWarningsBeforeReturningToOrigin()
+    {
+        await using var host = await Host.CreateAsync();
+        var id = host.RecurringFirstId;
+        var move = await host.Preview(id, host.RoomBId, new(2027, 3, 1), host.MorningId);
+        (await host.Confirm(id, move, host.RoomBId, new(2027, 3, 1), host.MorningId)).EnsureSuccessStatusCode();
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var change = await db.OccupationChanges.SingleAsync(c => c.RoomOccupationId == id);
+        var origin = await db.Rooms.FindAsync(host.RoomAId);
+        origin!.Seats = 1;
+        await db.SaveChangesAsync();
+        var path = $"/api/occupations/{id}/moves/{change.Id}/undo";
+        var undo = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(path + "/preview");
+        Assert.True(undo.GetProperty("technicalReasons").GetArrayLength() > 0);
+        Assert.Equal(HttpStatusCode.Conflict, (await Reverse(host, id, change.Id, "undo", undo)).StatusCode);
+        await host.AssertOccupation(id, host.RoomBId, new(2027, 3, 1, 8, 0, 0));
+        var response = await host.Client.PostAsJsonAsync(path, new
+        {
+            confirm = true, expectedLastChangeId = change.Id, expectedRoomId = host.RoomBId,
+            expectedStartsAt = change.ToStartsAt, expectedEndsAt = change.ToEndsAt,
+            acceptedTechnicalReasons = undo.GetProperty("technicalReasons")
+        });
+        response.EnsureSuccessStatusCode();
+        Assert.Contains("Avisos aceitos", (await db.OccupationChanges.SingleAsync(c => c.Action == "Desfeita")).Details);
+    }
+
+    [Fact]
     public async Task UndoRedoPreserveOccurrenceAndHistoryAndRejectDuplicateConfirmation()
     {
         await using var host = await Host.CreateAsync();

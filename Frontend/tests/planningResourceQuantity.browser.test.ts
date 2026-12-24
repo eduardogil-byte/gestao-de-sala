@@ -21,6 +21,8 @@ test("recursos da capacidade permitem editar quantidade sem sair da tabela", { s
     await evaluate("adminTest.click('Criar planejamento')");
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: 'Turma', unitName: 'UC',
       plannedHours: 8, weekday: null, isEad: false, capabilities: [{ id: 40, description: 'Capacidade', requiredHours: 4,
+        inheritedNeeds: { roomKind: "Laboratorio", requiresProjector: true, requiredComputers: 20, minRamGb: 16,
+          resources: [], software: [{ softwareId: 99, requiredLicenses: 5 }] },
         resources: [{ resourceCatalogItemId: 1, quantity: 2 }] }] }]);
     await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Continuar' && !b.disabled)");
     await evaluate("adminTest.click('Continuar')");
@@ -28,6 +30,14 @@ test("recursos da capacidade permitem editar quantidade sem sair da tabela", { s
     await waitFor("!!document.querySelector('.planning-capability-resources > summary')");
     await evaluate("document.querySelector('.planning-capability-resources > summary').click()");
     await waitFor("!!document.querySelector('.planning-capability-modal table input')");
+    const computers = "document.querySelector('.planning-capability-modal input[max=\\\"100000\\\"]:not(table input)')";
+    assert.equal(await evaluate(computers + ".value"), "20");
+    await evaluate(`(() => {
+      const count = ${computers};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(count, '10');
+      count.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('[aria-label="Remover Software #99"]').click();
+    })()`);
     for (const theme of ['light', 'dark']) for (const width of [375, 1280]) {
       await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
@@ -51,6 +61,8 @@ test("recursos da capacidade permitem editar quantidade sem sair da tabela", { s
     await waitFor("!!document.querySelector('.planning-capability-resources > summary')");
     await evaluate("document.querySelector('.planning-capability-resources > summary').click()");
     assert.equal(await evaluate("document.querySelector('.planning-capability-modal table input').value"), '5');
+    assert.equal(await evaluate(computers + ".value"), "10");
+    assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Remover Software #99\"]')"), false);
     await quantity('9');
     await evaluate("adminTest.click('Cancelar')");
     await waitFor("!document.querySelector('[role=dialog]')");

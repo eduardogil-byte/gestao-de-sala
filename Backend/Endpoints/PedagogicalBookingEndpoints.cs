@@ -27,6 +27,7 @@ public static partial class ApiEndpoints
 
     private static async Task ApplyAssignmentNeeds(AppDbContext db, BookingRequest booking)
     {
+        if (booking.RequirementOverrides is not null) return;
         var assignments = await db.Assignments.AsNoTracking().Include(a => a.Software)
             .Where(a => a.TeacherId == booking.TeacherId && a.ClassGroupId == booking.ClassGroupId &&
                 a.CurricularUnitId == booking.CurricularUnitId && a.EndedAtUtc == null).ToListAsync();
@@ -45,10 +46,51 @@ public static partial class ApiEndpoints
         CapabilityEnvironmentRequirement? requirement, Room room, DateOnly date, RoomNeed need,
         IReadOnlyList<CurricularUnitResourceRequirement> resources, IReadOnlyDictionary<int, string> softwareNames)
     {
+        if (booking.RequirementOverrides is { } selected)
+        {
+            var effective = new CapabilityEnvironmentRequirement
+            {
+                RoomKind = selected.RoomKind,
+                RequiredComputers = selected.RequiredComputers,
+                Resources = (selected.Resources ?? []).Select(r => new CapabilityResourceRequirement
+                {
+                    Name = r.Name, Type = r.Category, Quantity = r.Quantity, Critical = true,
+                    NormalizedName = NormalizeResource(r.Name), NormalizedType = NormalizeResource(r.Category)
+                }).ToList(),
+                Software = (selected.Software ?? []).Where(s => need.SoftwareIds.Contains(s.SoftwareId))
+                    .Select(s => new CapabilitySoftwareRequirement
+                    {
+                        SoftwareId = s.SoftwareId, RequiredLicenses = s.RequiredLicenses,
+                        Software = new Software { Id = s.SoftwareId, Name = softwareNames.GetValueOrDefault(s.SoftwareId) ?? "" }
+                    }).ToList()
+            };
+            if (selected.RequiredComputers is int count)
+                need = need with { Students = count, StudentsPerComputer = 1 };
+            var requested = booking.Resources.Select(r => new CurricularUnitResourceRequirement
+            {
+                ResourceCatalogItemId = r.ResourceCatalogItemId, ResourceCatalogItem = r.ResourceCatalogItem,
+                Quantity = r.Quantity
+            }).ToList();
+            return EnvironmentCompatibility.Evaluate(effective, room, booking.Students, date,
+                unitResources: requested, additional: need, additionalSoftwareNames: softwareNames,
+                requireConfiguredCriteria: false);
+        }
         return EnvironmentCompatibility.Evaluate(requirement, room, booking.Students, date,
             unitResources: resources, additional: need, additionalSoftwareNames: softwareNames,
             requireConfiguredCriteria: false, bookingResources: booking.Resources);
     }
+
+    private static string NormalizeResource(string value) =>
+        string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+
+    private static bool InvalidOverrides(ActivityRequirements? selected, List<int>? softwareIds) =>
+        selected is not null && (selected.RequiredComputers is < 1 or > 100000 ||
+            selected.RoomKind is { } kind && !Enum.IsDefined(kind) ||
+            selected.Resources?.Any(r => r is null || string.IsNullOrWhiteSpace(r.Name) ||
+                r.Name.Length > 250 || r.Category is null || r.Category.Length > 250 ||
+                r.Quantity is < 1 or > 100000) == true ||
+            selected.Software?.Any(s => s is null || softwareIds?.Contains(s.SoftwareId) != true ||
+                s.RequiredLicenses is < 1 or > 100000) == true);
 
     private static async Task<Dictionary<int, string>> BookingSoftwareNames(AppDbContext db, RoomNeed need) =>
         need.SoftwareIds.Count == 0 ? [] : await db.SoftwareCatalog.AsNoTracking()

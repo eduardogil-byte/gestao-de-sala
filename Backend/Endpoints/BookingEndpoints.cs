@@ -38,6 +38,7 @@ public static partial class ApiEndpoints
                 (input.ClassGroupId is int classId && !await db.Classes.AnyAsync(c => c.Id == classId)))
                 return Error("Dados inválidos: confira turma, alunos, computadores e recursos");
 
+            if (InvalidOverrides(input.RequirementOverrides, input.SoftwareIds)) return Error("Requisitos inválidos.");
             if (await BookingResourcesError(db, input.Resources) is string resourceError) return Error(resourceError);
 
             var isAdmin = current.IsInRole("Admin");
@@ -65,6 +66,7 @@ public static partial class ApiEndpoints
                 TeacherId = responsibleId,
                 TurnExceptionConfirmed = input.TurnExceptionConfirmed,
                 NoSpecialRequirements = input.NoSpecialRequirements == true,
+                RequirementOverrides = input.RequirementOverrides,
                 ClassGroupId = input.ClassGroupId,
                 CurricularUnitId = input.CurricularUnitId,
                 CurricularCapabilityId = input.CurricularCapabilityId,
@@ -146,7 +148,7 @@ public static partial class ApiEndpoints
                 b.Id,
                 Version = b.Revision.ToString("D"),
                 b.TurnExceptionConfirmed,
-                b.NoSpecialRequirements,
+                b.NoSpecialRequirements, b.RequirementOverrides,
                 b.TeacherId,
                 b.ClassGroupId,
                 b.CurricularUnitId,
@@ -227,6 +229,7 @@ public static partial class ApiEndpoints
                 (input.CurricularCapabilityId is not null && !await db.CurricularCapabilities.AnyAsync(c => c.Id == input.CurricularCapabilityId && c.CurricularUnitId == input.CurricularUnitId)))
                 return Error("UC ou capacidade não pertence à turma");
             if (!await HasBookingTeachingLink(db, responsibleId, input.ClassGroupId, input.CurricularUnitId)) return Results.Forbid();
+            if (InvalidOverrides(input.RequirementOverrides, input.SoftwareIds)) return Error("Requisitos inválidos.");
             if (await BookingResourcesError(db, input.Resources, booking.Resources.Select(r => r.ResourceCatalogItemId).ToArray()) is string resourceError) return Error(resourceError);
             var candidate = new BookingRequest { TeacherId = responsibleId, ClassGroupId = input.ClassGroupId,
                 CurricularUnitId = input.CurricularUnitId, StartsAt = input.StartsAt, EndsAt = input.EndsAt,
@@ -254,6 +257,7 @@ public static partial class ApiEndpoints
             booking.Reason = string.IsNullOrWhiteSpace(input.Reason) ? "Aula" : input.Reason.Trim(); booking.LessonPlanLink = input.LessonPlanLink;
             booking.TurnExceptionConfirmed = input.TurnExceptionConfirmed; booking.ApprovedRoomId = null;
             booking.NoSpecialRequirements = input.NoSpecialRequirements ?? (sameActivity && booking.NoSpecialRequirements);
+            booking.RequirementOverrides = input.RequirementOverrides ?? (sameActivity ? booking.RequirementOverrides : null);
             booking.Revision = Guid.NewGuid();
             if (input.Resources is not null)
             {
@@ -335,7 +339,7 @@ public static partial class ApiEndpoints
                         room.HasProjector, room.HasTeacherComputer,
                         Resources = room.Resources.Select(r => new { r.Name, r.Type, r.Quantity, r.OperationalQuantity }),
                         TechnicalExceptionAvailable = technical.Classification != "Compatible" &&
-                            BookingTechnicalException.Pedagogical(requirement, room, technical, bookingNeed) is not null,
+                            BookingTechnicalException.Pedagogical(booking.RequirementOverrides is null ? requirement : null, room, technical, bookingNeed) is not null,
                         Compatible = technical.Classification == "Compatible",
                         Incompatibility = string.Join("; ", technical.Findings.Where(x => x.Status != "Met")
                             .Select(x => x.Detail)),
@@ -536,7 +540,7 @@ public static partial class ApiEndpoints
                     technicalWarnings = technical.Findings.Where(f => f.Status == "Warning").Select(f => f.Detail).ToArray();
                     if (technical.Classification != "Compatible")
                     {
-                        technicalReasons = BookingTechnicalException.Pedagogical(requirement, room, technical, need);
+                        technicalReasons = BookingTechnicalException.Pedagogical(booking.RequirementOverrides is null ? requirement : null, room, technical, need);
                         if (technicalReasons is null)
                             return Results.Conflict(new { Error = BookingCompatibilityError(technical),
                                 technical.Classification, technical.Findings });

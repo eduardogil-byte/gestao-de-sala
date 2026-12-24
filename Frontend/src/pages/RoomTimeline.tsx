@@ -284,11 +284,15 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
         expectedRoomId: reversalPreview.origin.roomId,
         expectedStartsAt: reversalPreview.origin.startsAt,
         expectedEndsAt: reversalPreview.origin.endsAt,
+        acceptedTechnicalReasons: reversalPreview.technicalReasons ?? [],
       });
       setMoveSuccess(reversal.action === "undo" ? "Movimentação desfeita." : "Movimentação refeita.");
       setReversal(null);
       setRevision((value) => value + 1);
-    } catch (reason) { setReversalError(resultMessage(reason)); }
+    } catch (reason) {
+      setReversalPreview(null);
+      setReversalError(resultMessage(reason));
+    }
     finally { setReversalBusy(false); }
   }
   const semesterFilter = (
@@ -443,12 +447,16 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
           <p>Destino: {reversalPreview.destination.roomName} · {dateBR(reversalPreview.destination.date)} · {reversalPreview.destination.shiftName}</p>
           <p>{reversalPreview.allowed ? "Movimentação permitida" : "Movimentação impedida"}</p>
           {reversalPreview.blocks.map((block) => <p key={block} className="text-rose-700">{block}</p>)}
+          {reversalPreview.technicalReasons?.length ? <div className="rounded-panel border border-line bg-canvas p-3 text-ink">
+            <strong>Avisos do ambiente de destino</strong>
+            <ul className="list-disc pl-5">{reversalPreview.technicalReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+          </div> : null}
           {reversalPreview.warnings.map((warning) => <p key={warning} className="text-amber-800">{warning}</p>)}
         </>}
         <div className="flex gap-2 justify-end">
           <button type="button" className="btn-secondary" disabled={reversalBusy} onClick={() => setReversal(null)}>Cancelar</button>
           <button type="button" className="btn-primary" disabled={reversalBusy || !reversalPreview?.allowed} onClick={() => void confirmReversal()}>
-            {reversal.action === "undo" ? "Confirmar desfazer" : "Confirmar refazer"}
+            {reversalPreview?.technicalReasons?.length ? "Aceitar avisos e " : "Confirmar "}{reversal.action === "undo" ? "desfazer" : "refazer"}
           </button>
         </div>
       </div>

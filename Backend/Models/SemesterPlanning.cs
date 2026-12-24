@@ -63,6 +63,7 @@ public sealed class PlanProposal
     public int MinRamGb { get; set; }
     public List<PlanProposalSoftware> Software { get; set; } = new();
     public bool UseResourceOverrides { get; set; }
+    public ActivityRequirements? RequirementOverrides { get; set; }
     public List<PlanProposalResource> Resources { get; set; } = new();
     public List<PlanProposalMeeting> Meetings { get; set; } = new();
 }

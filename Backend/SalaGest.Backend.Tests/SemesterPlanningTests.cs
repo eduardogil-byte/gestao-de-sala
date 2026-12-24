@@ -757,6 +757,43 @@ public sealed class SemesterPlanningTests
     }
 
     [Fact]
+    public async Task ActivityOverridesSurvivePublicationAndInstructorTransfer()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.Assignments.SingleAsync()).NeedsProjector = true;
+        db.CapabilityEnvironmentRequirements.Add(new CapabilityEnvironmentRequirement
+        {
+            CurricularCapabilityId = capabilities[0], RequiredComputers = 20, MinRamGb = 16
+        });
+        var destination = new Room { Name = "Outra sala", Seats = 40 };
+        db.Rooms.Add(destination);
+        await db.SaveChangesAsync();
+        var plan = await host.CreatePlan();
+        host.AsTeacher();
+        var input = new { assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 2, submit = true,
+            lines = new[] { new { capabilityId = capabilities[0], hours = 8, roomId = host.RoomId,
+                useResourceOverrides = true, requirementOverrides = new ActivityRequirements(NeedsTeacherComputer: true) } } };
+        (await db.Rooms.FindAsync(host.RoomId))!.HasTeacherComputer = true;
+        await db.SaveChangesAsync();
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", input)).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+        var occurrence = await db.Occupations.FirstAsync();
+        host.AsTeacher();
+        var path = $"/api/occupations/{occurrence.Id}";
+        var options = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(path + "/room-options");
+        var alternative = options!.Single(room => room.GetProperty("id").GetInt32() == destination.Id);
+        var warning = Assert.Single(alternative.GetProperty("technicalReasons").EnumerateArray());
+        Assert.Contains("Computador do instrutor", warning.GetString());
+        var transfer = await host.Client.PutAsJsonAsync(path + "/room", new { roomId = destination.Id });
+        Assert.Equal(HttpStatusCode.Conflict, transfer.StatusCode);
+        Assert.Equal(20, (await db.CapabilityEnvironmentRequirements.SingleAsync()).RequiredComputers);
+    }
+
+    [Fact]
     public async Task CapacityDaysCannotOverrideFixedAssignmentDays()
     {
         await using var host = await Host.CreateAsync();

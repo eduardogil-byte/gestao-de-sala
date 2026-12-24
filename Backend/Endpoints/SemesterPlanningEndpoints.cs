@@ -95,7 +95,7 @@ public static partial class ApiEndpoints
                         p.RoomId, RoomName = p.Room == null ? "Sem sala (EAD)" : p.Room.Name,
                         p.ShiftId, ShiftName = p.Shift.Name, p.StartDate, p.EndDate,
                         p.Status, p.DecidedById, p.DecidedAtUtc, p.RejectionReason,
-                        p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers, p.UseResourceOverrides,
+                        p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers, p.UseResourceOverrides, p.RequirementOverrides,
                         p.StudentsPerComputer, p.MinTier, p.MinRamGb, SoftwareIds = p.Software.Select(s => s.SoftwareId),
                         SelectedDates = p.WorkloadHours != null && p.Meetings.Count > 0 && !p.FlexibleEad
                             ? p.Meetings.Where(m => m.Date != null).OrderBy(m => m.Date).Select(m => m.Date).ToArray() : null,
@@ -481,7 +481,7 @@ public static partial class ApiEndpoints
                 var need = Need(booking);
                 var result = PlanningEnvironment(booking, requirement, room, proposal.EndDate, need, unitResources,
                     await BookingSoftwareNames(db, need), proposal.UseResourceOverrides);
-                var acceptedReasons = BookingTechnicalException.Pedagogical(requirement, room, result, need);
+                var acceptedReasons = BookingTechnicalException.Pedagogical(booking.RequirementOverrides is null ? requirement : null, room, result, need);
                 if (result.Classification != "Compatible" && acceptedReasons is null)
                     proposalBlocks.Add("Compatibilidade técnica insuficiente: " + string.Join("; ", result.Findings.Where(f => f.Status != "Met").Select(f => f.Detail)));
                 else

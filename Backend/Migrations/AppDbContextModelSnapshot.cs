@@ -422,6 +422,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<DateOnly?>("RepeatUntil")
                         .HasColumnType("date");
 
+                    b.Property<string>("RequirementOverrides")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
@@ -1162,6 +1165,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RequirementOverrides")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int?>("RoomId")
                         .HasColumnType("int");

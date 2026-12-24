@@ -4,26 +4,36 @@ import { ApiError, post, read } from "../../lib/api";
 import { Field, Modal, Notice, SearchableSelect, useConfirmation } from "../UI";
 import { InfoTooltip } from "../InfoTooltip";
 import { PlanningMessages } from "./PlanningMessages";
-import { defaultNeed, NeedFields } from "../NeedFields";
+import { ActivityFields, activityDefaults, updateRequirements } from "../ActivityRequirements";
+import { NeedFields } from "../NeedFields";
 import { SearchCombobox } from "../SearchCombobox";
 import { SemesterCalendar } from "../SemesterCalendar";
 import { PlanningRoomPicker, canChooseRoom, roomCompatibility, type PlanningRoom } from "./PlanningRoomPicker";
 import { dateLabel, formatNumber } from "./data";
 import { useData } from "../../lib/data";
-import { localDate, resultMessage, roomKind } from "../../lib/utils";
-import type { Need, ResourceCatalogItem, Semester } from "../../types";
+import { localDate, resultMessage } from "../../lib/utils";
+import type { ActivityRequirements, Need, ResourceCatalogItem, Semester } from "../../types";
 
 type Resource = { resourceCatalogItemId: number; quantity: number };
 type InheritedCapabilityNeed = { roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null;
-  minRamGb: number | null; resources: { name: string; quantity: number }[]; software: { softwareId: number; requiredLicenses: number | null }[] };
+  minRamGb: number | null; resources: ActivityRequirements["resources"]; software: { softwareId: number; requiredLicenses: number | null }[] };
 type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[]; inheritedNeeds?: InheritedCapabilityNeed | null };
 type Option = { id: number; classGroupId: number; curricularUnitId: number; className: string; unitName: string; plannedHours: number | null;
   weekday: number | null; isEad: boolean; flexibleEad?: boolean; pedagogicalHours?: number; capabilities: Capability[]; resources?: Resource[];
   assignmentNeeds?: Need; nextStartDate?: string | null; alreadyPlannedHours?: number; shiftWarning?: string | null };
-type ComputerRequirements = Pick<Need, "needsStudentComputers" | "minTier" | "minRamGb" | "softwareIds"> & { studentsPerComputer: number };
-const defaultComputerRequirements: ComputerRequirements = {
-  needsStudentComputers: false, studentsPerComputer: 1, minTier: "Basico", minRamGb: 0, softwareIds: [],
-};
+type ComputerRequirements = Pick<Need, "needsStudentComputers" | "minTier" | "minRamGb" | "softwareIds"> & { studentsPerComputer: number; requirementOverrides: ActivityRequirements };
+function lineRequirements(option: Option, capabilityId: number, saved?: Partial<ComputerRequirements>) {
+  const capability = option.capabilities.find(item => item.id === capabilityId);
+  if (saved?.requirementOverrides) {
+    return {
+      needsStudentComputers: saved.needsStudentComputers ?? false, studentsPerComputer: saved.studentsPerComputer ?? 1,
+      minTier: saved.minTier ?? "Basico", minRamGb: saved.minRamGb ?? 0, softwareIds: saved.softwareIds ?? [],
+      requirementOverrides: saved.requirementOverrides,
+    };
+  }
+  const defaults = activityDefaults([option.assignmentNeeds ?? {}], capability?.inheritedNeeds, saved);
+  return { ...defaults, studentsPerComputer: saved?.studentsPerComputer ?? 1 };
+}
 type Line = ComputerRequirements & { capabilityId: number; hours: number; startDate: string; roomId: number | null;
   resources: Resource[]; weekdaysMask: number; useResourceOverrides: boolean; localCapabilityDescription?: string; dates?: string[] };
 type DraftForm = { startDate: string; weekdaysMask: number; lines: Line[]; replaceProposalId: number | null };
@@ -127,7 +137,8 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       const item = options.find(o => o.id === draft.assignmentId);
       if (!item) { setError("A atribuição deste rascunho não está mais disponível."); return; }
       setClassId(String(item.classGroupId)); setAssignmentId(String(item.id));
-      setStartDate(draft.form.startDate); setMask(draft.form.weekdaysMask); setLines(draft.form.lines);
+      setStartDate(draft.form.startDate); setMask(draft.form.weekdaysMask); setLines(draft.form.lines.map(line => line.requirementOverrides ? line :
+        { ...line, ...lineRequirements(item, line.capabilityId, line) }));
       baseline.current = JSON.stringify(draft.form);
       goToStep(1);
       return;
@@ -145,9 +156,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       const initialLines: Line[] = [{ capabilityId: editing.curricularCapabilityId ?? -editing.id, hours: editing.workloadHours!, roomId: editing.roomId,
         startDate: editing.startDate,
         localCapabilityDescription: editing.localCapabilityDescription ?? undefined,
-        needsStudentComputers: editing.needsStudentComputers ?? false, resources,
-        studentsPerComputer: editing.studentsPerComputer ?? 1, minTier: editing.minTier ?? "Basico",
-        minRamGb: editing.minRamGb ?? 0, softwareIds: editing.softwareIds ?? [],
+        ...lineRequirements(item, editing.curricularCapabilityId ?? -editing.id, editing), resources,
         dates: editing.selectedDates ?? undefined,
         weekdaysMask: editing.weekdaysMask ?? 2, useResourceOverrides: true }];
       setLines(initialLines);
@@ -179,7 +188,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     const confirmedNames = new Set(confirmed.map(capability => capabilityDescriptionKey(capability.localCapabilityDescription ?? capability.capabilityName ?? "")));
     setLines(item?.capabilities.filter(c => !confirmedIds.has(c.id) && !confirmedNames.has(capabilityDescriptionKey(c.description)))
       .map(c => ({ capabilityId: c.id, hours: c.requiredHours, startDate: firstDate, roomId: null,
-      ...defaultComputerRequirements, resources: (c.resources ?? []).map(r => ({ ...r })),
+      ...lineRequirements(item, c.id), resources: (c.resources ?? []).map(r => ({ ...r })),
       weekdaysMask: 1 << (item.weekday ?? 1), useResourceOverrides: true })) ?? []);
   }
   function update(id: number, value: Partial<Line>) { if (capabilityDraft?.capabilityId === id) { setCapabilityDraft(old => old ? { ...old, ...value } : old); return; } invalidate(); setLines(old => old.map(l => l.capabilityId === id ? { ...l, ...value } : l)); }
@@ -246,26 +255,6 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     return dates.length === 1 ? first : `${first} a ${dateLabel(dates[dates.length - 1])}`;
   };
   const capabilityName = (line: Line) => line.localCapabilityDescription || option?.capabilities.find(c => c.id === line.capabilityId)?.description || "Nova capacidade";
-  const inheritedCapability = option?.capabilities.find(item => item.id === capabilityDraft?.capabilityId);
-  const inheritedNeed = inheritedCapability?.inheritedNeeds;
-  const assignmentNeed = option?.assignmentNeeds;
-  const softwareName = (id: number) => data.software.find(item => item.id === id)?.name ?? `Software #${id}`;
-  const inheritedRam = Math.max(inheritedNeed?.minRamGb ?? 0, assignmentNeed?.minRamGb ?? 0);
-  const inheritedSummary = [
-    inheritedNeed?.roomKind && roomKind(inheritedNeed.roomKind),
-    (inheritedNeed?.requiresProjector || assignmentNeed?.needsProjector) && "Projetor",
-    assignmentNeed?.needsTeacherComputer && "Computador do instrutor",
-    inheritedNeed?.requiredComputers ? `${inheritedNeed.requiredComputers} computadores` : assignmentNeed?.needsStudentComputers && "Computadores para alunos",
-    assignmentNeed?.needsDedicatedGpu && "GPU dedicada",
-    assignmentNeed?.minTier === "Alto" && "Potência alta",
-    assignmentNeed?.minTier === "Intermediario" && "Potência intermediária",
-    inheritedRam > 0 && `${inheritedRam} GB RAM`,
-    ...(inheritedNeed?.software ?? []).map(item => `${softwareName(item.softwareId)}${item.requiredLicenses ? ` (${item.requiredLicenses} licenças)` : ""}`),
-    ...(assignmentNeed?.softwareIds ?? []).filter(id => !inheritedNeed?.software.some(item => item.softwareId === id)).map(softwareName),
-    ...(inheritedNeed?.resources ?? []).map(item => `${item.quantity} × ${item.name}`),
-    ...(inheritedCapability?.resources ?? option?.resources ?? []).map(resource =>
-      `${resource.quantity} × ${catalog.find(item => item.id === resource.resourceCatalogItemId)?.name ?? "Recurso indisponível"}`),
-  ].filter(Boolean);
   const capabilityDays = (line: Line) => {
     if (option?.flexibleEad) return "Sem horário fixo";
     const days = line.dates?.length ? line.dates.reduce((mask, date) => mask | (1 << new Date(`${date}T12:00:00`).getDay()), 0) : line.weekdaysMask;
@@ -331,7 +320,11 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     if (!description || description.length > 300 || !Number.isFinite(hours) || hours < 0 || hours > 10000 || Math.abs(hours * 100 - Math.round(hours * 100)) > .000001) {
       setCapabilityError("Informe a descrição e uma carga horária válida, com até duas casas decimais."); return;
     }
-    if (capabilityDraft.resources.some(resource => !Number.isInteger(resource.quantity) || resource.quantity < 1 || resource.quantity > 100000)) {
+    const { requiredComputers, resources: extraResources } = capabilityDraft.requirementOverrides;
+    if (requiredComputers != null && (!Number.isInteger(requiredComputers) || requiredComputers < 1 || requiredComputers > 100000)) {
+      setCapabilityError("Informe a quantidade de computadores."); return;
+    }
+    if ([...extraResources, ...capabilityDraft.resources].some(resource => !Number.isInteger(resource.quantity) || resource.quantity < 1 || resource.quantity > 100000)) {
       setCapabilityError("Informe uma quantidade inteira entre 1 e 100000 para cada recurso."); return;
     }
     if (!Number.isInteger(capabilityDraft.studentsPerComputer) || capabilityDraft.studentsPerComputer < 1 || capabilityDraft.studentsPerComputer > 20 ||
@@ -521,7 +514,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       {step === 1 && <footer className="planning-composer-footer">
         {option && <div className="planning-add-capability"><button ref={addCapabilityButton} type="button" className="course-secondary" disabled={busy || lines.length >= 100} onClick={() => { setCapabilityError(""); setCapabilityDraft({ capabilityId: Math.min(0, ...lines.map(l => l.capabilityId)) - 1, localCapabilityDescription: "", hours: 4,
           startDate: lines[lines.length - 1]?.startDate ?? startDate, weekdaysMask: lines[lines.length - 1]?.weekdaysMask ?? mask,
-          roomId: null, ...defaultComputerRequirements, useResourceOverrides: true, resources: (option.resources ?? []).map(r => ({ ...r })) }); }}>Nova capacidade</button></div>}
+          roomId: null, ...lineRequirements(option, -1), useResourceOverrides: true, resources: (option.resources ?? []).map(r => ({ ...r })) }); }}>Nova capacidade</button></div>}
         <div className="sgp-actions"><div className="planning-secondary-actions">{editing && <button type="button" className="course-secondary planning-cancel-correction" disabled={busy} onClick={() => void cancelComposer()}><X size={16} aria-hidden="true" />Cancelar correção</button>}<button type="button" className="course-secondary" disabled={busy} onClick={() => goToStep(0)}>Voltar</button><button type="button" className="course-secondary" disabled={busy || !option} onClick={() => void save(false)}>Salvar rascunho</button></div>
         <button type="button" className="course-primary" disabled={busy || !canCheck} onClick={() => void check()}>{busy ? "Conferindo…" : "Conferir aulas e salas"}</button></div>
       </footer>}
@@ -590,21 +583,17 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
               {!option.flexibleEad && datesFor(line).length > 0 && <details className="planning-all-dates"><summary>Ver todas as datas ({datesFor(line).length})</summary><div className="flex flex-wrap gap-2">{datesFor(line).map(date => <span className="planning-date-chip" key={date}>{dateLabel(date)}</span>)}</div></details>}
             {!option.isEad && <details open className="planning-capability-resources" aria-label="Recursos da capacidade">
               <summary>Recursos ({line.resources.length})</summary>
-              {inheritedSummary.length > 0 && <p className="mb-3 break-words text-sm text-muted-ink">
-                <strong className="text-ink">Da UC, capacidade ou atribuição</strong> · {[...new Set(inheritedSummary)].join(", ")}
-              </p>}
-              <NeedFields value={{ ...defaultNeed, needsStudentComputers: line.needsStudentComputers, minTier: line.minTier,
-                minRamGb: line.minRamGb, softwareIds: line.softwareIds }} software={data.software} resourcePicker showEquipmentRequirements={false}
-                onChange={({ needsStudentComputers, minTier, minRamGb, softwareIds }) => {
+              <NeedFields value={{ ...line, ...line.requirementOverrides }} software={data.software} resourcePicker
+                licenses={line.requirementOverrides.software}
+                onChange={need => {
                   setCapabilityError("");
-                  update(line.capabilityId, { needsStudentComputers, minTier, minRamGb, softwareIds });
+                  const { needsStudentComputers, minTier, minRamGb, softwareIds } = need;
+                  update(line.capabilityId, { needsStudentComputers, minTier, minRamGb, softwareIds,
+                    requirementOverrides: updateRequirements(line.requirementOverrides, need) });
                 }}
-                computerFields={(line.needsStudentComputers || line.softwareIds.length > 0 || assignmentNeed?.needsStudentComputers) && (
-                  <Field label="Alunos por computador (1, dupla ou grupo)">
-                    <input type="number" className="field" min={1} max={20} step={1} value={line.studentsPerComputer || ""}
-                      onChange={event => { setCapabilityError(""); update(line.capabilityId, { studentsPerComputer: Number(event.target.value) }); }} />
-                  </Field>
-                )}
+                computerFields={<ActivityFields value={line.requirementOverrides} computers={line.needsStudentComputers}
+                  ratio={line.studentsPerComputer} onChange={requirementOverrides => update(line.capabilityId, { requirementOverrides })}
+                  onRatio={studentsPerComputer => update(line.capabilityId, { studentsPerComputer })} />}
                 actions={<button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" aria-expanded={resourcePickerOpen}
                   onClick={() => setResourcePickerOpen(true)}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>}>
               {line.resources.length > 0 && <div className="w-full min-w-0 overflow-hidden rounded-panel border border-line">

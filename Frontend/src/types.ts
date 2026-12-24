@@ -235,7 +235,17 @@ export type OccupationMovePreview = {
   technicalFindings: { requirement: string; status: string; detail: string }[];
   affectedOccupationIds: number[];
 };
+export type ActivityRequirements = {
+  requiredComputers: number | null;
+  roomKind: string | null;
+  needsProjector: boolean;
+  needsTeacherComputer: boolean;
+  needsDedicatedGpu: boolean;
+  software: { softwareId: number; requiredLicenses: number | null }[];
+  resources: { name: string; category: string; quantity: number }[];
+};
 export type Booking = {
+  requirementOverrides?: ActivityRequirements | null;
   id: number;
   version: string;
   turnExceptionConfirmed: boolean;

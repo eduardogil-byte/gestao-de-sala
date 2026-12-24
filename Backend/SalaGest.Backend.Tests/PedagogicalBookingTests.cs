@@ -752,6 +752,44 @@ public sealed class PedagogicalBookingTests
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm)).StatusCode);
     }
 
+    [Fact]
+    public async Task ActivityOverridesPersistAndApplyToInstructorTransfer()
+    {
+        await using var host = await Host.CreateAsync();
+        host.AsTeacher();
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.Assignments.SingleAsync()).NeedsProjector = true;
+        await db.SaveChangesAsync();
+        var input = host.Request() with
+        {
+            Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0,
+            NeedsStudentComputers = true, MinRamGb = 8, RequirementOverrides = new(RequiredComputers: 10)
+        };
+        var invalid = input with { RequirementOverrides = new(RequiredComputers: 0) };
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/bookings", invalid)).StatusCode);
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", input);
+        created.EnsureSuccessStatusCode();
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        var saved = await db.Bookings.AsNoTracking().SingleAsync(b => b.Id == id);
+        Assert.Equal(10, saved.RequirementOverrides!.RequiredComputers);
+        var roomB = await db.Rooms.SingleAsync(r => r.Name == "B");
+        var suggestions = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>($"/api/bookings/{id}/suggestions");
+        Assert.Equal("Compatible", suggestions!.Single(r => r.GetProperty("id").GetInt32() == roomB.Id)
+            .GetProperty("technicalClassification").GetString());
+        var confirm = new ConfirmBooking(host.CompatibleRoomId, ExpectedAvailableDates: [new(2027, 3, 1)]);
+        (await host.Client.PostAsJsonAsync($"/api/bookings/{id}/confirm", confirm)).EnsureSuccessStatusCode();
+        var occurrence = await db.Occupations.SingleAsync(o => o.BookingRequestId == id);
+        var options = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>($"/api/occupations/{occurrence.Id}/room-options");
+        Assert.True(options!.Single(r => r.GetProperty("id").GetInt32() == roomB.Id).GetProperty("compatible").GetBoolean());
+        var roomC = await db.Rooms.SingleAsync(r => r.Name == "C");
+        var restricted = options!.Single(r => r.GetProperty("id").GetInt32() == roomC.Id);
+        Assert.Contains("Necessários: 10", restricted.GetProperty("technicalReasons").ToString());
+        var transfer = await host.Client.PutAsJsonAsync($"/api/occupations/{occurrence.Id}/room", new MoveOccupation(roomC.Id));
+        Assert.Equal(HttpStatusCode.Conflict, transfer.StatusCode);
+        Assert.Equal(20, (await db.CapabilityEnvironmentRequirements.SingleAsync()).RequiredComputers);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

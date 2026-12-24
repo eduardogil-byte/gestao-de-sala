@@ -13,7 +13,7 @@ import type { Semester, User } from "../types";
 import "../components/planning/origin.css";
 import "../components/planning/planning.css";
 
-type Proposal = Pick<PlanningEdit, "needsStudentComputers" | "studentsPerComputer" | "minTier" | "minRamGb" | "softwareIds"> & {
+type Proposal = Pick<PlanningEdit, "needsStudentComputers" | "studentsPerComputer" | "minTier" | "minRamGb" | "softwareIds" | "requirementOverrides"> & {
   id: number; assignmentId: number; teacherId: string; classGroupId: number;
   curricularUnitId: number | null; curricularCapabilityId: number | null;
   roomId: number | null; roomName: string; shiftId: number; shiftName: string;
