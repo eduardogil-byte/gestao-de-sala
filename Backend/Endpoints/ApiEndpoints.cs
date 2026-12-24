@@ -97,7 +97,7 @@ public static partial class ApiEndpoints
     private static void MapAccounts(IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/auth").WithTags("Autenticação");
-        api.MapPost("/register", async (RegisterTeacher input, UserManager<AppUser> manager, AppDbContext db) =>
+        api.MapPost("/register", async (RegisterTeacher input, UserManager<AppUser> manager, AppDbContext db, HttpContext context) =>
         {
             if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 120 ||
                 string.IsNullOrWhiteSpace(input.Email)) return Error("Nome e e-mail são obrigatórios");
@@ -109,10 +109,11 @@ public static partial class ApiEndpoints
                 return Results.Conflict(new ApiError("Já existe uma conta com essa matrícula."));
             var user = new AppUser { UserName = email, Email = email, DisplayName = input.Name.Trim(),
                 RegistrationNumber = registration };
+            var temporaryPassword = input.Password is null ? PasswordResetPolicy.CreateTemporaryPassword() : null;
             try
             {
                 await using var transaction = await db.Database.BeginTransactionAsync();
-                var result = await manager.CreateAsync(user, input.Password);
+                var result = await manager.CreateAsync(user, temporaryPassword ?? input.Password!);
                 if (!result.Succeeded)
                 {
                     if (result.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
@@ -122,8 +123,14 @@ public static partial class ApiEndpoints
                 var roleResult = await manager.AddToRoleAsync(user, input.Role);
                 if (!roleResult.Succeeded)
                     return Results.Problem("Não foi possível concluir o cadastro da conta.");
+                if (temporaryPassword is not null)
+                {
+                    var marked = await manager.AddClaimAsync(user, new Claim(PasswordResetPolicy.RequiredClaim, "true"));
+                    if (!marked.Succeeded) return Results.Problem("Não foi possível preparar a troca de senha inicial.");
+                }
                 await transaction.CommitAsync();
-                return Results.Created("/api/me", new { user.Id, user.DisplayName, user.Email, user.RegistrationNumber, input.Role });
+                if (temporaryPassword is not null) context.Response.Headers.CacheControl = "no-store";
+                return Results.Created("/api/me", new { user.Id, user.DisplayName, user.Email, user.RegistrationNumber, input.Role, temporaryPassword });
             }
             catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
             {

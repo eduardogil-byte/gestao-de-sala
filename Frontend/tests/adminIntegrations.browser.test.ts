@@ -321,9 +321,11 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor("!document.querySelector('[role=dialog]')");
       await evaluate("adminTest.click('Cadastrar usuário')");
       await waitFor("!!document.querySelector('[role=dialog]')");
-      await evaluate("adminTest.input('Nome', 'Docente de teste'); adminTest.input('E-mail', 'docente@example.test'); adminTest.input('Senha inicial', 'Example123!'); adminTest.click('Criar instrutor')");
+      await evaluate("adminTest.input('Nome', 'Docente de teste'); adminTest.input('E-mail', 'docente@example.test'); adminTest.click('Criar instrutor')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/auth/register')");
-      await reply("/api/auth/register", { role: "Professor" }, 201);
+      await reply("/api/auth/register", { role: "Professor", temporaryPassword: "ExampleInstructor123!" }, 201);
+      await waitFor("!!document.querySelector('[role=dialog] input[readonly]')");
+      await evaluate("adminTest.click('Concluir')");
       await waitFor("document.body.innerText.includes('Instrutor cadastrado')");
       await reset("teachers", "Professor");
       await waitFor("document.body.innerText.includes('Formação registrada')");

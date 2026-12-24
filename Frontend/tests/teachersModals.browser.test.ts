@@ -108,30 +108,6 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     await evaluate("document.querySelector('[role=dialog] button[aria-label=Fechar]').click()");
     await waitFor("!document.querySelector('[role=dialog]')");
-    await evaluate("adminTest.click('Cadastrar usuário')");
-    await waitFor("!!document.querySelector('[role=dialog] input[type=password]')");
-    await evaluate("adminTest.input('Matrícula (opcional)', 'MAT-99')");
-    await checkLayouts('cadastro');
-    await evaluate("adminTest.input('Nome', 'Instrutor de teste'); adminTest.input('E-mail', 'instrutor@example.test'); adminTest.input('Senha inicial', 'Example123!'); adminTest.click('Criar instrutor')");
-    await waitFor("adminTest.pending.some(item => item.path === '/api/auth/register')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/auth/register').body"),
-      { name: 'Instrutor de teste', email: 'instrutor@example.test', password: 'Example123!', registrationNumber: 'MAT-99', role: 'Professor' });
-    await evaluate("adminTest.reply('/api/auth/register', {role: 'Professor'}, 201)");
-    await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('Instrutor cadastrado')");
-    await evaluate("adminTest.input('Buscar usuário', 'ADM-1')");
-    await waitFor("document.querySelector('table tbody').children.length === 1 && document.querySelector('table tbody').textContent.includes('Administrador')");
-    assert.equal(await evaluate("document.querySelector('table tbody').textContent.includes('ADM-1')"), true);
-    await evaluate("adminTest.click('Cadastrar usuário')");
-    await waitFor("!!document.querySelector('[role=dialog] select')");
-    await evaluate("adminTest.select('Perfil de acesso', 'Admin')");
-    await waitFor("document.body.innerText.includes('Criar administrador')");
-    await checkLayouts('cadastro-admin');
-    await evaluate("adminTest.input('Nome', 'Administrador novo'); adminTest.input('E-mail', 'gestor@example.test'); adminTest.input('Matrícula (opcional)', 'ADM-2'); adminTest.input('Senha inicial', 'Example123!'); adminTest.click('Criar administrador')");
-    await waitFor("adminTest.pending.some(item => item.path === '/api/auth/register')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/auth/register').body"),
-      { name: 'Administrador novo', email: 'gestor@example.test', password: 'Example123!', registrationNumber: 'ADM-2', role: 'Admin' });
-    await evaluate("adminTest.reply('/api/auth/register', {role: 'Admin'}, 201)");
-    await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('Administrador cadastrado')");
     await evaluate("adminTest.reset('teachers', 'Professor')");
     await waitFor("document.body.innerText.includes('Meu perfil') && document.body.innerText.includes('Habilitações')");
     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Informações profissionais\"]') || document.body.innerText.includes('Formação registrada')"), false);
@@ -140,4 +116,51 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     assert.equal(await evaluate("document.querySelectorAll('textarea').length"), 0);
     assert.equal(await evaluate("document.body.innerText.includes('Editar informações') || document.body.innerText.includes('Gerenciar habilitações')"), false);
   } finally { console.log(`Capturas do perfil: ${captures}`); await close(); }
+});
+
+test("cadastro entrega senha temporária e a própria conta não pode ser redefinida", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
+  try {
+    await evaluate("adminTest.reset('teachers')");
+    await waitFor("!!document.querySelector('button[aria-label=\"Abrir perfil de Administrador de teste\"]')");
+    await evaluate("document.querySelector('button[aria-label=\"Abrir perfil de Administrador de teste\"]').click()");
+    await waitFor("!!document.querySelector('[role=dialog]')");
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Redefinir senha')"), false);
+    await evaluate("adminTest.click('Fechar')");
+    await waitFor("!document.querySelector('[role=dialog]')");
+
+    for (const [role, action, name, email, registrationNumber, password] of [
+      ["Professor", "Criar instrutor", "Instrutor de teste", "instrutor@example.test", "MAT-99", "ExampleInstructor123!"],
+      ["Admin", "Criar administrador", "Administrador novo", "gestor@example.test", "ADM-2", "ExampleAdmin456!"],
+    ]) {
+      await evaluate("adminTest.click('Cadastrar usuário')");
+      await waitFor("!!document.querySelector('[role=dialog] select')");
+      assert.equal(await evaluate("!!document.querySelector('[role=dialog] input[type=password]')"), false);
+      await evaluate(`adminTest.select('Perfil de acesso', ${JSON.stringify(role)}); adminTest.input('Nome', ${JSON.stringify(name)});
+        adminTest.input('E-mail', ${JSON.stringify(email)}); adminTest.input('Matrícula (opcional)', ${JSON.stringify(registrationNumber)})`);
+      await evaluate(`adminTest.click(${JSON.stringify(action)})`);
+      await waitFor("adminTest.pending.some(item => item.path === '/api/auth/register')");
+      assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/auth/register').body"),
+        { name, email, registrationNumber, role });
+      await evaluate(`adminTest.reply('/api/auth/register', {temporaryPassword: ${JSON.stringify(password)}}, 201)`);
+      await waitFor("document.querySelector('[role=dialog] input[readonly]')?.type === 'password'");
+      const saved = "document.querySelector('[role=dialog] input[readonly]')";
+      for (const width of [360, 1366]) for (const theme of ["light", "dark"]) {
+        await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width < 640 });
+        await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+        assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth + 1"), true);
+      }
+      await evaluate("document.querySelector('[aria-label=\"Mostrar senha\"]').click()");
+      await waitFor(`${saved}.type === 'text'`);
+      assert.equal(await evaluate(`${saved}.value`), password);
+      await evaluate("document.querySelector('[aria-label=\"Ocultar senha\"]').click()");
+      await waitFor(`${saved}.type === 'password'`);
+      await evaluate("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { window.copiedPassword = value; } } }); adminTest.click('Copiar senha')");
+      await waitFor("document.querySelector('[role=dialog]').textContent.includes('Senha copiada.')");
+      assert.equal(await evaluate("window.copiedPassword"), password);
+      await evaluate("adminTest.click('Concluir')");
+      await waitFor("!document.querySelector('[role=dialog]')");
+      assert.equal(await evaluate("!!document.querySelector('input[readonly]')"), false);
+    }
+  } finally { await close(); }
 });

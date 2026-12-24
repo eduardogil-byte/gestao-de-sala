@@ -75,7 +75,7 @@ const navIcons = {
   course: CalendarDays,
 } satisfies Record<NavigationItem["icon"], typeof LayoutDashboard>;
 
-function Workspace({ user, onLogout, onPasswordChanged, onOwnPasswordReset, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: () => void; onPasswordChanged: () => void; onOwnPasswordReset: (password: string) => void; institutionalNotice?: string; institutionalError?: string }) {
+function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: () => void; onPasswordChanged: () => void; institutionalNotice?: string; institutionalError?: string }) {
   const { data, loading, error, refresh, refreshRevision } = useData();
   const [page, setPage] = useState<Page>(() => new URLSearchParams(window.location.search).has("catalog") ? "pedagogical-catalog" : "dashboard");
   const planningCloseGuard = useRef<(() => Promise<boolean>) | null>(null);
@@ -578,7 +578,7 @@ function Workspace({ user, onLogout, onPasswordChanged, onOwnPasswordReset, inst
           ) : page === "pedagogical-catalog" ? (
             <PedagogicalCatalog user={user} />
           ) : page === "teachers" ? (
-            <Teachers user={user} onOwnPasswordReset={onOwnPasswordReset} onAgenda={openInstructorAgenda} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
+            <Teachers user={user} onAgenda={openInstructorAgenda} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
           ) : page === "schedules" && admin ? (
             <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
@@ -607,15 +607,12 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [starting, setStarting] = useState(true);
   const [authMessage, setAuthMessage] = useState("");
-  const [ownTemporaryPassword, setOwnTemporaryPassword] = useState("");
-  const [copyMessage, setCopyMessage] = useState("");
   const [institutionalNotice, setInstitutionalNotice] = useState("");
   const logout = useCallback(() => {
     tokenStore.clear();
     setUser(null);
   }, []);
   const acceptLogin = useCallback((profile: User) => {
-    setOwnTemporaryPassword("");
     setAuthMessage("");
     setUser(profile);
   }, []);
@@ -678,22 +675,11 @@ export default function App() {
   }} />;
   return user ? (
     <DataProvider>
-      <Workspace user={user} onLogout={logout} onOwnPasswordReset={password => { setOwnTemporaryPassword(password); setCopyMessage(""); logout(); setAuthMessage("Senha redefinida. Entre novamente para continuar."); }} onPasswordChanged={() => {
+      <Workspace user={user} onLogout={logout} onPasswordChanged={() => {
         logout(); setAuthMessage("Senha alterada. Entre novamente para continuar.");
       }} institutionalNotice={institutionalNotice} institutionalError={authMessage} />
     </DataProvider>
   ) : (
-    <><Access onLogin={acceptLogin} initialMessage={authMessage} />
-      {ownTemporaryPassword && <Modal title="Senha redefinida" width="max-w-md" onClose={() => setOwnTemporaryPassword("")}>
-        <div className="space-y-4">
-          <p className="text-sm text-muted-ink">Copie a senha temporária antes de entrar novamente.</p>
-          <Field label="Senha temporária"><input className="field font-mono" readOnly value={ownTemporaryPassword} /></Field>
-          {copyMessage && <p role="status" className="text-sm text-muted-ink">{copyMessage}</p>}
-          <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={async () => {
-            try { await navigator.clipboard.writeText(ownTemporaryPassword); setCopyMessage("Senha copiada."); } catch { setCopyMessage("Selecione a senha e copie manualmente."); }
-          }}>Copiar senha</button><button type="button" className="btn-primary" onClick={() => setOwnTemporaryPassword("")}>Concluir</button></div>
-        </div>
-      </Modal>}
-    </>
+    <Access onLogin={acceptLogin} initialMessage={authMessage} />
   );
 }

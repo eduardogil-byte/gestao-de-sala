@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using SalaGest.Api.Contracts;
 using SalaGest.Api.Data;
@@ -83,6 +82,7 @@ namespace SalaGest.Api.Endpoints
         private static async Task<IResult> ResetAccountPassword(string id, ClaimsPrincipal current,
             UserManager<AppUser> manager, AppDbContext db, HttpContext context, bool allowAdministrator)
         {
+            if (id == UserId(current)) return Results.Forbid();
             await using var transaction = await db.Database.BeginTransactionAsync();
             var account = await manager.FindByIdAsync(id);
             if (account is null) return Results.NotFound();
@@ -92,7 +92,7 @@ namespace SalaGest.Api.Endpoints
             if (!isInstructor && (!allowAdministrator || !isAdministrator)) return Results.NotFound();
             if (isAdministrator && !allowAdministrator) return Results.Forbid();
 
-            var temporaryPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(8)) + "a1!";
+            var temporaryPassword = PasswordResetPolicy.CreateTemporaryPassword();
 
             var claims = await manager.GetClaimsAsync(account);
             if (!claims.Any(claim => claim.Type == PasswordResetPolicy.RequiredClaim && claim.Value == "true"))

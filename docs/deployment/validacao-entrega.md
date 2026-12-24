@@ -39,6 +39,13 @@ Os testes passaram a conferir a transferência individual pelo modal de gerencia
 
 Resultado da revisão específica: 17 de 17 testes das agendas e 3 de 3 cenários de agenda na suíte de integrações administrativas passaram. Os nove cenários pendentes da revisão prioritária foram resolvidos. A validação cobriu desktop, celular, temas claro e escuro, permissões e os estados de erro e confirmação do remanejamento. Os demais cenários da suíte completa ainda precisam de revisão e nova execução.
 
+### Cadastro e reteste dos fluxos em 24/12/2026
+
+- No banco fictício `SalaGest_Homologacao_Entrega`, o cadastro emitiu senhas temporárias diferentes para instrutor e administrador. A API bloqueou operações antes da troca no primeiro acesso, revogou a sessão temporária após a troca e recusou a redefinição da própria conta.
+- No mesmo banco, duas aulas foram publicadas. O remanejamento com avisos foi recusado sem aceite, aceito após confirmação e desfeito. O histórico registrou origem e destino, e a agenda do instrutor voltou a mostrar a sala original.
+- Por último, as planilhas XLSX de planejamento, ocupações e softwares foram geradas e passaram pela verificação de integridade do arquivo.
+- A entrega da senha, com visualização e cópia, foi conferida no navegador com dados simulados em desktop e celular, nos temas claro e escuro. Os fluxos do banco foram executados via API.
+
 ## Pendências para a implantação institucional
 
 - Revisar os testes de interface restantes e repetir os fluxos completos com os perfis de instrutor e admin, em desktop e celular nos temas claro e escuro.

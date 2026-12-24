@@ -2,7 +2,7 @@ using SalaGest.Api.Models;
 
 namespace SalaGest.Api.Contracts;
 
-public record RegisterTeacher(string Name, string Email, string Password,
+public record RegisterTeacher(string Name, string Email, string? Password = null,
     string? RegistrationNumber = null, string Role = "Professor");
 public record UpdateTeacher(string Name, string Email, string? RegistrationNumber);
 public record TeacherWorkloadLimitsInput(decimal? WeeklyHours, decimal? SemesterHours);
