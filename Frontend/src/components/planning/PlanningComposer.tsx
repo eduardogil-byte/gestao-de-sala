@@ -19,7 +19,7 @@ type InheritedCapabilityNeed = { requiresProjector: boolean; requiredComputers: 
   minRamGb: number | null; resources: ActivityRequirements["resources"]; software: { softwareId: number; requiredLicenses: number | null }[] };
 type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[]; inheritedNeeds?: InheritedCapabilityNeed | null };
 type Option = { id: number; classGroupId: number; curricularUnitId: number; className: string; unitName: string; plannedHours: number | null;
-  weekday: number | null; isEad: boolean; flexibleEad?: boolean; pedagogicalHours?: number; capabilities: Capability[]; resources?: Resource[];
+  weekday: number | null; shiftId?: number | null; isEad: boolean; flexibleEad?: boolean; pedagogicalHours?: number; capabilities: Capability[]; resources?: Resource[];
   assignmentNeeds?: Need; nextStartDate?: string | null; alreadyPlannedHours?: number; shiftWarning?: string | null };
 type ComputerRequirements = Pick<Need, "needsStudentComputers" | "minTier" | "minRamGb" | "softwareIds"> & { studentsPerComputer: number; requirementOverrides: ActivityRequirements };
 function lineRequirements(option: Option, capabilityId: number, saved?: Partial<ComputerRequirements>) {
@@ -480,7 +480,9 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
           <div className="planning-workload-summary"><p><strong>{formatNumber(lines.reduce((sum, l) => sum + (Number(l.hours) || 0), 0))} h</strong> de {option.plannedHours ?? "—"} h · {option.alreadyPlannedHours ?? 0} h já planejadas{option.isEad && " · EAD sem sala"}</p>
             <InfoTooltip label="Sobre a distribuição da CH">A ordem da lista orienta as sugestões de datas. Use 0 h para planejar uma capacidade depois. A duração dos encontros segue o turno, e o último pode ser mais curto.</InfoTooltip></div>
           <div className="planning-capability-list" role="region" aria-label="Capacidades planejadas" tabIndex={0}>
-          {!error && datesError && <div role="alert" className="course-error col-span-full"><PlanningMessages messages={datesError} /></div>}
+          {!error && datesError && <div className="col-span-full min-w-0">
+            <Notice message={<PlanningMessages messages={datesError} />} />
+          </div>}
           {confirmedCapabilities.length > 0 && <details key={`${option.classGroupId}:${option.curricularUnitId}`} className="group col-start-1 min-w-0 rounded-panel border border-line bg-surface px-3">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-control py-2 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
               Aprovadas e publicadas ({confirmedCapabilities.length})<ChevronDown size={16} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
@@ -675,7 +677,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     </>}
     {leaveOpen && <Modal title="Salvar rascunho?" onClose={() => { if (!busy) answerLeave(false); }}>
       <p className="text-sm text-ink">Há alterações no planejamento. Salve para continuar depois.</p>
-      {error && <div role="alert" className="mt-3 course-error"><PlanningMessages messages={error} /></div>}
+      {error && <div className="mt-3"><Notice message={<PlanningMessages messages={error} />} /></div>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => answerLeave(false)}>Continuar editando</button>
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => answerLeave(true)}>Descartar alterações</button>

@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { Checkbox, Field, Modal } from "../UI";
 import { RoomPickerFilters } from "../RoomPickerFilters";
 import { PlanningMessages } from "./PlanningMessages";
-import { RoomChoiceDetails, RoomChoiceFacts } from "../RoomChoiceFacts";
+import { RoomChoiceFacts } from "../RoomChoiceFacts";
+import { RoomChoiceModal, RoomDateStatus } from "../RoomChoiceModal";
 import { useData } from "../../lib/data";
-import { roomKind } from "../../lib/utils";
+import { dateBR, roomKind } from "../../lib/utils";
 import { matchingRoomResources, matchesRoomInventory, operationalRoomComputers, RoomPickerCard, roomRequirementLabels } from "../RoomPickerControls";
 
 export type PlanningRoom = {
@@ -20,9 +21,9 @@ export const canChooseRoom = (room: PlanningRoom) => room.available &&
 export const roomCompatibility = (room: PlanningRoom) => room.classification === "Compatible" ? "Compatível" :
   room.technicalExceptionAvailable ? "Com avisos" : room.classification === "Partial" ? "Parcial" : "Incompatível";
 
-export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose, inspectBeforeChoice = false, label = "Ambientes sugeridos para o planejamento" }: {
-  rooms: PlanningRoom[]; selected: number | null; context: string; onSelect: (id: number) => void; onClose: () => void;
-  label?: string; inspectBeforeChoice?: boolean;
+export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose, inspectBeforeChoice = false, dates = [], label = "Ambientes sugeridos para o planejamento" }: {
+  rooms: PlanningRoom[]; selected: number | null; context: ReactNode; onSelect: (id: number) => void; onClose: () => void;
+  label?: string; inspectBeforeChoice?: boolean; dates?: string[];
 }) {
   const [search, setSearch] = useState("");
   const [onlyFree, setOnlyFree] = useState(false);
@@ -45,12 +46,13 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
       Number(canChooseRoom(b)) - Number(canChooseRoom(a)) || Number(fullyCompatible(b)) - Number(fullyCompatible(a)));
   const recommended = visible.find(room => room.available && fullyCompatible(room));
   const inspected = rooms.find(room => room.id === inspectedId);
+  const conflicts = inspected?.reasons.filter(reason => /^\d{2}\/\d{2}:/.test(reason)) ?? [];
   const inspectedWarnings = inspected ? [...new Set([...inspected.reasons,
     ...(inspected.technicalFindings ?? []).filter(item => item.status !== "Met").map(item => item.detail),
-    ...(inspected.technicalReasons ?? [])])] : [];
+    ...(inspected.technicalReasons ?? [])])].filter(reason => !conflicts.includes(reason)) : [];
   return <><Modal title="Escolher sala" onClose={onClose} width="max-w-4xl">
     <div className="space-y-4">
-      <p className="break-words text-sm text-muted-ink">{context}</p>
+      <div className="break-words text-sm text-muted-ink">{context}</div>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
         <Field label="Buscar sala"><input type="search" className="field" placeholder="Nome, código, recurso ou software" value={search} onChange={event => setSearch(event.target.value)} /></Field>
         <RoomPickerFilters count={Number(onlyFree) + Number(onlyCompatible)}><Checkbox label="Somente salas livres" checked={onlyFree} onChange={setOnlyFree} />
@@ -88,15 +90,26 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
       {!visible.length && <div className="space-y-2"><p role="status" className="text-sm text-muted-ink">Nenhuma sala encontrada.</p>{(search || onlyFree || onlyCompatible) && <button type="button" className="btn-secondary min-h-11" onClick={() => { setSearch(""); setOnlyFree(false); setOnlyCompatible(false); }}>Limpar filtros</button>}</div>}
     </div>
   </Modal>
-  {inspected && <Modal title={inspected.name} width="max-w-2xl" initialFocus="dialog" onClose={() => setInspectedId(null)} footer={<>
-    <button type="button" className="btn-secondary" onClick={() => setInspectedId(null)}>Voltar</button>
-    <button type="button" className="btn-primary" disabled={!canChooseRoom(inspected)} onClick={() => onSelect(inspected.id)}>Usar esta sala</button>
-  </>}>
-    <section className="space-y-4" aria-label="Detalhes da sala selecionada">
-      <RoomChoiceDetails location={locationOf(inspected)} seats={inspected.seats} computers={computersOf(inspected)} />
-      <p className="break-words text-sm text-muted-ink">{context}</p>
-      <p className="text-sm font-semibold text-ink">{inspected.availabilityLabel ?? (inspected.available ? "Livre em todas as datas" : "Indisponível nas datas escolhidas")} · {roomCompatibility(inspected)}</p>
-      {inspectedWarnings.length > 0 && <div className="room-choice-warning !block space-y-2"><h3 className="font-semibold">Avisos da sala</h3><PlanningMessages messages={inspectedWarnings} /></div>}
-    </section>
-  </Modal>}</>;
+  {inspected && <RoomChoiceModal room={{ ...inventoryOf(inspected), ...inspected, compatible: inspected.classification === "Compatible" }}
+    location={locationOf(inspected)} computers={computersOf(inspected)} onClose={() => setInspectedId(null)}
+    context={context} warnings={inspectedWarnings}
+    warningNote={inspectedWarnings.length && canChooseRoom(inspected) ? "Você pode escolher a sala com estes avisos." : undefined}
+    actions={<>
+      <button type="button" className="btn-secondary min-h-11" onClick={() => setInspectedId(null)}>Escolher outra sala</button>
+      <button type="button" className="btn-primary min-h-11" disabled={!canChooseRoom(inspected)} onClick={() => onSelect(inspected.id)}>
+        <Check size={17} aria-hidden="true" />Usar esta sala
+      </button>
+    </>}>
+    <RoomDateStatus free={inspected.available} title={inspected.availabilityLabel ?? (inspected.available ? "Livre em todas as datas" : "Indisponível nas datas escolhidas")}
+      detail={dates.length > 0 ? `${dates.length} ${dates.length === 1 ? "data solicitada" : "datas solicitadas"}` : undefined}>
+      {conflicts.length > 0 && <div className="room-choice-warning !block space-y-2">
+        <h4 className="font-semibold">Conflitos de horário</h4>
+        <PlanningMessages messages={conflicts} />
+      </div>}
+      {dates.length > 0 && <details className="text-sm">
+        <summary className="min-h-11 cursor-pointer py-3 font-medium text-ink">Ver todas as datas ({dates.length})</summary>
+        <ul className="space-y-2 pt-2 text-muted-ink">{dates.map(date => <li key={date}>{dateBR(date)}</li>)}</ul>
+      </details>}
+    </RoomDateStatus>
+  </RoomChoiceModal>}</>;
 }
