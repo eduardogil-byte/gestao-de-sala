@@ -494,7 +494,7 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
                 Contents = x.CurricularCapability == null ? null : x.CurricularCapability.Contents,
                 Room = x.Room == null ? (x.IsEad ? "EAD" : "Sem ambiente") : x.Room.Name,
                 Shift = x.Shift.Name, x.StartDate, x.EndDate, x.Status, x.WorkloadHours, x.WeekdaysMask,
-                x.Assignment.ClassGroup.Students, x.DecidedAtUtc, x.RejectionReason, x.SemesterPlan.Published })
+                Students = x.PlannedStudents ?? x.Assignment.ClassGroup.Students, x.DecidedAtUtc, x.RejectionReason, x.SemesterPlan.Published })
             .ToListAsync(ct);
         Limit(rows.Count);
         var sheet = Sheet(book, "Planejamento", ["Semestre", "Instrutor", "Turma", "Curso", "UC", "Capacidade",

@@ -653,7 +653,7 @@ public static partial class ApiEndpoints
             ? await UnitResourcesQuery(db, unitId).ToListAsync() : [];
         var softwareNames = requestNeed is null ? [] : await BookingSoftwareNames(db, requestNeed);
         var need = booking is not null ? Need(booking) : weekly is not null ? Need(weekly.Assignment) :
-            planProposal is not null ? Need(planProposal.Assignment) :
+            planProposal is not null ? Need(planProposal.Assignment) with { Students = planProposal.PlannedStudents ?? planProposal.Assignment.ClassGroup.Students } :
             classGroup is not null ? new RoomNeed(Math.Max(1, classGroup.Students), false,
                 false, false, HardwareTier.Basico, Array.Empty<int>(), 0, false) : null;
         var conflicts = (roomOnly || shift is not null) && date != DateOnly.MinValue
@@ -701,7 +701,7 @@ public static partial class ApiEndpoints
                 else if (capabilityId is not null)
                 {
                     var assessment = EnvironmentCompatibility.Evaluate(requirement, room,
-                        booking?.Students ?? planProposal!.Assignment.ClassGroup.Students, date);
+                        need!.Students, date);
                     classification = assessment.Classification;
                     technical.AddRange(assessment.Findings);
                     if (classification != "Compatible")

@@ -18,7 +18,7 @@ type Resource = { resourceCatalogItemId: number; quantity: number };
 type InheritedCapabilityNeed = { requiresProjector: boolean; requiredComputers: number | null;
   minRamGb: number | null; resources: ActivityRequirements["resources"]; software: { softwareId: number; requiredLicenses: number | null }[] };
 type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[]; inheritedNeeds?: InheritedCapabilityNeed | null };
-type Option = { id: number; classGroupId: number; curricularUnitId: number; className: string; unitName: string; plannedHours: number | null;
+type Option = { id: number; classGroupId: number; curricularUnitId: number; className: string; students: number; unitName: string; plannedHours: number | null;
   weekday: number | null; shiftId?: number | null; isEad: boolean; flexibleEad?: boolean; pedagogicalHours?: number; capabilities: Capability[]; resources?: Resource[];
   assignmentNeeds?: Need; nextStartDate?: string | null; alreadyPlannedHours?: number; shiftWarning?: string | null };
 type ComputerRequirements = Pick<Need, "needsStudentComputers" | "minTier" | "minRamGb" | "softwareIds"> & { studentsPerComputer: number; requirementOverrides: ActivityRequirements };
@@ -36,7 +36,7 @@ function lineRequirements(option: Option, capabilityId: number, saved?: Partial<
 }
 type Line = ComputerRequirements & { capabilityId: number; hours: number; startDate: string; roomId: number | null;
   resources: Resource[]; weekdaysMask: number; useResourceOverrides: boolean; localCapabilityDescription?: string; dates?: string[] };
-type DraftForm = { startDate: string; weekdaysMask: number; lines: Line[]; replaceProposalId: number | null };
+type DraftForm = { students?: number; startDate: string; weekdaysMask: number; lines: Line[]; replaceProposalId: number | null };
 export type PersonalPlanningDraft = { id: number; version: number; assignmentId: number; classGroupId: number; className: string; unitName: string;
   updatedAtUtc: string; form: DraftForm };
 export type PlanningCloseGuard = MutableRefObject<(() => Promise<boolean>) | null>;
@@ -47,7 +47,7 @@ type Preview = { allowed: boolean; blocks: string[]; warnings: string[]; lines: 
 export type PlanningEdit = Partial<ComputerRequirements> & { id: number; assignmentId: number; curricularCapabilityId: number | null;
   workloadHours?: number | null; startDate: string; weekdaysMask?: number | null; roomId: number | null;
   resources?: Resource[]; useResourceOverrides?: boolean; localCapabilityDescription?: string | null; selectedDates?: string[] | null;
-  rejectionReason?: string | null };
+  students?: number; rejectionReason?: string | null };
 type SavedCapability = { id: number; classGroupId: number; curricularUnitId: number | null; status: string;
   curricularCapabilityId: number | null; registeredCapabilityId?: number | null;
   capabilityName?: string | null; localCapabilityDescription?: string | null; workloadHours?: number | null;
@@ -83,6 +83,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
   const [catalog, setCatalog] = useState<ResourceCatalogItem[]>([]);
   const [classId, setClassId] = useState("");
   const [assignmentId, setAssignmentId] = useState("");
+  const [students, setStudents] = useState<number | null>(null);
   const [startDate, setStartDate] = useState(semester.startDate > localDate(new Date()) ? semester.startDate : localDate(new Date()) <= semester.endDate ? localDate(new Date()) : semester.startDate);
   const [mask, setMask] = useState(2);
   const [lines, setLines] = useState<Line[]>([]);
@@ -120,8 +121,10 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
   const generation = useRef(0);
   const active = useRef(true);
   const option = options.find(o => String(o.id) === assignmentId);
+  const validStudents = students !== null && Number.isInteger(students) && students >= 1 && students <= 500;
   const confirmedCapabilities = option ? confirmedForUnit(savedCapabilities, option) : [];
   const classes = [...new Map(options.map(o => [o.classGroupId, o.className])).entries()];
+  const classStudents = (item: Option) => item.students ?? data.classes.find(group => group.id === item.classGroupId)?.students ?? null;
   useEffect(() => {
     active.current = true;
     let current = true;
@@ -136,15 +139,19 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     if (draft) {
       const item = options.find(o => o.id === draft.assignmentId);
       if (!item) { setError("A atribuição deste rascunho não está mais disponível."); return; }
+      const count = draft.form.students ?? classStudents(item);
+      setStudents(count);
       setClassId(String(item.classGroupId)); setAssignmentId(String(item.id));
       setStartDate(draft.form.startDate); setMask(draft.form.weekdaysMask); setLines(draft.form.lines.map(line => line.requirementOverrides ? line :
         { ...line, ...lineRequirements(item, line.capabilityId, line) }));
-      baseline.current = JSON.stringify(draft.form);
+      baseline.current = JSON.stringify({ students: count, ...draft.form });
       goToStep(1);
       return;
     }
     const item = options.find(o => o.id === editing?.assignmentId);
     if (item && editing) {
+      const count = editing.students ?? classStudents(item);
+      setStudents(count);
       setClassId(String(item.classGroupId)); setAssignmentId(String(item.id));
       setStartDate(editing.startDate); setMask(editing.weekdaysMask ?? 2);
       const defaults = editing.curricularCapabilityId == null ? item.resources ?? [] : item.capabilities.find(c => c.id === editing.curricularCapabilityId)?.resources ?? [];
@@ -160,7 +167,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
         dates: editing.selectedDates ?? undefined,
         weekdaysMask: editing.weekdaysMask ?? 2, useResourceOverrides: true }];
       setLines(initialLines);
-      baseline.current = JSON.stringify({ startDate: editing.startDate, weekdaysMask: editing.weekdaysMask ?? 2, lines: initialLines, replaceProposalId: editing.id });
+      baseline.current = JSON.stringify({ students: count, startDate: editing.startDate, weekdaysMask: editing.weekdaysMask ?? 2, lines: initialLines, replaceProposalId: editing.id });
       setPreview(null); setError(""); goToStep(1);
     } else if (!editing && options.length === 1) chooseUnit(String(options[0].id));
   }, [editing?.id, draft?.id, options]);
@@ -179,6 +186,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
   function chooseUnit(value: string) {
     invalidate(); setAssignmentId(value);
     const item = options.find(o => String(o.id) === value);
+    setStudents(item ? classStudents(item) : null);
     const firstDate = item?.nextStartDate ? (item.nextStartDate <= semester.endDate ? item.nextStartDate : semester.endDate) : startDate;
     if (item) { setClassId(String(item.classGroupId)); setMask(1 << (item.weekday ?? 1));
       if (item.nextStartDate) setStartDate(item.nextStartDate <= semester.endDate ? item.nextStartDate : semester.endDate);
@@ -272,7 +280,6 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       (option?.weekday == null || new Date(`${date}T12:00:00`).getDay() === option.weekday);
   }
   const roomLine = preview?.lines.find(line => line.capabilityId === roomPickerId);
-  const roomClass = data.classes.find(group => group.id === option?.classGroupId);
   const roomShift = data.shifts.find(shift => shift.id === option?.shiftId);
   const reviewDetail = detailSelection?.source === "review" ? preview?.lines.find(line => line.capabilityId === detailSelection.id) : undefined;
   const savedDetail = detailSelection?.source === "saved" ? confirmedCapabilities.find(item => item.id === detailSelection.id) : undefined;
@@ -345,15 +352,15 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
   const previewLines = !capabilityDraft ? lines : lines.some(line => line.capabilityId === capabilityDraft.capabilityId)
     ? lines.map(line => line.capabilityId === capabilityDraft.capabilityId ? capabilityDraft : line)
     : [...lines, capabilityDraft];
-  const payload = (source = lines) => ({ assignmentId: Number(assignmentId), startDate: source.filter(line => line.hours > 0).map(line => line.startDate).sort()[0] ?? startDate, weekdaysMask: mask,
+  const payload = (source = lines) => ({ assignmentId: Number(assignmentId), students, startDate: source.filter(line => line.hours > 0).map(line => line.startDate).sort()[0] ?? startDate, weekdaysMask: mask,
     lines: source.filter(l => l.hours > 0).map(l => ({
       ...l, requirementOverrides: { ...l.requirementOverrides, roomKind: null },
       resources: l.resources.filter(r => r.resourceCatalogItemId > 0),
     })), replaceProposalId: editing?.id ?? draft?.form.replaceProposalId ?? null });
-  const draftForm: DraftForm = { startDate, weekdaysMask: mask, lines, replaceProposalId: editing?.id ?? draft?.form.replaceProposalId ?? null };
+  const draftForm: DraftForm = { students: students ?? undefined, startDate, weekdaysMask: mask, lines, replaceProposalId: editing?.id ?? draft?.form.replaceProposalId ?? null };
   const dirty = !!assignmentId && JSON.stringify(draftForm) !== baseline.current;
   async function persistDraft() {
-    if (!option || busy) return false;
+    if (!option || !validStudents || busy) return false;
     setBusy(true); setError("");
     try {
       const saved = await post<{ id: number; version: number }>(`/semester-plans/${planId}/drafts`, {
@@ -386,7 +393,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
   async function cancelComposer() { if (await requestLeave()) onCancel(); }
   const datePayload = JSON.stringify(payload(previewLines));
   useEffect(() => {
-    if (!option || preview || option.flexibleEad || !previewLines.some(line => line.hours > 0) ||
+    if (!option || !validStudents || preview || option.flexibleEad || !previewLines.some(line => line.hours > 0) ||
       previewLines.some(line => line.hours > 0 && (!line.startDate || !line.weekdaysMask || line.capabilityId < 0 && !line.localCapabilityDescription?.trim()))) {
       setDatesLoading(false);
       return;
@@ -400,7 +407,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
         .finally(() => { if (request === dateRequest.current) setDatesLoading(false); });
     }, 250);
     return () => { window.clearTimeout(timer); dateRequest.current++; };
-  }, [datePayload, dateRevision, planId, option?.flexibleEad, preview]);
+  }, [datePayload, dateRevision, planId, option?.flexibleEad, preview, validStudents]);
   async function check() {
     if (busy) return;
     setBusy(true); setError(""); setPreview(null);
@@ -449,7 +456,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     finally { if (active.current) setBusy(false); }
   }
   const canSave = preview?.allowed && preview.lines.every(l => l.isEad || lines.find(row => row.capabilityId === l.capabilityId)?.roomId);
-  const canCheck = !!option && lines.some(l => l.hours > 0) && !lines.some(l =>
+  const canCheck = !!option && validStudents && lines.some(l => l.hours > 0) && !lines.some(l =>
     !Number.isFinite(l.hours) || l.hours < 0 || l.hours > 10000 || l.hours > 0 &&
     (!option.flexibleEad && (!l.startDate || l.startDate < semester.startDate || l.startDate > semester.endDate || !l.weekdaysMask) || (l.capabilityId < 0 || l.localCapabilityDescription !== undefined) && !l.localCapabilityDescription?.trim()));
   const stepLabels = ["Escolher a UC", "Organizar as aulas", "Conferir e enviar"];
@@ -473,6 +480,15 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
         <div className="grade-filters planning-class-unit-fields">
           <SearchableSelect label="Turma" value={classId} onChange={value => { setClassId(value); const units = options.filter(o => String(o.classGroupId) === value); chooseUnit(units.length === 1 ? String(units[0].id) : ""); }} options={[{ value: "", label: "Selecione" }, ...classes.map(([id, name]) => ({ value: String(id), label: [data.classes.find(item => item.id === id)?.code, name].filter(Boolean).join(" · ") }))]} />
           <SearchableSelect label="UC" value={assignmentId} onChange={chooseUnit} options={[{ value: "", label: "Selecione" }, ...options.filter(o => String(o.classGroupId) === classId).map(o => ({ value: String(o.id), label: o.unitName }))]} />
+          <label><span>Aluno</span>
+            <input type="number" inputMode="numeric" min={1} max={500} step={1} required disabled={!option}
+              value={students ?? ""} aria-invalid={!!option && !validStudents}
+              onChange={event => {
+                invalidate();
+                setStudents(event.target.value === "" ? null : Number(event.target.value));
+              }} />
+            {option && !validStudents && <span className="text-ink">Informe de 1 a 500 alunos.</span>}
+          </label>
         </div>
         </div>
         <div hidden={step !== 1}>
@@ -517,7 +533,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
 
         </div>
       </fieldset>
-      {step === 0 && <footer className="planning-composer-footer"><div className="sgp-actions">{editing && <button type="button" className="course-secondary planning-cancel-correction" disabled={busy} onClick={() => void cancelComposer()}><X size={16} aria-hidden="true" />Cancelar correção</button>}<button type="button" className="course-primary" disabled={busy || !option} onClick={() => goToStep(1)}>Continuar</button></div></footer>}
+      {step === 0 && <footer className="planning-composer-footer"><div className="sgp-actions">{editing && <button type="button" className="course-secondary planning-cancel-correction" disabled={busy} onClick={() => void cancelComposer()}><X size={16} aria-hidden="true" />Cancelar correção</button>}<button type="button" className="course-primary" disabled={busy || !option || !validStudents} onClick={() => goToStep(1)}>Continuar</button></div></footer>}
       {step === 1 && <footer className="planning-composer-footer">
         {option && <div className="planning-add-capability"><button ref={addCapabilityButton} type="button" className="course-secondary" disabled={busy || lines.length >= 100} onClick={() => { setCapabilityError(""); setCapabilityDraft({ capabilityId: Math.min(0, ...lines.map(l => l.capabilityId)) - 1, localCapabilityDescription: "", hours: 4,
           startDate: lines[lines.length - 1]?.startDate ?? startDate, weekdaysMask: lines[lines.length - 1]?.weekdaysMask ?? mask,
@@ -669,7 +685,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       </Modal>}
       {roomLine && option && <PlanningRoomPicker inspectBeforeChoice dates={roomLine.dates.map(day => day.date)} rooms={roomLine.rooms} selected={lines.find(line => line.capabilityId === roomLine.capabilityId)?.roomId ?? null}
         context={<>
-          <p className="break-words font-semibold text-ink">{option.className}{roomClass && ` · ${roomClass.students} alunos`}</p>
+          <p className="break-words font-semibold text-ink">{option.className} · {students} alunos</p>
           <p className="break-words text-muted-ink">{option.unitName} · {roomLine.capabilityName}</p>
           <p className="text-muted-ink">{dateRange(roomLine.startDate, roomLine.endDate)}{roomShift && ` · ${roomShift.startsAt.slice(0, 5)}–${roomShift.endsAt.slice(0, 5)}`}</p>
         </>}
@@ -681,7 +697,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => answerLeave(false)}>Continuar editando</button>
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => answerLeave(true)}>Descartar alterações</button>
-        <button type="button" className="btn-primary" disabled={busy || !option} onClick={async () => { if (await persistDraft()) answerLeave(true); }}>Salvar rascunho</button>
+        <button type="button" className="btn-primary" disabled={busy || !option || !validStudents} onClick={async () => { if (await persistDraft()) answerLeave(true); }}>Salvar rascunho</button>
       </div>
     </Modal>}
   </section>;

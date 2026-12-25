@@ -57,6 +57,7 @@ public sealed class PlanProposal
     public int? WeekdaysMask { get; set; }
     public bool IsEad { get; set; }
     public bool FlexibleEad { get; set; }
+    public int? PlannedStudents { get; set; }
     public bool NeedsStudentComputers { get; set; }
     public int StudentsPerComputer { get; set; } = 1;
     public HardwareTier MinTier { get; set; } = HardwareTier.Basico;

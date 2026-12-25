@@ -1159,6 +1159,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<bool>("NeedsStudentComputers")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("PlannedStudents")
+                        .HasColumnType("int");
+
                     b.Property<int?>("RegisteredCapabilityId")
                         .HasColumnType("int");
 

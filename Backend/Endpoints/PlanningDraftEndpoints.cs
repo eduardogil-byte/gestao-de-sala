@@ -19,6 +19,9 @@ public static partial class ApiEndpoints
             if (input.Form.ValueKind != JsonValueKind.Object || !input.Form.TryGetProperty("lines", out var lines) ||
                 lines.ValueKind != JsonValueKind.Array || lines.GetArrayLength() > 100)
                 return Error("Informe os dados do rascunho.");
+            if (input.Form.TryGetProperty("students", out var students) &&
+                (students.ValueKind != JsonValueKind.Number || !students.TryGetInt32(out var count) || count is < 1 or > 500))
+                return Error("Informe de 1 a 500 alunos.");
             var json = input.Form.GetRawText();
             if (json.Length > 200000) return Error("O rascunho contém dados demais.");
             var actor = UserId(current);

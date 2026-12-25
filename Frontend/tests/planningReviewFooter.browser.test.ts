@@ -24,9 +24,10 @@ test("conferência mantém ações no rodapé e preserva voltar e salvar rascunh
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 1, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
     await evaluate("adminTest.click('Criar planejamento')");
-    await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: 'Turma', unitName: 'UC',
+    await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: 'Turma', students: 20, unitName: 'UC',
       plannedHours: 4, weekday: null, isEad: false, capabilities: [{ id: 40, description: 'Capacidade', requiredHours: 4 }] }]);
-    await evaluate("adminTest.click('Continuar')");
+    await waitFor("document.querySelector('.planning-class-unit-fields input')?.value === '20'");
+    await evaluate("adminTest.input('Aluno', '15'); adminTest.click('Continuar')");
     await check();
     assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(warning)})`), false);
     await evaluate("document.querySelector('button[aria-label^=\"Avisos do planejamento\"]').click()");
@@ -54,6 +55,7 @@ test("conferência mantém ações no rodapé e preserva voltar e salvar rascunh
     await evaluate("adminTest.click('Salvar rascunho')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/semester-plans/1/drafts')");
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/drafts')).body.form.lines[0].roomId"), 10);
+    assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/drafts')).body.form.students"), 15);
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/prepared'))"), false);
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/publish'))"), false);
   } finally { await close(); }

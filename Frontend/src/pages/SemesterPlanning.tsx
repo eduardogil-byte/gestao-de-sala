@@ -13,7 +13,7 @@ import type { Semester, User } from "../types";
 import "../components/planning/origin.css";
 import "../components/planning/planning.css";
 
-type Proposal = Pick<PlanningEdit, "needsStudentComputers" | "studentsPerComputer" | "minTier" | "minRamGb" | "softwareIds" | "requirementOverrides"> & {
+type Proposal = Pick<PlanningEdit, "students" | "needsStudentComputers" | "studentsPerComputer" | "minTier" | "minRamGb" | "softwareIds" | "requirementOverrides"> & {
   id: number; assignmentId: number; teacherId: string; classGroupId: number;
   curricularUnitId: number | null; curricularCapabilityId: number | null;
   roomId: number | null; roomName: string; shiftId: number; shiftName: string;
@@ -59,6 +59,7 @@ function ProposalDetailsSummary({ item, context }: { item: Proposal; context?: {
   ].filter(Boolean);
   const facts = [
     ...(context ? [["Turma", context.className], ["Instrutor", teacher?.displayName ?? "Não informado"]] : []),
+    ...(item.students != null ? [["Alunos", String(item.students)]] : []),
     ["Sala", item.isEad ? "EAD sem sala" : item.roomName],
     ["Turno", item.flexibleEad ? "Sem horário fixo" : shift ? `${item.shiftName} · ${shift.startsAt.slice(0, 5)}–${shift.endsAt.slice(0, 5)}` : item.shiftName],
     ...(!item.flexibleEad ? [["Período", dateBR(item.startDate) + (item.startDate !== item.endDate ? ` a ${dateBR(item.endDate)}` : "")]] : []),

@@ -139,7 +139,7 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 1, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
     await evaluate("adminTest.click('Criar planejamento')");
-    const option = { classGroupId: 20, className: 'Turma', plannedHours: 8, weekday: null, isEad: false,
+    const option = { classGroupId: 20, className: 'Turma', students: 32, plannedHours: 8, weekday: null, isEad: false,
       capabilities: [{ id: 40, description: 'Capacidade', requiredHours: 8 }] };
     await reply('/api/semester-plans/options?semesterId=1', [
       { ...option, id: 30, unitName: 'UC A' }, { ...option, id: 31, unitName: 'UC B' },
@@ -150,6 +150,12 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     await evaluate("(() => {const select = document.querySelector('.planning-composer select'); select.value = '20'; select.dispatchEvent(new Event('change', {bubbles:true}));})()");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Continuar').disabled"), true);
     await evaluate("(() => {const select = document.querySelectorAll('.planning-composer select')[1]; select.value = '30'; select.dispatchEvent(new Event('change', {bubbles:true}));})()");
+    const students = "document.querySelector('.planning-class-unit-fields input[type=number]')";
+    assert.equal(await evaluate(`${students}.value`), "32");
+    await evaluate("adminTest.input('Aluno', '')");
+    assert.equal(await evaluate(`${students}.value`), "");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Continuar').disabled"), true);
+    await evaluate("adminTest.input('Aluno', '24')");
     await evaluate("adminTest.click('Continuar')");
     await waitFor("document.activeElement?.textContent === 'Organizar as aulas'");
     await evaluate("document.querySelector('.planning-capability-edit').click()");
@@ -166,6 +172,7 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     await evaluate("adminTest.click('Salvar capacidade')");
     await evaluate("adminTest.click('Voltar')");
     await waitFor("document.activeElement?.textContent === 'Escolher a UC'");
+    assert.equal(await evaluate(`${students}.value`), "24");
     await evaluate("adminTest.click('Continuar')");
     assert.equal(await evaluate("document.querySelector('.planning-capability-edit span').textContent"), '6 h');
     await evaluate("document.querySelector('.planning-capability-edit').click()");
@@ -178,6 +185,8 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     await evaluate("document.querySelector('.planning-weekday-choices input').click()");
     await evaluate("adminTest.click('Salvar capacidade')");
     await evaluate("adminTest.click('Conferir aulas e salas')");
+    await waitFor("adminTest.pending.some(r => r.path.endsWith('/prepare'))");
+    assert.equal(await evaluate("adminTest.pending.find(r => r.path.endsWith('/prepare')).body.students"), 24);
     await reply('/api/semester-plans/1/prepare', { allowed: false, blocks: ['Datas em conflito. Escolha outros dias.'], warnings: [], lines: [] });
     await waitFor("document.activeElement?.getAttribute('role') === 'alert'");
     assert.equal(await evaluate("document.querySelector('.planning-step-title').textContent"), 'Organizar as aulas');

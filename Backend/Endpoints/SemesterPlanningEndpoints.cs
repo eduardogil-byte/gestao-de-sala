@@ -96,6 +96,7 @@ public static partial class ApiEndpoints
                         p.ShiftId, ShiftName = p.Shift.Name, p.StartDate, p.EndDate,
                         p.Status, p.DecidedById, p.DecidedAtUtc, p.RejectionReason,
                         p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers, p.UseResourceOverrides, p.RequirementOverrides,
+                        Students = p.PlannedStudents ?? p.Assignment.ClassGroup.Students,
                         p.StudentsPerComputer, p.MinTier, p.MinRamGb, SoftwareIds = p.Software.Select(s => s.SoftwareId),
                         SelectedDates = p.WorkloadHours != null && p.Meetings.Count > 0 && !p.FlexibleEad
                             ? p.Meetings.Where(m => m.Date != null).OrderBy(m => m.Date).Select(m => m.Date).ToArray() : null,

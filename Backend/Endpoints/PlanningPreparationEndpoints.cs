@@ -17,7 +17,8 @@ public static partial class ApiEndpoints
         int MinRamGb = 0, List<int>? SoftwareIds = null, ActivityRequirements? RequirementOverrides = null);
     private sealed record PlanningPreparation(int AssignmentId, DateOnly StartDate, int WeekdaysMask,
         List<PlanningLine>? Lines, int? ReplaceProposalId = null, bool Submit = false,
-        List<string>? AcceptedTechnicalReasons = null, int? DraftId = null, int? DraftVersion = null);
+        List<string>? AcceptedTechnicalReasons = null, int? DraftId = null, int? DraftVersion = null,
+        int? Students = null);
     private sealed record PlanningDate(DateOnly Date, decimal Hours);
     private sealed record PlanningRoom(int Id, string Name, string Classification, bool Available,
         IReadOnlyList<string> Reasons, bool TechnicalExceptionAvailable, IReadOnlyList<string> TechnicalReasons,
@@ -65,7 +66,7 @@ public static partial class ApiEndpoints
                 .Select(p => new { p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId,
                     CurricularCapabilityId = p.CurricularCapabilityId ?? p.RegisteredCapabilityId, p.WorkloadHours, p.EndDate }).ToListAsync();
             return Results.Ok(assignments.Select(a => new {
-                a.Id, a.ClassGroupId, ClassName = a.ClassGroup.Name, a.TeacherId,
+                a.Id, a.ClassGroupId, ClassName = a.ClassGroup.Name, a.ClassGroup.Students, a.TeacherId,
                 a.CurricularUnitId, UnitName = a.DisciplineName, a.CurricularUnit!.PlannedHours,
                 AssignmentNeeds = new { a.NeedsProjector, a.NeedsTeacherComputer, a.NeedsStudentComputers, a.NeedsDedicatedGpu,
                     a.MinRamGb, a.MinTier, SoftwareIds = a.Software.Select(s => s.SoftwareId) },
@@ -160,6 +161,7 @@ public static partial class ApiEndpoints
             foreach (var line in result.Lines)
             {
                 var proposal = new PlanProposal { SemesterPlanId = id, AssignmentId = input.AssignmentId,
+                    PlannedStudents = input.Students,
                     CurricularCapabilityId = line.Input.CapabilityId > 0 ? line.Input.CapabilityId : null, WorkloadHours = line.Input.Hours,
                     LocalCapabilityDescription = line.Input.LocalCapabilityDescription is not null || line.Input.CapabilityId < 0 ? line.CapabilityName : null,
                     WeekdaysMask = line.Input.WeekdaysMask ?? input.WeekdaysMask, ShiftId = result.Shift!.Id,
@@ -186,7 +188,7 @@ public static partial class ApiEndpoints
             if (input.Submit) await UpdatePlanReviewNotifications(db, id, result.Assignment!.TeacherId, UserId(current), true);
             foreach (var proposal in created)
                 AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Criada", UserId(current), null,
-                    new { proposal.AssignmentId, proposal.CurricularCapabilityId, proposal.WorkloadHours,
+                    new { proposal.AssignmentId, proposal.CurricularCapabilityId, proposal.WorkloadHours, proposal.PlannedStudents,
                         proposal.WeekdaysMask, proposal.StartDate, proposal.EndDate, proposal.RoomId, proposal.IsEad,
                         proposal.UseResourceOverrides, proposal.RequirementOverrides, proposal.LocalCapabilityDescription,
                         proposal.NeedsStudentComputers, proposal.StudentsPerComputer, proposal.MinTier, proposal.MinRamGb,
@@ -274,6 +276,8 @@ public static partial class ApiEndpoints
             input.WeekdaysMask <= 0 || (input.WeekdaysMask & ~62) != 0 ||
             input.Lines is not { Count: > 0 and <= 100 })
         { blocks.Add("Informe início dentro do semestre, dias úteis e ao menos uma capacidade."); return Result(); }
+        if (input.Students is < 1 or > 500)
+        { blocks.Add("Informe de 1 a 500 alunos."); return Result(); }
         var offer = await db.ClassUnitOfferings.AsNoTracking().FirstOrDefaultAsync(o =>
             o.ClassGroupId == assignment.ClassGroupId && o.CurricularUnitId == assignment.CurricularUnitId);
         var ead = offer?.DeliveryMode == UnitDeliveryMode.Ead;
@@ -388,7 +392,7 @@ public static partial class ApiEndpoints
                 var requirement = await RequirementQuery(db).AsNoTracking().FirstOrDefaultAsync(r => r.CurricularCapabilityId == line.CapabilityId);
                 var unitResources = await db.CurricularUnitResourceRequirements.AsNoTracking().Include(r => r.ResourceCatalogItem)
                     .Where(r => r.CurricularUnitId == assignment.CurricularUnitId).ToListAsync();
-                var booking = await PlanningBooking(db, assignment, line);
+                var booking = await PlanningBooking(db, assignment, line, input.Students);
                 var need = Need(booking); var software = await BookingSoftwareNames(db, need);
                 foreach (var room in candidates)
                 {
@@ -427,9 +431,10 @@ public static partial class ApiEndpoints
             proposal.WorkloadHours ?? 0, proposal.RoomId, proposal.NeedsStudentComputers,
             proposal.Resources.Select(r => new BookingResourceInput(r.ResourceCatalogItemId, r.Quantity)).ToList(),
             StudentsPerComputer: proposal.StudentsPerComputer, MinTier: proposal.MinTier, MinRamGb: proposal.MinRamGb,
-            SoftwareIds: proposal.Software.Select(s => s.SoftwareId).ToList(), RequirementOverrides: proposal.RequirementOverrides));
+            SoftwareIds: proposal.Software.Select(s => s.SoftwareId).ToList(), RequirementOverrides: proposal.RequirementOverrides),
+            proposal.PlannedStudents);
 
-    private static async Task<BookingRequest> PlanningBooking(AppDbContext db, TeachingAssignment assignment, PlanningLine line)
+    private static async Task<BookingRequest> PlanningBooking(AppDbContext db, TeachingAssignment assignment, PlanningLine line, int? students)
     {
         var ids = (line.Resources ?? []).Select(r => r.ResourceCatalogItemId).ToArray();
         var catalog = await db.ResourceCatalog.AsNoTracking().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id);
@@ -439,7 +444,7 @@ public static partial class ApiEndpoints
             NeedsProjector = line.RequirementOverrides?.NeedsProjector == true,
             NeedsTeacherComputer = line.RequirementOverrides?.NeedsTeacherComputer == true,
             NeedsDedicatedGpu = line.RequirementOverrides?.NeedsDedicatedGpu == true,
-            Students = assignment.ClassGroup.Students, NeedsStudentComputers = line.NeedsStudentComputers || line.SoftwareIds is { Count: > 0 },
+            Students = students ?? assignment.ClassGroup.Students, NeedsStudentComputers = line.NeedsStudentComputers || line.SoftwareIds is { Count: > 0 },
             StudentsPerComputer = line.StudentsPerComputer, MinTier = line.MinTier, MinRamGb = line.MinRamGb,
             Software = (line.SoftwareIds ?? []).Distinct().Select(id => new BookingSoftware { SoftwareId = id }).ToList(),
             Resources = (line.Resources ?? []).Select(r => new BookingResourceRequirement {
@@ -481,7 +486,7 @@ public static partial class ApiEndpoints
                 UseResourceOverrides: proposal.UseResourceOverrides, LocalCapabilityDescription: proposal.LocalCapabilityDescription,
                 Dates: meetings.Count > 0 && !proposal.FlexibleEad ? meetings.Where(m => m.Date != null).Select(m => m.Date!.Value).ToList() : null,
                 StudentsPerComputer: proposal.StudentsPerComputer, MinTier: proposal.MinTier, MinRamGb: proposal.MinRamGb,
-                SoftwareIds: softwareIds, RequirementOverrides: proposal.RequirementOverrides)], proposal.Id), false);
+                SoftwareIds: softwareIds, RequirementOverrides: proposal.RequirementOverrides)], proposal.Id, Students: proposal.PlannedStudents), false);
         if (prepared.Shift is not null && prepared.Shift.Id != proposal.ShiftId)
             return "O turno da proposta difere do turno atual da turma. Refaça a proposta no turno da turma.";
         if (prepared.Blocks.Count > 0) return string.Join("\n", prepared.Blocks.Distinct());
