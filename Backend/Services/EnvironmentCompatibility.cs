@@ -33,7 +33,7 @@ public static class EnvironmentCompatibility
                     required.Quantity, required.Critical);
             }
         }
-        EvaluateComputers(requirement, room, today, findings, oneComputerPerStudent ? students : null, additional, additionalSoftwareNames);
+        EvaluateComputers(requirement, room, today, findings, students, oneComputerPerStudent, additional, additionalSoftwareNames);
         foreach (var required in unitResources ?? [])
             AddResourceFinding(findings, room, required.ResourceCatalogItemId,
                 required.ResourceCatalogItem.NormalizedName,
@@ -56,7 +56,7 @@ public static class EnvironmentCompatibility
 
     public static bool HasCriteria(CapabilityEnvironmentRequirement? requirement) => requirement is not null &&
         (requirement.RoomKind is not null || requirement.RequiresProjector || requirement.RequiredComputers is not null ||
-            requirement.Resources.Count > 0 || requirement.Software.Count > 0);
+            requirement.StudentsPerComputer is not null || requirement.Resources.Count > 0 || requirement.Software.Count > 0);
 
     private static void AddEquipmentFinding(List<RequirementFinding> findings, Room room,
         string key, string normalizedName, string label, bool legacy)
@@ -92,17 +92,32 @@ public static class EnvironmentCompatibility
     }
 
     private static void EvaluateComputers(CapabilityEnvironmentRequirement? requirement, Room room,
-        DateOnly today, List<RequirementFinding> findings, int? studentsNeedingComputers, RoomNeed? additional,
+        DateOnly today, List<RequirementFinding> findings, int? students, bool oneComputerPerStudent, RoomNeed? additional,
         IReadOnlyDictionary<int, string>? additionalSoftwareNames)
     {
         var softwareRequirements = requirement?.Software ?? [];
         var extraSoftware = additional?.SoftwareIds ?? [];
         var needsAdditionalComputers = additional is not null && (additional.StudentComputers || extraSoftware.Count > 0 ||
             additional.MinRamGb > 0 || additional.MinTier != HardwareTier.Basico || additional.DedicatedGpu);
-        if (requirement?.RequiredComputers is null && softwareRequirements.Count == 0 && !needsAdditionalComputers) return;
-        var requiredComputers = Math.Max(requirement?.RequiredComputers ?? 1, studentsNeedingComputers ?? 0);
-        if (needsAdditionalComputers && additional is not null)
-            requiredComputers = Math.Max(requiredComputers, (int)Math.Ceiling((double)additional.Students / Math.Max(1, additional.StudentsPerComputer)));
+        var ratio = requirement?.StudentsPerComputer;
+        if (requirement?.RequiredComputers is null && ratio is null && softwareRequirements.Count == 0 && !needsAdditionalComputers) return;
+        var requiredComputers = requirement?.RequiredComputers ?? 1;
+        if (ratio is int perComputer)
+        {
+            var count = students ?? additional?.Students;
+            if (count is null)
+            {
+                findings.Add(new("computers", "Unknown", "Informe a quantidade de alunos para calcular os computadores necessários."));
+                return;
+            }
+            requiredComputers = (int)Math.Ceiling((double)count.Value / perComputer);
+        }
+        else
+        {
+            if (oneComputerPerStudent) requiredComputers = Math.Max(requiredComputers, students ?? 0);
+            if (needsAdditionalComputers && additional is not null)
+                requiredComputers = Math.Max(requiredComputers, (int)Math.Ceiling((double)additional.Students / Math.Max(1, additional.StudentsPerComputer)));
+        }
         var minRam = Math.Max(requirement?.MinRamGb ?? 0, additional?.MinRamGb ?? 0);
         var minTier = additional?.MinTier ?? HardwareTier.Basico;
         var softwareIds = softwareRequirements.Select(x => x.SoftwareId).Union(extraSoftware).ToArray();

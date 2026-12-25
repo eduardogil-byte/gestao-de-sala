@@ -31,7 +31,7 @@ test("tabelas mantêm quantidades e fecham o modal após salvar", { skip: !chrom
     await input('table[aria-label="Softwares exigidos"] input[type=number]', '5');
     await evaluate("adminTest.click('Salvar requisitos técnicos')");
     assert.equal(await evaluate("adminTest.calls.some(r => r.method !== 'GET')"), false, 'software mantém exigência de computadores');
-    await evaluate("adminTest.input('Computadores necessários (opcional)', '20')");
+    await evaluate("adminTest.input('Alunos por computador', '2')");
     for (const theme of ['light', 'dark']) for (const width of [375, 1280]) {
       await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
@@ -41,6 +41,7 @@ test("tabelas mantêm quantidades e fecham o modal após salvar", { skip: !chrom
     await evaluate("adminTest.click('Salvar requisitos técnicos')");
     await waitFor(`adminTest.pending.some(r => r.path === '${path}')`);
     const body = await evaluate<any>(`adminTest.pending.find(r => r.path === '${path}').body`);
+    assert.equal(body.studentsPerComputer, 2);
     assert.equal(body.resources[0].quantity, 3);
     assert.equal(body.resources[0].critical, false);
     assert.equal(body.software[0].requiredLicenses, 5);

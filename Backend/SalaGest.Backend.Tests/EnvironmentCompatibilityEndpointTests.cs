@@ -105,6 +105,27 @@ public sealed class EnvironmentCompatibilityEndpointTests
     }
 
     [Fact]
+    public async Task StudentsPerComputerReplacesFixedCountAndRoundsUpForEachClass()
+    {
+        await using var host = await Host.CreateAsync();
+        host.AsAdmin();
+        var route = host.Route + "/environment-requirements";
+        var original = new CapabilityEnvironmentInput(null, false, 20, 16, true, [], []);
+        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync(route, original)).StatusCode);
+        var ratio = original with { RequiredComputers = null, StudentsPerComputer = 2 };
+        foreach (var invalid in new[] { ratio with { StudentsPerComputer = 0 }, ratio with { StudentsPerComputer = 21 }, ratio with { RequiredComputers = 10 } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(route, invalid)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(route, ratio)).StatusCode);
+        var saved = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(route);
+        Assert.Equal(2, saved.GetProperty("studentsPerComputer").GetInt32());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, saved.GetProperty("requiredComputers").ValueKind);
+        var results = await host.Client.GetFromJsonAsync<List<EnvironmentCompatibilityResponse>>(host.Route + "/compatibility/rooms?students=29");
+        var room = Assert.Single(results!, item => item.RoomName == "B");
+        Assert.Equal("Compatible", room.Classification);
+        Assert.Contains("Necessários: 15", Assert.Single(room.Findings, item => item.Requirement == "computers").Detail);
+    }
+
+    [Fact]
     public async Task ResultsAreOrderedAndDoNotQueryBookings()
     {
         await using var host = await Host.CreateAsync();

@@ -16,6 +16,7 @@ import type { ActivityRequirements, Need, ResourceCatalogItem, Semester } from "
 
 type Resource = { resourceCatalogItemId: number; quantity: number };
 type InheritedCapabilityNeed = { requiresProjector: boolean; requiredComputers: number | null;
+  studentsPerComputer?: number | null;
   minRamGb: number | null; resources: ActivityRequirements["resources"]; software: { softwareId: number; requiredLicenses: number | null }[] };
 type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[]; inheritedNeeds?: InheritedCapabilityNeed | null };
 type Option = { id: number; classGroupId: number; curricularUnitId: number; className: string; students: number; unitName: string; plannedHours: number | null;
@@ -32,7 +33,7 @@ function lineRequirements(option: Option, capabilityId: number, saved?: Partial<
     };
   }
   const defaults = activityDefaults([option.assignmentNeeds ?? {}], capability?.inheritedNeeds, saved);
-  return { ...defaults, studentsPerComputer: saved?.studentsPerComputer ?? 1 };
+  return { ...defaults, studentsPerComputer: saved?.studentsPerComputer ?? defaults.studentsPerComputer };
 }
 type Line = ComputerRequirements & { capabilityId: number; hours: number; startDate: string; roomId: number | null;
   resources: Resource[]; weekdaysMask: number; useResourceOverrides: boolean; localCapabilityDescription?: string; dates?: string[] };

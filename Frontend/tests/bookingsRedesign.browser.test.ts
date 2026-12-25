@@ -158,7 +158,8 @@ test("Nova reserva filtra as turmas pelo semestre selecionado e ajusta o calend√
     const today = await evaluate<string>("new Date().toLocaleDateString('sv-SE')");
     const year = Number(today.slice(0, 4));
     const links = [20, 21, 22].map(classGroupId => ({ classGroupId, className: `Turma ${classGroupId}`, students: 30,
-      curricularUnitId: 40, unitName: 'UC', weekday: null, preferredShiftId: 1, qualificationWarning: false, capabilities: [] }));
+      curricularUnitId: 40, unitName: 'UC', weekday: null, preferredShiftId: 1, qualificationWarning: false,
+      capabilities: [{ id: 50, description: 'Pr√°tica', requirements: { studentsPerComputer: 2, requiredComputers: null, resources: [], software: [] } }] }));
     await evaluate(setup('Professor', {
       '/api/semesters': [
         { id: 1, name: 'Atual', startDate: `${year}-01-01`, endDate: `${year}-12-31` },
@@ -188,6 +189,10 @@ test("Nova reserva filtra as turmas pelo semestre selecionado e ajusta o calend√
     await openSemester(3, 22);
     await waitFor(`document.querySelector('[aria-label="Calend√°rio semanal"] h3')?.textContent.includes('${year - 2}')`);
     assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calend√°rio semanal\"] [aria-pressed=true]').length"), 0);
+    await evaluate("adminTest.select('Capacidade (opcional)','50')");
+    await waitFor("document.querySelector('form input[max=\"20\"]')?.value === '2'");
+    await evaluate("adminTest.input('Alunos por computador (1, dupla ou grupo)', '3')");
+    assert.equal(await evaluate("document.querySelector('form input[max=\"20\"]').value"), "3");
   } finally { await close(); }
 });
 

@@ -96,8 +96,8 @@ test("integrações administrativas usam contratos existentes e preservam estado
       assert.equal(await evaluate("adminTest.calls.some(r => r.path.includes('occupancy-indicators'))"), false);
     });
     await t.test("requisitos são cadastrados e critérios removidos por PUT, sem DELETE", async () => {
-      await reset("requirements"); await waitFor("document.body.innerText.includes('Computadores necessários')");
-      await evaluate("adminTest.input('Computadores necessários (opcional)', '20'); adminTest.input('RAM mínima por computador (GB, opcional)', '16')");
+      await reset("requirements"); await waitFor("document.body.innerText.includes('Alunos por computador')");
+      await evaluate("adminTest.input('Alunos por computador', '2'); adminTest.input('RAM mínima por computador (GB, opcional)', '16')");
       await evaluate("adminTest.click('Adicionar recurso')");
       await waitFor("document.querySelector('[role=option]')?.textContent.includes('Bancada')");
       await evaluate("document.querySelector('[role=option]').click()");
@@ -110,7 +110,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(requirement)})`);
       const body = await evaluate<any>(`adminTest.pending.find(r => r.path === ${JSON.stringify(requirement)}).body`);
       assert.equal(body.roomKind, null);
-      assert.equal(body.requiredComputers, 20); assert.equal(body.minRamGb, 16);
+      assert.equal(body.studentsPerComputer, 2); assert.equal(body.requiredComputers, null); assert.equal(body.minRamGb, 16);
       assert.equal(body.resources[0].name, "Bancada"); assert.equal(body.resources[0].resourceCatalogItemId, 9);
       assert.equal(body.software[0].requiredLicenses, 20);
       await capture("requisitos-desktop");
@@ -122,7 +122,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
       await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(requirement)})`);
       const update = await evaluate<any>(`adminTest.pending.find(r => r.path === ${JSON.stringify(requirement)})`);
       assert.equal(update.method, "PUT"); assert.deepEqual(update.body.resources, []); assert.deepEqual(update.body.software, []);
-      assert.equal(update.body.requiredComputers, 20);
+      assert.equal(update.body.studentsPerComputer, 2);
       await reply(requirement, null, 204);
     });
     await t.test("catálogo mantém caminho completo e Professor somente consulta requisitos", async () => {

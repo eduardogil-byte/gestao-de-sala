@@ -145,7 +145,7 @@ test("catálogo preserva contexto, rascunhos, validações e permissões", { ski
       await waitFor("!!document.querySelector('table[aria-label=\"Softwares exigidos\"]')");
       await evaluate("adminTest.click('Salvar requisitos técnicos')");
       assert.equal(await evaluate("adminTest.calls.some(r => r.method !== 'GET')"), false);
-      assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Computadores necessários (opcional)').querySelector('input').validity.valueMissing"), true);
+      assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Alunos por computador').querySelector('input').validity.valueMissing"), true);
     });
 
     await t.test("Professor consulta resumo sem campos de edição nos dois temas e tamanhos", async () => {

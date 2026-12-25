@@ -16,6 +16,7 @@ type Resource = { resourceCatalogItemId?: number | null; name: string; category?
 type ClassConflict = { date: string; startsAt: string; endsAt: string; roomName: string; teacherName: string | null; curricularUnitName: string | null; canReplace: boolean };
 type CapabilityRequirements = {
   requiresProjector: boolean; requiredComputers: number | null; minRamGb: number | null;
+  studentsPerComputer?: number | null;
   resources: Resource[]; software: { softwareId?: number; name: string; requiredLicenses: number | null }[];
 };
 type PedagogicalOption = {
@@ -199,7 +200,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     setNeed({ needsStudentComputers: defaults.needsStudentComputers, minTier: defaults.minTier, minRamGb: defaults.minRamGb,
       softwareIds: defaults.softwareIds, needsProjector: selected.needsProjector, needsTeacherComputer: selected.needsTeacherComputer,
       needsDedicatedGpu: selected.needsDedicatedGpu });
-    setPerComputer(saved?.studentsPerComputer ?? 1);
+    setPerComputer(saved?.studentsPerComputer ?? defaults.studentsPerComputer);
     setQuantityDraft(null);
   }, [activityKey, selectedUnit, capability, optionsBusy, resourceCatalogBusy, resourceCatalog, data.software, requirements, editing]);
   const resourceRows = new Map(resources.map(item => [String(item.resourceCatalogItemId), item]));

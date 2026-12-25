@@ -3,6 +3,7 @@ import { Field } from "./UI";
 
 type Defaults = {
   requiredComputers: number | null;
+  studentsPerComputer?: number | null;
   requiresProjector: boolean;
   minRamGb: number | null;
   software: ActivityRequirements["software"];
@@ -22,9 +23,9 @@ export function activityDefaults(assignments: Partial<Need>[], capability?: Defa
     needsDedicatedGpu: needs.some(n => n?.needsDedicatedGpu),
     software, resources: capability?.resources ?? [],
   };
-  const needsStudentComputers = !!requirementOverrides.requiredComputers || softwareIds.length > 0 ||
+  const needsStudentComputers = !!capability?.studentsPerComputer || !!requirementOverrides.requiredComputers || softwareIds.length > 0 ||
     minRamGb > 0 || minTier !== "Basico" || requirementOverrides.needsDedicatedGpu || needs.some(n => n?.needsStudentComputers);
-  return { needsStudentComputers, minRamGb, minTier, softwareIds, requirementOverrides };
+  return { needsStudentComputers, studentsPerComputer: capability?.studentsPerComputer ?? 1, minRamGb, minTier, softwareIds, requirementOverrides };
 }
 
 export function updateRequirements(current: ActivityRequirements, need: Need): ActivityRequirements {
@@ -36,6 +37,15 @@ export function updateRequirements(current: ActivityRequirements, need: Need): A
   };
 }
 
+export function StudentsPerComputerField({ value, onChange, required, label = "Alunos por computador" }: {
+  value: number | null; onChange: (value: number | null) => void; required: boolean; label?: string;
+}) {
+  return <Field label={label}>
+    <input className="field" type="number" inputMode="numeric" min={1} max={20} step={1} required={required}
+      value={value ?? ""} onChange={event => onChange(event.target.value === "" ? null : Number(event.target.value))} />
+  </Field>;
+}
+
 export function ActivityFields({ value, onChange, computers, ratio, onRatio }: {
   value: ActivityRequirements; onChange: (value: ActivityRequirements) => void;
   computers: boolean; ratio: number; onRatio: (value: number) => void;
@@ -44,10 +54,8 @@ export function ActivityFields({ value, onChange, computers, ratio, onRatio }: {
     {computers && (value.requiredComputers != null ? <Field label="Computadores necessários">
       <input className="field" type="number" min={1} max={100000} required value={value.requiredComputers || ""}
         onChange={event => onChange({ ...value, requiredComputers: Number(event.target.value) })} />
-    </Field> : <Field label="Alunos por computador (1, dupla ou grupo)">
-      <input className="field" type="number" min={1} max={20} required value={ratio || ""}
-        onChange={event => onRatio(Number(event.target.value))} />
-    </Field>)}
+    </Field> : <StudentsPerComputerField label="Alunos por computador (1, dupla ou grupo)" required
+      value={ratio || null} onChange={count => onRatio(count ?? 0)} />)}
     {value.resources.map((resource, index) => <div className="flex items-end gap-2" key={index}>
       <Field label={resource.name}>
         <input className="field" type="number" min={1} max={100000} required value={resource.quantity || ""}

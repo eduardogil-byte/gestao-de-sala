@@ -6,15 +6,17 @@ import { resultMessage } from "../lib/utils";
 import { Busy, Field, Modal, Notice, SubmitButton, useUnsavedChanges } from "./UI";
 import { InfoTooltip } from "./InfoTooltip";
 import { SearchCombobox } from "./SearchCombobox";
+import { StudentsPerComputerField } from "./ActivityRequirements";
 import type { ResourceCatalogItem } from "../types";
 
 type Requirements = {
   requiresProjector: boolean; requiredComputers: number | null;
+  studentsPerComputer: number | null;
   minRamGb: number | null; computersCritical: boolean;
   resources: { resourceCatalogItemId?: number | null; name: string; type: string; quantity: number; critical: boolean }[];
   software: { softwareId: number; requiredLicenses: number | null; critical: boolean }[];
 };
-const empty: Requirements = { requiresProjector: false, requiredComputers: null,
+const empty: Requirements = { requiresProjector: false, requiredComputers: null, studentsPerComputer: null,
   minRamGb: null, computersCritical: false, resources: [], software: [] };
 const optionalNumber = (value: string) => value === "" ? null : Number(value);
 
@@ -98,7 +100,8 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
     {draft && !admin && registered && <div className="space-y-4">
       <section><h3 className="font-semibold text-ink mb-2">Computadores</h3>
         <dl className="grid gap-3 sm:grid-cols-2 text-sm">
-          <div><dt className="muted">Computadores</dt><dd>{draft.requiredComputers ?? "Sem quantidade exigida"}</dd></div>
+          <div><dt className="muted">{draft.requiredComputers != null ? "Computadores necessários" : "Alunos por computador"}</dt>
+            <dd>{draft.requiredComputers ?? draft.studentsPerComputer ?? "Não informado"}</dd></div>
           {draft.minRamGb !== null && <div><dt className="muted">RAM mínima por computador</dt><dd>{draft.minRamGb} GB</dd></div>}
         </dl>
       </section>
@@ -116,11 +119,15 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         <legend className="font-semibold text-ink mb-3">Computadores</legend>
         <div className="grid sm:grid-cols-2 gap-3">
-          <Field label="Computadores necessários (opcional)"><input className="field" type="number" min={1} max={1000} required={draft.minRamGb !== null || draft.software.length > 0}
-            value={draft.requiredComputers ?? ""} onChange={(e) => setDraft({ ...draft, requiredComputers: optionalNumber(e.target.value) })} /></Field>
+          <StudentsPerComputerField value={draft.studentsPerComputer}
+            required={draft.requiredComputers == null && (draft.minRamGb !== null || draft.software.length > 0)}
+            onChange={studentsPerComputer => setDraft({ ...draft, studentsPerComputer, requiredComputers: null })} />
           <Field label="RAM mínima por computador (GB, opcional)"><input className="field" type="number" min={1} max={4096}
             value={draft.minRamGb ?? ""} onChange={(e) => setDraft({ ...draft, minRamGb: optionalNumber(e.target.value) })} /></Field>
         </div>
+        {draft.requiredComputers != null && <p className="text-sm text-muted-ink">
+          Requisito atual: {draft.requiredComputers} computadores. Informe alunos por computador para substituir.
+        </p>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
           <h3 className="font-semibold text-ink">Recursos exigidos</h3>
           <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={draft.resources.length >= 100} onClick={() => setPicker("resource")}><Plus size={16} aria-hidden="true" />Adicionar recurso</button>

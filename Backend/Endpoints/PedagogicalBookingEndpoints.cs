@@ -212,7 +212,7 @@ public static partial class ApiEndpoints
     private static object? BookingRequirementView(CapabilityEnvironmentRequirement? requirement) =>
         !EnvironmentCompatibility.HasCriteria(requirement) || requirement is null ? null : new
         {
-            requirement.RoomKind, requirement.RequiresProjector, requirement.RequiredComputers, requirement.MinRamGb,
+            requirement.RoomKind, requirement.RequiresProjector, requirement.RequiredComputers, requirement.StudentsPerComputer, requirement.MinRamGb,
             Resources = requirement.Resources.Select(r => new { r.ResourceCatalogItemId, r.Name, Category = r.Type, r.Quantity }),
             Software = requirement.Software.Select(s => new { s.SoftwareId, s.Software.Name, s.RequiredLicenses })
         };

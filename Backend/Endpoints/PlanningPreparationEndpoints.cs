@@ -55,7 +55,7 @@ public static partial class ApiEndpoints
                 .Select(r => new { r.CurricularCapabilityId, ResourceCatalogItemId = r.ResourceCatalogItemId!.Value, r.Quantity }).ToListAsync();
             var capabilityNeeds = await db.Set<CapabilityEnvironmentRequirement>().AsNoTracking()
                 .Where(r => unitIds.Contains(r.CurricularCapability.CurricularUnitId))
-                .Select(r => new { r.CurricularCapabilityId, r.RoomKind, r.RequiresProjector, r.RequiredComputers, r.MinRamGb,
+                .Select(r => new { r.CurricularCapabilityId, r.RoomKind, r.RequiresProjector, r.RequiredComputers, r.StudentsPerComputer, r.MinRamGb,
                     Software = r.Software.Select(s => new { s.SoftwareId, s.RequiredLicenses }).ToArray(),
                     Resources = r.Resources.Where(item => item.ResourceCatalogItemId == null)
                         .Select(item => new { item.Name, Category = item.Type, item.Quantity }).ToArray() })
@@ -462,7 +462,7 @@ public static partial class ApiEndpoints
         if (!useResourceOverrides || booking.RequirementOverrides is not null) return BookingEnvironment(booking, requirement, room, date, need, unitResources, software);
         var effective = requirement is null ? null : new CapabilityEnvironmentRequirement {
             RoomKind = requirement.RoomKind, RequiresProjector = requirement.RequiresProjector,
-            RequiredComputers = requirement.RequiredComputers, MinRamGb = requirement.MinRamGb,
+            RequiredComputers = requirement.RequiredComputers, StudentsPerComputer = requirement.StudentsPerComputer, MinRamGb = requirement.MinRamGb,
             ComputersCritical = requirement.ComputersCritical, Software = requirement.Software,
             Resources = requirement.Resources.Where(r => r.ResourceCatalogItemId == null).ToList() };
         var requested = booking.Resources.Select(r => new CurricularUnitResourceRequirement {

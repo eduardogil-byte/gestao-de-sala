@@ -520,6 +520,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<int?>("RoomKind")
                         .HasColumnType("int");
 
+                    b.Property<int?>("StudentsPerComputer")
+                        .HasColumnType("int");
+
                     b.HasKey("CurricularCapabilityId");
 
                     b.ToTable("CapabilityEnvironmentRequirements", t =>

@@ -348,12 +348,12 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
             .Select(x => new { Course = x.CurricularCapability.CurricularUnit.CourseModule.Course.Code,
                 Module = x.CurricularCapability.CurricularUnit.CourseModule.Order, UnitCode = x.CurricularCapability.CurricularUnit.Code,
                 Unit = x.CurricularCapability.CurricularUnit.Name, x.CurricularCapabilityId, Capability = x.CurricularCapability.Description,
-                x.RoomKind, x.RequiresProjector, x.RequiredComputers, x.MinRamGb, x.ComputersCritical })
+                x.RoomKind, x.RequiresProjector, x.RequiredComputers, x.MinRamGb, x.ComputersCritical, x.StudentsPerComputer })
             .Take(MaxRows + 1).ToListAsync(ct);
         Limit(requirements.Count);
-        var technical = Sheet(book, "Requisitos técnicos", ["Código curso", "Ordem módulo", "Código UC", "UC", "ID capacidade", "Capacidade", "Tipo de ambiente", "Projetor exigido", "Computadores necessários", "RAM mínima (GB)", "Computadores críticos"]);
+        var technical = Sheet(book, "Requisitos técnicos", ["Código curso", "Ordem módulo", "Código UC", "UC", "ID capacidade", "Capacidade", "Tipo de ambiente", "Projetor exigido", "Computadores necessários", "RAM mínima (GB)", "Computadores críticos", "Alunos por computador"]);
         foreach (var x in requirements) Row(technical, [x.Course, x.Module, x.UnitCode, x.Unit, x.CurricularCapabilityId, x.Capability,
-            x.RoomKind?.ToString(), x.RequiresProjector, x.RequiredComputers, x.MinRamGb, x.ComputersCritical]);
+            x.RoomKind?.ToString(), x.RequiresProjector, x.RequiredComputers, x.MinRamGb, x.ComputersCritical, x.StudentsPerComputer]);
 
         var resources = await db.CapabilityResourceRequirements.AsNoTracking()
             .OrderBy(x => x.EnvironmentRequirement.CurricularCapability.CurricularUnit.CourseModule.Course.Code)
