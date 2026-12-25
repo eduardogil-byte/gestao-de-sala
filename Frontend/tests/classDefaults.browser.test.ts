@@ -27,7 +27,7 @@ test("nova turma sugere código e alunos e mostra a oferta atual no resumo da UC
     await waitFor("!!document.querySelector('[aria-label=\"UCs do módulo\"] summary')");
     assert.match(await evaluate<string>("document.querySelector('[aria-label=\"UCs do módulo\"] summary').innerText"), /UC sintética\s+Presencial/);
     await evaluate("document.querySelector('[aria-label=\"UCs do módulo\"] details').open = true");
-    await evaluate("adminTest.select('Modalidade de UC sintética', 'Ead')");
+    await evaluate("adminTest.select('Modalidade', 'Ead')");
     await waitFor("document.querySelector('[aria-label=\"UCs do módulo\"] summary').innerText.includes('EAD')");
     await evaluate("document.querySelector('[aria-label=\"UCs do módulo\"] details').open = false");
     for (const width of [375, 1440]) {

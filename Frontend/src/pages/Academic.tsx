@@ -559,7 +559,7 @@ export function Academic({ user, onPlanning, onAgenda }: { user: User; onPlannin
                     <p className="muted text-sm">Recursos: {(unitResources[unit.id] ?? []).length
                       ? unitResources[unit.id].map((resource) => `${resource.name} (${resource.quantity})`).join(", ") : "nenhum requisito cadastrado"}</p>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <Field label={`Modalidade de ${unit.name}`}><select className="field" value={offer?.deliveryMode ?? "Presencial"}
+                      <Field label="Modalidade"><select className="field" value={offer?.deliveryMode ?? "Presencial"}
                         onChange={(event) => setUnitOfferings((current) => current.map((item) => item.curricularUnitId === unit.id
                           ? { ...item, deliveryMode: event.target.value as UnitOffer["deliveryMode"],
                             eadScheduleMode: event.target.value === "Ead" ? "SemHorarioFixo" : null } : item))}>

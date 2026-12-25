@@ -194,7 +194,7 @@ test("integrações administrativas usam contratos existentes e preservam estado
         assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
       }
       await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-      await evaluate("adminTest.select('Turno da turma', '1'); adminTest.input('Turma', 'Turma EAD'); adminTest.select('Modalidade de UC sintética', 'Ead')");
+      await evaluate("adminTest.select('Turno da turma', '1'); adminTest.input('Turma', 'Turma EAD'); adminTest.select('Modalidade', 'Ead')");
       await evaluate("adminTest.click('Adicionar turma')");
       await waitFor("adminTest.pending.some(r => r.path === '/api/classes')");
       const body = await evaluate<any>("adminTest.pending.find(r => r.path === '/api/classes').body");
