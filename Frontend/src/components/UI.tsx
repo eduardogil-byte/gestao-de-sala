@@ -171,20 +171,24 @@ export function Notice({
   message,
   type = "error",
   onClose,
+  focusRef,
 }: {
-  message: string;
+  message: ReactNode;
+  focusRef?: React.Ref<HTMLDivElement>;
   type?: "error" | "success" | "info";
   onClose?: () => void;
 }) {
   const success = type === "success";
   return (
     <div
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
       role={type === "error" ? "alert" : "status"}
       aria-live={type === "error" ? "assertive" : "polite"}
       className={`flex items-start gap-3 p-3.5 rounded-xl border text-sm ${success ? "border-emerald-700 bg-emerald-950 text-emerald-100" : type === "info" ? "border-sky-700 bg-sky-950 text-sky-100" : "border-rose-700 bg-rose-950 text-rose-100"}`}
     >
-      {success ? <CheckCircle2 aria-hidden="true" size={18} /> : <AlertCircle aria-hidden="true" size={18} />}
-      <div className="flex-1">{message}</div>
+      {success ? <CheckCircle2 aria-hidden="true" size={18} /> : <AlertCircle aria-hidden="true" size={18} className="shrink-0" />}
+      <div className="min-w-0 flex-1 [&_p]:text-inherit">{message}</div>
       {onClose && (
         <button type="button" aria-label="Fechar aviso" className="-m-2 min-h-10 min-w-10 flex items-center justify-center rounded-lg hover:bg-black/5" onClick={onClose}>
           <X aria-hidden="true" size={17} />

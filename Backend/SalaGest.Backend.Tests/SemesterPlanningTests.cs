@@ -574,6 +574,25 @@ public sealed class SemesterPlanningTests
     }
 
     [Theory]
+    [InlineData(8, 8, "há 1 data disponível para 2 encontros")]
+    [InlineData(4, 2, "não há datas disponíveis para 1 encontro")]
+    public async Task PreparationExplainsInsufficientDates(int hours, int weekdaysMask, string expected)
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        var plan = await host.CreatePlan();
+        host.AsTeacher();
+        var input = new { assignmentId = host.AssignmentId, startDate = "2027-03-31", weekdaysMask,
+            lines = new[] { new { capabilityId = capabilities[0], hours } } };
+        var response = await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepare?includeRooms=false", input);
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.False(preview.GetProperty("allowed").GetBoolean());
+        Assert.Equal($"Primeira: {expected} até 31/03. Antecipe o início ou escolha outros dias.",
+            preview.GetProperty("blocks")[0].GetString());
+    }
+
+    [Theory]
     [InlineData(null, 4)]
     [InlineData(6, 6)]
     public async Task PlanningDefaultsToFourHoursAndPreservesConfiguredValue(int? configured, int expected)

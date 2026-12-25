@@ -359,7 +359,20 @@ public static partial class ApiEndpoints
                 !conflicts.ContainsKey(date) && !manuallySelectedDates.ContainsKey(date) &&
                 (mask & (1 << (int)date.DayOfWeek)) != 0).Take(needed).ToList()).Select((date, index) => new PlanningDate(date,
                 Math.Min(shift.PedagogicalHours.Value, line.Hours - index * shift.PedagogicalHours.Value))).ToList();
-            if (chosen.Count < needed) blocks.Add($"{description}: faltam datas letivas disponíveis antes do fim do semestre.");
+            if (chosen.Count < needed)
+            {
+                var available = chosen.Count switch
+                {
+                    0 => "não há datas disponíveis",
+                    1 => "há 1 data disponível",
+                    _ => $"há {chosen.Count} datas disponíveis"
+                };
+                var meetings = needed == 1 ? "1 encontro" : $"{needed} encontros";
+                var guidance = assignment.Weekday is null
+                    ? "Antecipe o início ou escolha outros dias."
+                    : "Antecipe o início ou revise o dia da atribuição com a coordenação.";
+                blocks.Add($"{description}: {available} para {meetings} até {plan.Semester.EndDate:dd/MM}. {guidance}");
+            }
             if (chosen.Count > 0 && chosen[^1].Date >= cursor) cursor = chosen[^1].Date.AddDays(1);
             var start = chosen.FirstOrDefault()?.Date ?? input.StartDate;
             var end = chosen.LastOrDefault()?.Date ?? input.StartDate;

@@ -272,6 +272,8 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       (option?.weekday == null || new Date(`${date}T12:00:00`).getDay() === option.weekday);
   }
   const roomLine = preview?.lines.find(line => line.capabilityId === roomPickerId);
+  const roomClass = data.classes.find(group => group.id === option?.classGroupId);
+  const roomShift = data.shifts.find(shift => shift.id === option?.shiftId);
   const reviewDetail = detailSelection?.source === "review" ? preview?.lines.find(line => line.capabilityId === detailSelection.id) : undefined;
   const savedDetail = detailSelection?.source === "saved" ? confirmedCapabilities.find(item => item.id === detailSelection.id) : undefined;
   const selectedRoom = (line: Prepared) => line.rooms.find(room => room.id === lines.find(row => row.capabilityId === line.capabilityId)?.roomId);
@@ -464,7 +466,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       {option?.shiftWarning && <div className="mt-2"><Notice type="info" message={option.shiftWarning} /></div>}
     </header>
     {loading ? <p role="status">Carregando UCs atribuídas…</p> : <>
-      {error && <div ref={errorRef} role="alert" tabIndex={-1} className="course-error"><PlanningMessages messages={error} /></div>}
+      {error && <div className="mt-3"><Notice focusRef={errorRef} message={<PlanningMessages messages={error} />} /></div>}
       {!options.length && <p>Nenhuma UC ativa atribuída neste semestre. Solicite a atribuição ao Admin.</p>}
       <fieldset disabled={busy} hidden={step === 2} className="planning-composer-fields">
         <div hidden={step !== 0} className="planning-unit-step">
@@ -663,8 +665,12 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
           <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setCalendarDates([])}>Limpar seleção</button><button type="button" className="btn-secondary" onClick={closeCalendar}>Cancelar</button><button type="button" className="btn-primary" disabled={calendarLoading || !!calendarError || calendarMeetingDifference !== 0 || calendarDates.some(date => !canSelectCalendarDate(date))} onClick={applyCalendar}>Aplicar dias</button></div>
         </div>
       </Modal>}
-      {roomLine && <PlanningRoomPicker inspectBeforeChoice rooms={roomLine.rooms} selected={lines.find(line => line.capabilityId === roomLine.capabilityId)?.roomId ?? null}
-        context={`${roomLine.capabilityName} · ${roomLine.meetings} encontros · ${dateLabel(roomLine.startDate)} a ${dateLabel(roomLine.endDate)}`}
+      {roomLine && option && <PlanningRoomPicker inspectBeforeChoice dates={roomLine.dates.map(day => day.date)} rooms={roomLine.rooms} selected={lines.find(line => line.capabilityId === roomLine.capabilityId)?.roomId ?? null}
+        context={<>
+          <p className="break-words font-semibold text-ink">{option.className}{roomClass && ` · ${roomClass.students} alunos`}</p>
+          <p className="break-words text-muted-ink">{option.unitName} · {roomLine.capabilityName}</p>
+          <p className="text-muted-ink">{dateRange(roomLine.startDate, roomLine.endDate)}{roomShift && ` · ${roomShift.startsAt.slice(0, 5)}–${roomShift.endsAt.slice(0, 5)}`}</p>
+        </>}
         onClose={() => setRoomPickerId(null)} onSelect={id => { setLines(old => old.map(line => line.capabilityId === roomLine.capabilityId ? { ...line, roomId: id } : line)); setRoomPickerId(null); }} />}
     </>}
     {leaveOpen && <Modal title="Salvar rascunho?" onClose={() => { if (!busy) answerLeave(false); }}>

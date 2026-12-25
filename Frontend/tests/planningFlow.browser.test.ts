@@ -58,7 +58,7 @@ test("dias da semana recalculam sugestões e substituem datas manuais anteriores
 });
 
 test("prévia de datas reinicia após recurso vazio e calendário abre mesmo se a sugestão falhar", { skip: !chromePath, timeout: 60000 }, async () => {
-  const { evaluate, waitFor, close } = await openAdminFixture();
+  const { evaluate, waitFor, command, close } = await openAdminFixture();
   const reply = async (path: string, body: unknown, status = 200) => {
     await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
     await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)}, ${status})`);
@@ -71,21 +71,39 @@ test("prévia de datas reinicia após recurso vazio e calendário abre mesmo se 
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 1, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
+    await evaluate("adminTest.click('Criar planejamento')");
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: 'Turma', unitName: 'UC',
       plannedHours: 4, weekday: null, isEad: false, pedagogicalHours: 4,
       capabilities: [{ id: 40, description: 'Capacidade', requiredHours: 4 }] }]);
-    await waitFor("!!document.querySelector('.planning-composer input[type=number]')");
-    await evaluate("document.querySelector('.planning-composer-shell').open=true; adminTest.click('Continuar')");
+    await waitFor("!!document.querySelector('.planning-composer select')");
+    await evaluate("adminTest.click('Continuar'); document.querySelector('.planning-capability-edit').click()");
     await waitFor(`adminTest.pending.some(r => r.path === '${path}')`);
-    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Escolher dias').disabled"), false);
-    await evaluate("document.querySelector('.planning-checkbox input').click()");
+    await waitFor("!!document.querySelector('.planning-weekday-choices input')");
+    await evaluate("document.querySelectorAll('.planning-weekday-choices input')[1].click()");
     await waitFor(`adminTest.calls.filter(r => r.path === '${path}').length === 2`);
     await reply(path, suggestion('2027-01-04'));
     assert.equal(await evaluate("document.querySelector('.planning-selected-days').innerText.includes('04/01/2027')"), false);
     await reply(path, suggestion('2027-01-11'));
     await waitFor("document.querySelector('.planning-selected-days').innerText.includes('11/01/2027')");
     assert.equal(await evaluate("document.body.innerText.includes('Calculando datas')"), false);
-    await evaluate("document.querySelector('.planning-checkbox input').click()");
+    await evaluate("document.querySelectorAll('.planning-weekday-choices input')[2].click()");
+    await evaluate("adminTest.click('Salvar capacidade')");
+    await reply(path, { allowed: false, blocks: ["Capacidade: não há datas disponíveis para 1 encontro até 30/06. Antecipe o início ou escolha outros dias."], warnings: [], lines: [] });
+    await waitFor("document.querySelector('.planning-capability-list [role=alert]')?.textContent.includes('Antecipe o início')");
+    for (const theme of ["light", "dark"]) for (const width of [375, 1280]) {
+      await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      assert.equal(await evaluate(`(() => {
+        const alert = document.querySelector('.planning-capability-list [role=alert]');
+        const text = getComputedStyle(alert.querySelector('p'));
+        const box = getComputedStyle(alert);
+        return !!alert.querySelector('svg') && parseFloat(text.fontSize) >= 14 && text.color === box.color &&
+          box.backgroundColor !== 'rgba(0, 0, 0, 0)' && alert.scrollWidth <= alert.clientWidth;
+      })()`), true, `${theme}/${width}: aviso legível e sem transbordamento`);
+    }
+    await evaluate("document.querySelector('.planning-capability-edit').click()");
+    await waitFor("!!document.querySelector('.planning-weekday-choices input')");
+    await evaluate("document.querySelectorAll('.planning-weekday-choices input')[3].click()");
     await reply(path, {error: 'Falha ao sugerir datas'}, 500);
     await waitFor("document.body.innerText.includes('Falha ao sugerir datas')");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Escolher dias').disabled"), false);
@@ -95,7 +113,9 @@ test("prévia de datas reinicia após recurso vazio e calendário abre mesmo se 
     await evaluate("document.querySelector('[data-date=\"2027-01-11\"]').click()");
     await waitFor("![...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent === 'Aplicar dias').disabled");
     await evaluate("adminTest.click('Aplicar dias')");
-    await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('1 de 1 encontros')");
+    await waitFor("document.body.innerText.includes('1 de 1 encontros')");
+    await evaluate("adminTest.click('Salvar capacidade')");
+    await waitFor("!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/prepared') || r.path.endsWith('/publish'))"), false);
   } finally { await close(); }
 });
@@ -107,7 +127,7 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)})`);
   };
   const setHours = (value: string) => evaluate(`(() => {
-    const input = document.querySelector('.planning-capability input[type=number]');
+    const input = document.querySelector('.planning-capability-hours input[type=number]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
     input.dispatchEvent(new Event('input', {bubbles:true}));
   })()`);
@@ -116,13 +136,13 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 1, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
+    await evaluate("adminTest.click('Criar planejamento')");
     const option = { classGroupId: 20, className: 'Turma', plannedHours: 8, weekday: null, isEad: false,
       capabilities: [{ id: 40, description: 'Capacidade', requiredHours: 8 }] };
     await reply('/api/semester-plans/options?semesterId=1', [
       { ...option, id: 30, unitName: 'UC A' }, { ...option, id: 31, unitName: 'UC B' },
     ]);
     await waitFor("!document.body.innerText.includes('Carregando UCs')");
-    await evaluate("document.querySelector('.planning-composer-shell > summary').click()");
     await waitFor("!!document.querySelector('.planning-composer select')");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Continuar').disabled"), true);
     await evaluate("(() => {const select = document.querySelector('.planning-composer select'); select.value = '20'; select.dispatchEvent(new Event('change', {bubbles:true}));})()");
@@ -130,23 +150,37 @@ test("planejamento guiado preserva dados ao voltar e impede conferência incompl
     await evaluate("(() => {const select = document.querySelectorAll('.planning-composer select')[1]; select.value = '30'; select.dispatchEvent(new Event('change', {bubbles:true}));})()");
     await evaluate("adminTest.click('Continuar')");
     await waitFor("document.activeElement?.textContent === 'Organizar as aulas'");
-    for (const invalid of ['0', '-1', '10001']) {
+    await evaluate("document.querySelector('.planning-capability-edit').click()");
+    for (const invalid of ['-1', '10001']) {
       await setHours(invalid);
-      assert.equal(await checkDisabled(), true, `CH ${invalid} não permite conferir`);
+      await evaluate("adminTest.click('Salvar capacidade')");
+      assert.equal(await evaluate("!!document.querySelector('.planning-capability-modal [role=alert]')"), true);
     }
+    await setHours('0');
+    await evaluate("adminTest.click('Salvar capacidade')");
+    assert.equal(await checkDisabled(), true);
+    await evaluate("document.querySelector('.planning-capability-edit').click()");
     await setHours('6');
+    await evaluate("adminTest.click('Salvar capacidade')");
     await evaluate("adminTest.click('Voltar')");
     await waitFor("document.activeElement?.textContent === 'Escolher a UC'");
     await evaluate("adminTest.click('Continuar')");
-    assert.equal(await evaluate("document.querySelector('.planning-capability input[type=number]').value"), '6');
+    assert.equal(await evaluate("document.querySelector('.planning-capability-edit span').textContent"), '6 h');
+    await evaluate("document.querySelector('.planning-capability-edit').click()");
+    await waitFor("!!document.querySelector('.planning-weekday-choices input:checked')");
     await evaluate("document.querySelector('.planning-weekday-choices input:checked').click()");
+    await evaluate("adminTest.click('Salvar capacidade')");
     assert.equal(await checkDisabled(), true);
-    await evaluate("document.querySelector('.planning-weekday-choices input').click(); adminTest.click('Conferir aulas e salas')");
+    await evaluate("document.querySelector('.planning-capability-edit').click()");
+    await waitFor("!!document.querySelector('.planning-weekday-choices input')");
+    await evaluate("document.querySelector('.planning-weekday-choices input').click()");
+    await evaluate("adminTest.click('Salvar capacidade')");
+    await evaluate("adminTest.click('Conferir aulas e salas')");
     await reply('/api/semester-plans/1/prepare', { allowed: false, blocks: ['Datas em conflito. Escolha outros dias.'], warnings: [], lines: [] });
     await waitFor("document.activeElement?.getAttribute('role') === 'alert'");
     assert.equal(await evaluate("document.querySelector('.planning-step-title').textContent"), 'Organizar as aulas');
     assert.equal(await evaluate("document.querySelector('.planning-conference') === null"), true);
-    assert.equal(await evaluate("document.querySelector('.planning-capability input[type=number]').value"), '6');
+    assert.equal(await evaluate("document.querySelector('.planning-capability-edit span').textContent"), '6 h');
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/prepared') || r.path.endsWith('/publish'))"), false);
   } finally { await close(); }
 });
@@ -216,7 +250,7 @@ test("editar abre na organização das aulas e salvar mantém o rascunho", { ski
     await reply('/api/semester-plans/options?semesterId=1', options);
     await waitFor("document.activeElement?.textContent === 'Organizar as aulas'");
     assert.equal(await evaluate("document.querySelector('.planning-composer-shell').open"), true);
-    assert.equal(await evaluate("document.querySelector('.planning-capability input[type=number]').value"), '6');
+    assert.equal(await evaluate("document.querySelector('.planning-capability-edit span').textContent"), '6 h');
     assert.equal(await evaluate("document.querySelector('.planning-capability input[type=date]').value"), '2027-01-06');
     await evaluate("adminTest.click('Conferir aulas e salas')");
     await waitFor("adminTest.pending.some(r => r.path.endsWith('/prepare'))");
