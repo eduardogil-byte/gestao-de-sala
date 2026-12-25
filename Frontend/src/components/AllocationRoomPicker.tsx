@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
+import { Check } from "lucide-react";
 import { matchesRoomSearch, RoomPickerCard, RoomPickerSearch } from "./RoomPickerControls";
 import { RoomChoiceFacts } from "./RoomChoiceFacts";
+import { RoomChoiceModal, RoomDateStatus } from "./RoomChoiceModal";
 import { Checkbox, Modal, Notice } from "./UI";
+import { useData } from "../lib/data";
 import { roomKind } from "../lib/utils";
 import type { OccupationMovePreview } from "../types";
 
@@ -20,13 +23,26 @@ export function moveTechnicalMessage(message: string) {
   return message;
 }
 
-export function AllocationPreviewCard({ preview, destination }: { preview: Assessment; destination: string }) {
+function technicalMessages(preview: Assessment) {
   const findings = preview.technicalFindings.filter(finding => finding.status !== "Met");
   const hasSeatFinding = findings.some(finding => finding.requirement === "seats");
-  const technicalNotes = [...new Set([
+  return [...new Set([
     ...findings.map(finding => finding.detail),
     ...(preview.technicalReasons ?? []).filter(reason => !hasSeatFinding || reason !== "Capacidade de alunos insuficiente"),
   ].map(moveTechnicalMessage))];
+}
+
+function availabilityLabel(room: MoveRoomOption) {
+  if (room.unavailableDates?.length) return `Indisponível em: ${room.unavailableDates.join(", ")}`;
+  return room.available ? "Livre na data e no turno" : "Indisponível para este remanejamento";
+}
+
+function roomLocation(room: MoveRoomOption) {
+  return [room.kind && roomKind(room.kind), room.location].filter(Boolean).join(" · ");
+}
+
+export function AllocationPreviewCard({ preview, destination }: { preview: Assessment; destination: string }) {
+  const technicalNotes = technicalMessages(preview);
   return <div role="status" className="space-y-2 rounded-control border border-line bg-canvas p-4">
     <p className="font-semibold text-ink">{!preview.allowed ? "Não é possível usar este destino" :
       preview.technicalReasons?.length ? "A sala tem avisos técnicos" : "Destino disponível"}</p>
@@ -48,7 +64,13 @@ export function AllocationRoomPicker({ rooms, selectedId, title, context, error,
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [inspectedId, setInspectedId] = useState<number | null>(null);
+  const { data } = useData();
   const options = rooms ?? [];
+  const inspected = options.find(room => room.id === inspectedId);
+  const inventory = data.rooms.find(room => room.id === inspectedId);
+  const warnings = inspected ? technicalMessages(inspected.preview) : [];
+  const closeDetails = () => setInspectedId(null);
   const recommended = options.find(room => room.preview.allowed && !room.preview.technicalReasons?.length && room.preview.technicalClassification === "Compatible")
     ?? options.find(room => room.preview.allowed && !room.preview.technicalReasons?.length);
   const kinds = [...new Set(options.map(room => room.kind).filter(Boolean))];
@@ -56,7 +78,7 @@ export function AllocationRoomPicker({ rooms, selectedId, title, context, error,
     matchesRoomSearch([room.code, room.name, room.location].filter(Boolean).join(" "), search))
     .sort((a, b) => Number(b.preview.allowed) - Number(a.preview.allowed) ||
       Number(b.id === recommended?.id) - Number(a.id === recommended?.id) || Number(b.available) - Number(a.available));
-  return <Modal title="Escolher sala" width="max-w-4xl" onClose={onClose}>
+  return <><Modal title="Escolher sala" width="max-w-4xl" onClose={onClose}>
     <div className="space-y-5">
       <div className="space-y-1 rounded-panel border border-line bg-canvas p-4 text-sm">
         <h3 className="break-words font-semibold text-ink">{title}</h3>
@@ -72,11 +94,9 @@ export function AllocationRoomPicker({ rooms, selectedId, title, context, error,
       <div className="grid gap-3 sm:grid-cols-2" aria-label={transfer ? "Ambientes sugeridos para transferência" : "Ambientes para remanejamento"}>
         {visible.map(room => <RoomPickerCard key={room.id} name={room.name} code={room.code}
           selected={room.id === selectedId} recommended={room.id === recommended?.id}
-          disabled={transfer && !room.preview.allowed} onSelect={() => onSelect(room.id)}>
-          <RoomChoiceFacts location={[room.kind && roomKind(room.kind), room.location].filter(Boolean).join(" · ")} seats={room.seats}
-            computers={room.computers} free={room.available}
-            availability={room.unavailableDates?.length ? `Indisponível em: ${room.unavailableDates.join(", ")}` :
-              room.available ? "Livre na data e no turno" : "Indisponível para este remanejamento"}
+          opensDialog onSelect={() => setInspectedId(room.id)}>
+          <RoomChoiceFacts location={roomLocation(room)} seats={room.seats}
+            computers={room.computers} free={room.available} availability={availabilityLabel(room)}
             warning={moveTechnicalMessage(room.preview.blocks[0] ?? room.preview.technicalFindings.find(finding => finding.status !== "Met")?.detail
               ?? room.preview.technicalReasons?.[0] ?? (room.preview.technicalClassification === "Unknown" ? "Compatibilidade técnica detalhada não comprovada" : "")) || undefined} />
         </RoomPickerCard>)}
@@ -87,5 +107,23 @@ export function AllocationRoomPicker({ rooms, selectedId, title, context, error,
         <button type="button" className="btn-secondary min-h-11" onClick={() => { setSearch(""); setType(""); setOnlyAvailable(false); }}>Limpar filtros</button>
       </div>}
     </div>
-  </Modal>;
+  </Modal>
+  {inspected && <RoomChoiceModal
+    room={{ ...inventory, ...inspected, compatible: inspected.preview.technicalClassification === "Compatible",
+      technicalFindings: inspected.preview.technicalFindings }}
+    location={roomLocation(inspected)} computers={inspected.computers} onClose={closeDetails}
+    context={<><p className="break-words font-semibold text-ink">{title}</p><p className="break-words text-muted-ink">{context}</p></>}
+    warnings={warnings}
+    warningNote={inspected.preview.allowed && warnings.length ? "Você pode escolher a sala com estes avisos." : undefined}
+    actions={<>
+      <button type="button" className="btn-secondary min-h-11" onClick={closeDetails}>Escolher outra sala</button>
+      <button type="button" className="btn-primary min-h-11" disabled={!inspected.preview.allowed} onClick={() => onSelect(inspected.id)}>
+        <Check size={17} aria-hidden="true" />Usar esta sala
+      </button>
+    </>}>
+    <RoomDateStatus free={inspected.available} title={availabilityLabel(inspected)}>
+      {inspected.preview.blocks.filter(block => !warnings.length || block !== "A sala não atende aos requisitos técnicos da atividade.")
+        .map(block => <p key={block} className="break-words text-sm text-ink">{block}</p>)}
+    </RoomDateStatus>
+  </RoomChoiceModal>}</>;
 }

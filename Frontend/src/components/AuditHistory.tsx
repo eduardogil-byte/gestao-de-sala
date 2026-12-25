@@ -33,7 +33,16 @@ const labels: Record<string, string> = {
   ApprovedAtUtc: "Aprovado em", EndedAtUtc: "Encerrado em", Reason: "Motivo",
 };
 
-export function AuditHistory({ type, id, onReverse, scrollable = true }: { type: "Occupation" | "Booking" | "Loan" | "Assignment" | "Room"; id: number; onReverse?: (changeId: number, action: "undo" | "redo") => void; scrollable?: boolean }) {
+type ReverseChange = (changeId: number, action: "undo" | "redo") => void;
+
+export function OccupationHistory({ id, onReverse }: { id: number; onReverse?: ReverseChange }) {
+  return <details className="mt-4 border-t border-line pt-2">
+    <summary className="cursor-pointer py-3 font-semibold text-ink">Histórico de alterações</summary>
+    <AuditHistory type="Occupation" id={id} onReverse={onReverse} />
+  </details>;
+}
+
+export function AuditHistory({ type, id, onReverse, scrollable = true }: { type: "Occupation" | "Booking" | "Loan" | "Assignment" | "Room"; id: number; onReverse?: ReverseChange; scrollable?: boolean }) {
   const { data, refreshRevision } = useData();
   const [rows, setRows] = useState<(AuditRow | OccupationRow)[]>([]);
   const [loading, setLoading] = useState(true);

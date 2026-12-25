@@ -28,6 +28,8 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
     await evaluate("adminTest.click('Escolher sala')");
     await waitFor("!!document.querySelector('button.room-choice')");
     await evaluate("document.querySelector('button.room-choice').click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+    await evaluate("adminTest.click('Usar esta sala')");
     await waitFor("!!document.querySelector('[aria-label=\"Transferência de sala\"]')");
     assert.equal(await evaluate("[...document.querySelectorAll('label')].find(label=>label.textContent.includes('Transferir também')).parentElement.previousElementSibling.textContent"), 'Trocar sala');
     await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Transferir também')).querySelector('input').click()");
@@ -36,8 +38,12 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Transferência de sala\"]')"),false);
     await evaluate("adminTest.click('Escolher sala')");
     await waitFor("document.querySelectorAll('.room-choice').length===2");
-    assert.equal(await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala parcial')).disabled"),true);
     assert.equal(await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala parcial')).textContent.includes('04/03/2027')"),true);
+    await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala parcial')).click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"] .btn-primary').disabled"),true);
+    await evaluate("adminTest.click('Escolher outra sala')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     for (const theme of ['light','dark']) for (const width of [375,1280]) {
       await command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===375});
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
@@ -47,6 +53,8 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
       await writeFile(join(captures,`${theme}-${width}.png`),Buffer.from(screenshot.data,'base64'));
     }
     await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala para todos')).click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+    await evaluate("adminTest.click('Usar esta sala')");
     await waitFor("document.querySelectorAll('[role=dialog]').length===1");
     assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('A sala tem avisos técnicos')"), true);
     assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('A sala tem 10 lugares para 20 alunos.')"), true);
@@ -74,6 +82,7 @@ test("gerenciamento na minha agenda transfere sala e preserva data, filtros e pe
   try {
     await evaluate(`adminTest.reset('instructor', 'Professor', {
       '/api/agenda': [{...adminTest.occupation,originalTeacherId:'t0',bookingRequestId:20}],
+      '/api/occupations/5/history': [{id:1,action:'Transferida',actorName:'Coordenação',changedAtUtc:'2027-03-01T10:00:00Z',details:'Sala alterada'}],
       '/api/occupations/5/room-options': [
         {id:11,name:'Sala alternativa',seats:30,computers:20,compatible:true,available:true},
         {id:12,name:'Sala ocupada',seats:30,computers:20,compatible:true,available:false},
@@ -83,6 +92,8 @@ test("gerenciamento na minha agenda transfere sala e preserva data, filtros e pe
     await evaluate("adminTest.click('Mês'); adminTest.select('Turno','1')");
     await evaluate("document.querySelector('.instructor-activity').click()");
     await waitFor("!!document.querySelector('[role=dialog]')");
+    await evaluate("[...document.querySelectorAll('[role=dialog] summary')].find(item => item.textContent === 'Histórico de alterações').click()");
+    await waitFor("document.querySelector('[role=dialog]').innerText.includes('Sala alterada')");
     await evaluate("adminTest.click('Gerenciar alocação')");
     await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Escolher sala' && !b.disabled)");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
@@ -108,13 +119,20 @@ test("gerenciamento na minha agenda transfere sala e preserva data, filtros e pe
     await evaluate("adminTest.click('Escolher sala')");
     await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     for (const name of ['Sala ocupada','Sala inadequada']) {
-      assert.equal(await evaluate(`[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('${name}')).disabled`),true);
+      await evaluate(`[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('${name}')).click()`);
+      await waitFor("!!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+      assert.equal(await evaluate("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"] .btn-primary').disabled"),true);
+      await evaluate("adminTest.click('Escolher outra sala')");
+      await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     }
     await evaluate("adminTest.input('Buscar sala','inexistente')");
     await waitFor("document.body.textContent.includes('Nenhum ambiente corresponde aos filtros')");
     await evaluate("adminTest.click('Limpar filtros')");
     await waitFor("document.querySelectorAll('.room-choice').length===3");
     await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala alternativa')).click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('Ver detalhes técnicos')"),true);
+    await evaluate("adminTest.click('Usar esta sala')");
     await waitFor("document.querySelectorAll('[role=dialog]').length===1");
     assert.equal(await evaluate("(() => { const summary=document.querySelector('[aria-label=\"Transferência de sala\"]'); return summary.textContent.includes('Laboratório sintético') && summary.textContent.includes('→') && summary.textContent.includes('Sala alternativa'); })()"),true);
     for (const theme of ['light','dark']) for (const width of [375,1280]) {
@@ -170,6 +188,8 @@ test("gerenciamento na minha agenda transfere sala e preserva data, filtros e pe
     await evaluate("document.querySelector('.instructor-activity').click()");
     await waitFor("!!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Gerenciar alocação')"),false);
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Histórico de alterações')"),false);
+    assert.equal(await evaluate("adminTest.calls.some(r=>r.path.endsWith('/history'))"),false);
     console.log(`Capturas do gerenciamento: ${captures}`);
   } finally { await close(); }
 });

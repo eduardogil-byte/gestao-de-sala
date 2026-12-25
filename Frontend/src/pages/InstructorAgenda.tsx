@@ -13,6 +13,7 @@ import { TimelinePeriodPicker } from "../components/TimelinePeriodPicker";
 import type { AgendaOccupation, User } from "../types";
 import { OnlineLessons } from "../components/OnlineLessons";
 import { OccupationManager } from "../components/OccupationManager";
+import { OccupationHistory } from "../components/AuditHistory";
 import { AdminAllocationManager } from "../components/AdminAllocationManager";
 import { calendarLabels, dayLabels, OccupationCardStatuses } from "../components/OccupationCardStatuses";
 import { loansEnabled } from "../lib/navigation";
@@ -323,6 +324,7 @@ export function InstructorAgenda({ user, initialTeacherId, onOpenRelated, onChan
     }}>
       {!managing ? <>
         <OccupationDetails item={selected} />
+        {(admin || selected.originalTeacherId === user.id) && <OccupationHistory id={selected.id} />}
         <div className="mt-5 flex flex-wrap gap-2">{activityActions}</div>
       </> : admin ? <AdminAllocationManager key={selected.id} item={selected} busy={moveBusy} onBusyChange={setMoveBusy}
         actions={relatedActions} onBack={() => setManaging(false)} onSaved={allocationSaved} />
