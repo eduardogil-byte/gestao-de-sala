@@ -9,12 +9,12 @@ import { SearchCombobox } from "./SearchCombobox";
 import type { ResourceCatalogItem } from "../types";
 
 type Requirements = {
-  roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null;
+  requiresProjector: boolean; requiredComputers: number | null;
   minRamGb: number | null; computersCritical: boolean;
   resources: { resourceCatalogItemId?: number | null; name: string; type: string; quantity: number; critical: boolean }[];
   software: { softwareId: number; requiredLicenses: number | null; critical: boolean }[];
 };
-const empty: Requirements = { roomKind: null, requiresProjector: false, requiredComputers: null,
+const empty: Requirements = { requiresProjector: false, requiredComputers: null,
   minRamGb: null, computersCritical: false, resources: [], software: [] };
 const optionalNumber = (value: string) => value === "" ? null : Number(value);
 
@@ -57,8 +57,9 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
     if (!admin || !draft || busy) return;
     setBusy(true); setError(""); setSuccess("");
     try {
-      if (registered) await put(`${path}/environment-requirements`, draft);
-      else await post(`${path}/environment-requirements`, draft);
+      const payload = { ...draft, roomKind: null };
+      if (registered) await put(`${path}/environment-requirements`, payload);
+      else await post(`${path}/environment-requirements`, payload);
       if (mounted.current) {
         if (onClose) onClose();
         else { setRegistered(true); setSaved(JSON.stringify(draft)); setSuccess("Requisitos técnicos salvos."); }
@@ -95,9 +96,8 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
     </div>
     {loading && <Busy />}{error && <Notice message={error} />}{success && <Notice type="success" message={success} />}
     {draft && !admin && registered && <div className="space-y-4">
-      <section><h3 className="font-semibold text-ink mb-2">Ambiente e computadores</h3>
+      <section><h3 className="font-semibold text-ink mb-2">Computadores</h3>
         <dl className="grid gap-3 sm:grid-cols-2 text-sm">
-          <div><dt className="muted">Tipo de ambiente</dt><dd>{({ Comum: "Sala comum", Laboratorio: "Laboratório", Hibrida: "Híbrida", Oficina: "Oficina" } as Record<string, string>)[draft.roomKind ?? ""] ?? "Sem exigência de tipo"}</dd></div>
           <div><dt className="muted">Computadores</dt><dd>{draft.requiredComputers ?? "Sem quantidade exigida"}</dd></div>
           {draft.minRamGb !== null && <div><dt className="muted">RAM mínima por computador</dt><dd>{draft.minRamGb} GB</dd></div>}
         </dl>
@@ -114,12 +114,8 @@ export function CapabilityRequirements({ path, admin, title = "Requisitos da cap
     </div>}
     {draft && admin && <>
       <fieldset disabled={busy} className="min-w-0 space-y-4">
-        <legend className="font-semibold text-ink mb-3">Ambiente e computadores</legend>
+        <legend className="font-semibold text-ink mb-3">Computadores</legend>
         <div className="grid sm:grid-cols-2 gap-3">
-          <Field label="Tipo de ambiente exigido"><select className="field" value={draft.roomKind ?? ""} onChange={(e) => setDraft({ ...draft, roomKind: e.target.value || null })}>
-            <option value="">Sem exigência de tipo</option><option value="Comum">Sala comum</option><option value="Laboratorio">Laboratório</option>
-            <option value="Hibrida">Híbrida</option><option value="Oficina">Oficina</option>
-          </select></Field>
           <Field label="Computadores necessários (opcional)"><input className="field" type="number" min={1} max={1000} required={draft.minRamGb !== null || draft.software.length > 0}
             value={draft.requiredComputers ?? ""} onChange={(e) => setDraft({ ...draft, requiredComputers: optionalNumber(e.target.value) })} /></Field>
           <Field label="RAM mínima por computador (GB, opcional)"><input className="field" type="number" min={1} max={4096}

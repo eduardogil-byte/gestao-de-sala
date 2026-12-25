@@ -237,7 +237,6 @@ export type OccupationMovePreview = {
 };
 export type ActivityRequirements = {
   requiredComputers: number | null;
-  roomKind: string | null;
   needsProjector: boolean;
   needsTeacherComputer: boolean;
   needsDedicatedGpu: boolean;

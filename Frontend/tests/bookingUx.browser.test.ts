@@ -107,6 +107,7 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     assert.equal(await evaluate("document.querySelector('form').innerText.includes('Esta aula não precisa')"), false);
     assert.equal(await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Recursos adicionais (opcional)').parentElement.open"), false);
     await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Recursos adicionais (opcional)').click()");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('section[aria-label=\"Equipamentos, recursos e softwares\"] input[type=checkbox]')].map(input => input.closest('label').textContent.trim())"), ["Computador para alunos"]);
     await evaluate("adminTest.click('Adicionar recurso')");
     await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('h2').textContent"), "Adicionar recurso");

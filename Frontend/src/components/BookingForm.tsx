@@ -15,7 +15,7 @@ import type { Booking, Need, ResourceCatalogItem, Shift, User } from "../types";
 type Resource = { resourceCatalogItemId?: number | null; name: string; category?: string; quantity: number };
 type ClassConflict = { date: string; startsAt: string; endsAt: string; roomName: string; teacherName: string | null; curricularUnitName: string | null; canReplace: boolean };
 type CapabilityRequirements = {
-  roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null; minRamGb: number | null;
+  requiresProjector: boolean; requiredComputers: number | null; minRamGb: number | null;
   resources: Resource[]; software: { softwareId?: number; name: string; requiredLicenses: number | null }[];
 };
 type PedagogicalOption = {
@@ -340,7 +340,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         repeatUntil: recurring ? repeatUntil : selectedDates.length > 1 ? selectedDates[selectedDates.length - 1] : null,
         recurringEadWeekday: recurring && eadDay !== "" ? Number(eadDay) : null,
         studentsPerComputer: perComputer,
-        requirementOverrides: overrides,
+        requirementOverrides: { ...overrides, roomKind: null },
         reason,
         lessonPlanLink: editing?.lessonPlanLink || null,
         turnExceptionConfirmed: exceptionConfirmed,

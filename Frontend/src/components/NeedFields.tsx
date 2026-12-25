@@ -14,8 +14,8 @@ export const defaultNeed: Need = {
   softwareIds: [],
 };
 
-export function NeedFields({ value, onChange, software, resourcePicker = false, showEquipmentRequirements = true, computerFields, actions, children, licenses }: {
-  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; showEquipmentRequirements?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode; licenses?: { softwareId: number; requiredLicenses: number | null }[];
+export function NeedFields({ value, onChange, software, resourcePicker = false, computerFields, actions, children, licenses }: {
+  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode; licenses?: { softwareId: number; requiredLicenses: number | null }[];
 }) {
   const [adding, setAdding] = useState(false);
   const [ramDraft, setRamDraft] = useState<string | null>(null);
@@ -25,14 +25,14 @@ export function NeedFields({ value, onChange, software, resourcePicker = false, 
   const hasComputers = value.needsStudentComputers;
   return <div className="space-y-4">
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {showEquipmentRequirements && <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />}
-      {showEquipmentRequirements && <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />}
+      {!resourcePicker && <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />}
+      {!resourcePicker && <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />}
       <Checkbox label={resourcePicker ? "Computador para alunos" : "Computadores para alunos"} checked={hasComputers}
         onChange={next => onChange(next ? { ...value, needsStudentComputers: true } : {
           ...value, needsStudentComputers: false, minTier: "Basico", minRamGb: 0, needsDedicatedGpu: false,
           softwareIds: resourcePicker ? [] : value.softwareIds,
         })} />
-      {(showEquipmentRequirements || resourcePicker) && <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu}
+      {!resourcePicker && <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu}
         onChange={next => set("needsDedicatedGpu", next)} disabled={!hasComputers} />}
     </div>
     {(hasComputers || (resourcePicker && softwareIds.length > 0)) && <div className="grid grid-cols-2 gap-3">
@@ -45,6 +45,20 @@ export function NeedFields({ value, onChange, software, resourcePicker = false, 
           set("minRamGb", Number(event.target.value));
         }} onBlur={() => setRamDraft(null)} /></Field>
     </div>}
+    {resourcePicker && (value.needsProjector || value.needsTeacherComputer || value.needsDedicatedGpu) && (
+      <div className="flex flex-wrap gap-2">
+        {([
+          ["needsProjector", "Projetor"],
+          ["needsTeacherComputer", "Computador do instrutor"],
+          ["needsDedicatedGpu", "GPU dedicada"],
+        ] as const).map(([key, label]) => value[key] && (
+          <button type="button" key={key} className="pill border border-line bg-surface text-ink gap-2"
+            aria-label={`Remover requisito de ${label}`} onClick={() => set(key, false)}>
+            {label} <X size={14} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    )}
     {computerFields}
     {resourcePicker ? <div className="space-y-2">
       <p className="field-label">Softwares necessários</p>

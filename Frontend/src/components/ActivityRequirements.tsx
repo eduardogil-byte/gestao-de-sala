@@ -1,9 +1,7 @@
 import type { ActivityRequirements, Need } from "../types";
-import { roomKind } from "../lib/utils";
 import { Field } from "./UI";
 
 type Defaults = {
-  roomKind: string | null;
   requiredComputers: number | null;
   requiresProjector: boolean;
   minRamGb: number | null;
@@ -19,7 +17,6 @@ export function activityDefaults(assignments: Partial<Need>[], capability?: Defa
   const minRamGb = Math.max(capability?.minRamGb ?? 0, ...needs.map(n => n?.minRamGb ?? 0));
   const requirementOverrides: ActivityRequirements = {
     requiredComputers: capability?.requiredComputers ?? null,
-    roomKind: capability?.roomKind ?? null,
     needsProjector: !!capability?.requiresProjector || needs.some(n => n?.needsProjector),
     needsTeacherComputer: needs.some(n => n?.needsTeacherComputer),
     needsDedicatedGpu: needs.some(n => n?.needsDedicatedGpu),
@@ -44,12 +41,6 @@ export function ActivityFields({ value, onChange, computers, ratio, onRatio }: {
   computers: boolean; ratio: number; onRatio: (value: number) => void;
 }) {
   return <>
-    {value.roomKind && <Field label="Tipo de ambiente">
-      <select className="field" value={value.roomKind} onChange={event => onChange({ ...value, roomKind: event.target.value || null })}>
-        <option value="">Qualquer tipo</option>
-        {["Comum", "Laboratorio", "Hibrida", "Oficina"].map(kind => <option key={kind} value={kind}>{roomKind(kind)}</option>)}
-      </select>
-    </Field>}
     {computers && (value.requiredComputers != null ? <Field label="Computadores necessários">
       <input className="field" type="number" min={1} max={100000} required value={value.requiredComputers || ""}
         onChange={event => onChange({ ...value, requiredComputers: Number(event.target.value) })} />

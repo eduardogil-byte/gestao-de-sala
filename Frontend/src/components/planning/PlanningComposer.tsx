@@ -15,7 +15,7 @@ import { localDate, resultMessage } from "../../lib/utils";
 import type { ActivityRequirements, Need, ResourceCatalogItem, Semester } from "../../types";
 
 type Resource = { resourceCatalogItemId: number; quantity: number };
-type InheritedCapabilityNeed = { roomKind: string | null; requiresProjector: boolean; requiredComputers: number | null;
+type InheritedCapabilityNeed = { requiresProjector: boolean; requiredComputers: number | null;
   minRamGb: number | null; resources: ActivityRequirements["resources"]; software: { softwareId: number; requiredLicenses: number | null }[] };
 type Capability = { id: number; description: string; requiredHours: number; remainingHours?: number; resources?: Resource[]; inheritedNeeds?: InheritedCapabilityNeed | null };
 type Option = { id: number; classGroupId: number; curricularUnitId: number; className: string; unitName: string; plannedHours: number | null;
@@ -344,7 +344,10 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
     ? lines.map(line => line.capabilityId === capabilityDraft.capabilityId ? capabilityDraft : line)
     : [...lines, capabilityDraft];
   const payload = (source = lines) => ({ assignmentId: Number(assignmentId), startDate: source.filter(line => line.hours > 0).map(line => line.startDate).sort()[0] ?? startDate, weekdaysMask: mask,
-    lines: source.filter(l => l.hours > 0).map(l => ({ ...l, resources: l.resources.filter(r => r.resourceCatalogItemId > 0) })), replaceProposalId: editing?.id ?? draft?.form.replaceProposalId ?? null });
+    lines: source.filter(l => l.hours > 0).map(l => ({
+      ...l, requirementOverrides: { ...l.requirementOverrides, roomKind: null },
+      resources: l.resources.filter(r => r.resourceCatalogItemId > 0),
+    })), replaceProposalId: editing?.id ?? draft?.form.replaceProposalId ?? null });
   const draftForm: DraftForm = { startDate, weekdaysMask: mask, lines, replaceProposalId: editing?.id ?? draft?.form.replaceProposalId ?? null };
   const dirty = !!assignmentId && JSON.stringify(draftForm) !== baseline.current;
   async function persistDraft() {

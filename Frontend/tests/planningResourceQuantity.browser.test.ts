@@ -30,6 +30,8 @@ test("recursos da capacidade permitem editar quantidade sem sair da tabela", { s
     await waitFor("!!document.querySelector('.planning-capability-resources > summary')");
     await evaluate("document.querySelector('.planning-capability-resources > summary').click()");
     await waitFor("!!document.querySelector('.planning-capability-modal table input')");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.planning-capability-resources input[type=checkbox]')].map(input => input.closest('label').textContent.trim())"), ["Computador para alunos"]);
+    await evaluate("document.querySelector('[aria-label=\"Remover requisito de Projetor\"]').click()");
     const computers = "document.querySelector('.planning-capability-modal input[max=\\\"100000\\\"]:not(table input)')";
     assert.equal(await evaluate(computers + ".value"), "20");
     await evaluate(`(() => {
