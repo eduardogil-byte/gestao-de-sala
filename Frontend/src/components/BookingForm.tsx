@@ -138,7 +138,14 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   async function chooseShift(next: string) {
     if (next === String(shift?.id)) return;
     if (officialShift != null && next !== String(officialShift)) {
-      if (recurring || selectedDates.length !== 1) { setError("Exceção de turno só é permitida para uma data. Desative a recorrência."); return; }
+      if (recurring) {
+        setError("Exceção de turno só vale para uma data. Desmarque “Repetir semanalmente”.");
+        return;
+      }
+      if (selectedDates.length > 1) {
+        setError("Exceção de turno só vale para uma data. Deixe apenas um dia marcado no calendário.");
+        return;
+      }
       const group = data.classes.find((item) => item.id === Number(classGroupId));
       const oldName = data.shifts.find((item) => item.id === officialShift)?.name?.toLowerCase() ?? "identificado";
       const newName = data.shifts.find((item) => String(item.id) === next)?.name?.toLowerCase() ?? "selecionado";
@@ -420,7 +427,9 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       </section>
       <section aria-label="Datas e turno" className="rounded-panel border border-line p-3 sm:p-4 space-y-3">
         <div className="flex items-center gap-2"><h3 className="font-semibold text-ink">Datas e turno</h3><InfoTooltip label="Como selecionar datas">
-          {recurring ? "Selecione os dias da semana e a data final da repetição." : "Selecione datas da mesma semana. Ao selecionar em outra semana, as anteriores são substituídas."}
+          {recurring ? "Selecione os dias da semana e a data final da repetição." : exceptionConfirmed
+            ? "Selecione uma data. Ao clicar em outro dia, você troca a data da reserva."
+            : "Selecione datas da mesma semana. Ao selecionar em outra semana, as anteriores são substituídas."}
         </InfoTooltip></div>
         {shift && !changeShift ? <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-ink"><strong>{shift.name}</strong> · {shift.startsAt.slice(0, 5)}–{shift.endsAt.slice(0, 5)}{exceptionConfirmed ? " · Exceção" : ""}</p>
@@ -461,8 +470,9 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
             if (selected < date && next.includes(selectedDay)) setDate(selected);
             if (eadDay === String(selectedDay) && !next.includes(selectedDay)) setEadDay("");
           } else {
-            const next = toggleSpecificDate(selectedDates, selected);
-            if (exceptionConfirmed && next.length > 1) { setError("Exceção de turno permite somente uma data."); return; }
+            const next = exceptionConfirmed || allClassDatesBlocked
+              ? (selectedDates.includes(selected) ? [] : [selected])
+              : toggleSpecificDate(selectedDates, selected);
             setSelectedDates(next); setDate(next[0] ?? selected);
             setWeekdays(next.map(asDay));
           }
