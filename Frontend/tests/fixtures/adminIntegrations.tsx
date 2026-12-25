@@ -11,6 +11,7 @@ import { RoomTimeline } from "../../src/pages/RoomTimeline";
 import { RoomOpportunities } from "../../src/pages/RoomOpportunities";
 import { InstructorAgenda } from "../../src/pages/InstructorAgenda";
 import { Teachers } from "../../src/pages/Teachers";
+import { Rooms } from "../../src/pages/Rooms";
 import { InstitutionalImport } from "../../src/pages/InstitutionalImport";
 import { ExportData } from "../../src/pages/ExportData";
 import { Academic } from "../../src/pages/Academic";
@@ -45,6 +46,7 @@ function Content({ mode, role }: { mode: string; role: string }) {
         {requirementsOpen && <CapabilityRequirements path="/courses/1/modules/2/curricular-units/3/capabilities/4" admin={role === "Admin"} onClose={() => setRequirementsOpen(false)} />}
       </> :
       mode === "catalog" ? <PedagogicalCatalog user={user} /> :
+      mode === "rooms" ? <Rooms user={user} /> :
       mode === "academic" ? <Academic user={user} /> :
       mode === "schedules" ? <Schedules user={user} reloadAgenda={async () => {}} /> :
       mode === "teachers" ? <Teachers user={user} /> :
@@ -165,7 +167,8 @@ window.fetch = async (input, init) => {
   if (path.startsWith("/api/opportunities/") && path.includes("/capabilities?"))
     return new Response(JSON.stringify([{ capabilityId: 4, courseId: 1, courseName: "Curso sintético", unitName: "UC sintética",
       description: "Capacidade sintética", requiredHours: 8, classification: "Partial", findings: [] }]));
-  return new Response(JSON.stringify(api.catalog[path] ?? []));
+  const catalogPath = path.replace(/\?includeArchived=true$/, "");
+  return new Response(JSON.stringify(api.catalog[path] ?? api.catalog[catalogPath] ?? []));
 };
 (window as unknown as { adminTest: typeof api }).adminTest = api;
 api.reset();

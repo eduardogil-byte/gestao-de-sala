@@ -31,7 +31,8 @@ test("admin altera horários dos turnos; professor não acessa a configuração"
     await evaluate("adminTest.catalog['/api/shifts'][0].endsAt='12:30:00'; adminTest.reply('/api/shifts/1',null,204)");
     await waitFor("document.body.textContent.includes('Horário do turno atualizado')");
     assert.equal(await evaluate("!!document.querySelector('[role=dialog] input[type=number]')"), false);
-    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('4 h (padrão do planejamento)')"), true);
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('4 h')"), true);
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('padrão do planejamento')"), false);
     await evaluate("document.querySelector('button[aria-label=\"Alterar horas pedagógicas\"]').click()");
     await waitFor("!!document.querySelector('[role=dialog] input[type=number]')");
     assert.equal(await evaluate("document.querySelector('[role=dialog] input[type=number]').value"), "4");

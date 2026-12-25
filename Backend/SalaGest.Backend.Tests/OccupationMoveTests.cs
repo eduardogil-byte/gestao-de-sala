@@ -718,8 +718,9 @@ public sealed class OccupationMoveTests
             (await host.Client.PostAsync($"/api/loans/{loanId}/reject", null)).StatusCode);
         var ownHistory = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(
             $"/api/audit/Loan/{loanId}");
-        Assert.Single(ownHistory!);
-        Assert.Equal("Recusado", ownHistory[0].GetProperty("action").GetString());
+        Assert.NotNull(ownHistory);
+        var entry = Assert.Single(ownHistory);
+        Assert.Equal("Recusado", entry.GetProperty("action").GetString());
         using var check = host.App.Services.CreateScope();
         var checkDb = check.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Single(await checkDb.AuditEntries.Where(a => a.EntityType == "Loan" &&

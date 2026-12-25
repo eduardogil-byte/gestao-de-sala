@@ -39,7 +39,7 @@ for (const [label, steps, path, listPath] of [
       await waitFor(`adminTest.pending.some(r => r.path === '${path}')`);
       await evaluate(`adminTest.catalog['${listPath}'] = []; adminTest.reply('${path}', null, 204)`);
       await waitFor("!document.querySelector('[role=dialog]')");
-      await waitFor("document.body.innerText.includes('excluído.') || document.body.innerText.includes('excluída.')");
+      await waitFor("document.body.innerText.includes('arquivado.') || document.body.innerText.includes('arquivada.')");
     } finally { await close(); }
   });
 }

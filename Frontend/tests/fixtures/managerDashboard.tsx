@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { DataProvider } from "../../src/lib/data";
+import { DataProvider, useData } from "../../src/lib/data";
 import { ConfirmationProvider } from "../../src/components/UI";
 import { Dashboard } from "../../src/pages/Dashboard";
 import { Rooms } from "../../src/pages/Rooms";
@@ -12,12 +12,17 @@ const rooms = semesterReport.rooms.map((room) => ({ id: room.roomId, code: room.
   name: room.roomName, kind: room.kind, location: "Bloco A", seats: 30, desks: 30, active: true,
   hasProjector: false, hasTeacherComputer: false, hasInternet: true, computerGroups: [] }));
 let generation = 0;
+function RefreshButton() {
+  const { refresh } = useData();
+  return <button type="button" onClick={() => void refresh()}>Atualizar dados</button>;
+}
 const fixture = {
   calls: [] as string[],
   reset(mode = "dashboard", role = "Admin") {
     fixture.calls = [];
     const user = { id: role.toLowerCase(), displayName: role, email: "", roles: [role] };
     root.render(<DataProvider key={++generation}><ConfirmationProvider><main className="app-workspace mx-auto max-w-7xl p-4 sm:p-6">
+      <RefreshButton />
       {mode === "rooms" ? <Rooms user={user} /> : <Dashboard user={user} occupations={[]} navigate={() => {}}
         openTimeline={() => {}} openOpportunity={() => {}} onExport={() => {}} unread={0} />}
     </main></ConfirmationProvider></DataProvider>);

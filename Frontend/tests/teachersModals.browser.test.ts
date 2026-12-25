@@ -43,7 +43,8 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
     await evaluate("adminTest.click('Salvar dados')");
     await waitFor("adminTest.pending.some(item => item.path === '/api/accounts/t0' && item.method === 'PUT')");
     assert.deepEqual(await evaluate("adminTest.pending.find(item => item.path === '/api/accounts/t0').body"),
-      { name: 'Docente renomeado', email: 'novo@example.test', registrationNumber: '12345', role: 'Professor' });
+      { name: 'Docente renomeado', email: 'novo@example.test', registrationNumber: '12345', role: 'Professor',
+        workloadLimits: { weeklyHours: null, semesterHours: null } });
     await evaluate("adminTest.reply('/api/accounts/t0', { error: 'Já existe um docente com essa matrícula.' }, 409)");
     await waitFor("document.body.innerText.includes('Já existe um docente com essa matrícula.')");
     await evaluate("adminTest.click('Cancelar')");

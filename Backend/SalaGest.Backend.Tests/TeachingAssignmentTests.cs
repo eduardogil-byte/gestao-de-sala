@@ -344,8 +344,9 @@ public sealed class TeachingAssignmentTests
             (await host.Client.PostAsync($"/api/assignments/{item.Id}/end", null)).StatusCode);
         var history = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(
             $"/api/audit/Assignment/{item.Id}");
+        Assert.NotNull(history);
         Assert.Equal(new[] { "Criada", "Alterada", "Encerrada" },
-            history!.Select(row => row.GetProperty("action").GetString()).ToArray());
+            history.Select(row => row.GetProperty("action").GetString()).ToArray());
         Assert.All(history, row => Assert.False(string.IsNullOrWhiteSpace(
             row.GetProperty("actorName").GetString())));
         Assert.Contains(host.TeacherId, history[1].GetProperty("beforeJson").GetString());

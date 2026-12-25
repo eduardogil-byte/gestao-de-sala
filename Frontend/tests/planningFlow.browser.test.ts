@@ -25,13 +25,15 @@ test("dias da semana recalculam sugestões e substituem datas manuais anteriores
       selectedDates: ['2027-01-04', '2027-01-11'], weekdaysMask: 2, status: 'Rascunho',
     }]});
     await reply('/api/semester-plans/1/history', []);
-    await reply('/api/semester-plans/options?semesterId=1', []);
     await evaluate("adminTest.click('Ver detalhes')");
     await waitFor("!!document.querySelector('[role=dialog]')");
     await evaluate("adminTest.click('Editar')");
     await reply('/api/semester-plans/options?semesterId=1', [{id: 30, classGroupId: 20, className: 'Turma', unitName: 'UC',
       plannedHours: 8, weekday: null, isEad: false, pedagogicalHours: 4,
       capabilities: [{id: 40, description: 'Capacidade', requiredHours: 8}]}]);
+    await waitFor("!!document.querySelector('.planning-capability-edit')");
+    await evaluate("document.querySelector('.planning-capability-edit').click()");
+    await waitFor("!!document.querySelector('.planning-weekday-choices input')");
     await suggest(['2027-01-04', '2027-01-11']);
     await toggle('Qua');
     await waitFor(`adminTest.pending.some(r => r.path === '${path}')`);
@@ -202,14 +204,14 @@ test("revisão recolhe detalhes, exige motivo e mantém publicação separada", 
     await reply('/api/semester-plans/1/history', []);
     await waitFor("!!document.querySelector('.planning-proposal-actions button')");
     assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
-    await evaluate("adminTest.click('Revisar')");
+    await evaluate("adminTest.click('Ver detalhes')");
     await waitFor("!!document.querySelector('.planning-proposal-details')");
     assert.equal(await evaluate("document.querySelector('.planning-rejection').open"), false);
     assert.equal(await evaluate("document.querySelector('.planning-rejection input').checkVisibility()"), false);
     await evaluate("document.querySelector('.planning-rejection > summary').click()");
-    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Confirmar rejeição').disabled"), true);
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Confirmar devolução').disabled"), true);
     await evaluate("(() => {const input = document.querySelector('.planning-rejection input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input, '   '); input.dispatchEvent(new Event('input',{bubbles:true}));})()");
-    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Confirmar rejeição').disabled"), true);
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Confirmar devolução').disabled"), true);
     await evaluate("(() => {const input = document.querySelector('.planning-rejection input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input, 'Ajustar as datas'); input.dispatchEvent(new Event('input',{bubbles:true}));})()");
     for (const theme of ['light', 'dark']) for (const width of [375, 1440]) {
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
@@ -218,7 +220,7 @@ test("revisão recolhe detalhes, exige motivo e mantém publicação separada", 
       const shot = await command('Page.captureScreenshot', {format: 'png', captureBeyondViewport: true});
       await writeFile(join(screenshots, `${theme}-${width}.png`), Buffer.from(shot.data, 'base64'));
     }
-    await evaluate("adminTest.click('Confirmar rejeição')");
+    await evaluate("adminTest.click('Confirmar devolução')");
     await waitFor("adminTest.pending.some(r => r.path.endsWith('/decision?decision=reject'))");
     assert.deepEqual(await evaluate("adminTest.calls.find(r => r.path.endsWith('/decision?decision=reject')).body"), { reason: 'Ajustar as datas' });
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/publish'))"), false);
@@ -243,15 +245,17 @@ test("editar abre na organização das aulas e salvar mantém o rascunho", { ski
       selectedDates: ['2027-01-06', '2027-01-13'], status: 'Rascunho',
     }] });
     await reply('/api/semester-plans/1/history', []);
-    await reply('/api/semester-plans/options?semesterId=1', options);
     await evaluate("adminTest.click('Ver detalhes')");
     await waitFor("!!document.querySelector('.planning-proposal-details')");
     await evaluate("adminTest.click('Editar')");
     await reply('/api/semester-plans/options?semesterId=1', options);
     await waitFor("document.activeElement?.textContent === 'Organizar as aulas'");
-    assert.equal(await evaluate("document.querySelector('.planning-composer-shell').open"), true);
+    assert.equal(await evaluate("!!document.querySelector('.planning-composer-shell')"), true);
     assert.equal(await evaluate("document.querySelector('.planning-capability-edit span').textContent"), '6 h');
-    assert.equal(await evaluate("document.querySelector('.planning-capability input[type=date]').value"), '2027-01-06');
+    await evaluate("document.querySelector('.planning-capability-edit').click()");
+    await waitFor("!!document.querySelector('.planning-capability-modal input[type=date]')");
+    assert.equal(await evaluate("document.querySelector('.planning-capability-modal input[type=date]').value"), '2027-01-06');
+    await evaluate("adminTest.click('Cancelar')");
     await evaluate("adminTest.click('Conferir aulas e salas')");
     await waitFor("adminTest.pending.some(r => r.path.endsWith('/prepare'))");
     assert.equal(await evaluate("adminTest.calls.find(r => r.path.endsWith('/prepare')).body.replaceProposalId"), 101);
@@ -268,7 +272,7 @@ test("editar abre na organização das aulas e salvar mantém o rascunho", { ski
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 2, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
     await waitFor("document.body.innerText.includes('Rascunho salvo.')");
-    assert.equal(await evaluate("document.querySelector('.planning-composer-shell').open"), false);
+    assert.equal(await evaluate("!!document.querySelector('.planning-composer-shell')"), false);
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/publish'))"), false);
   } finally { await close(); }
 });

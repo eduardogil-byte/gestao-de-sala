@@ -15,7 +15,7 @@ test("Admin gerencia catálogo e associa recurso ao ambiente sem campos fixos", 
       { name: "Projetor", category: "Audiovisual", description: "Projeção", active: true });
     await evaluate(`adminTest.catalog['/api/resource-catalog'] = [{ id: 5, name: 'Projetor', category: 'Audiovisual', description: 'Projeção', active: true }];
       adminTest.reply('/api/resource-catalog', { id: 5, name: 'Projetor', category: 'Audiovisual', description: 'Projeção', active: true }, 201)`);
-    await waitFor("!!document.querySelector('button[aria-label=\"Desativar recurso Projetor\"]') && !document.querySelector('[role=dialog]')");
+    await waitFor("!!document.querySelector('button[aria-label=\"Editar recurso Projetor\"]') && !document.querySelector('[role=dialog]')");
     await evaluate("document.querySelector('button[aria-label=\"Editar recurso Projetor\"]').click()");
     await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('Editar tipo de recurso')");
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] label')].find(item => item.textContent.includes('Nome')).querySelector('input').value"), 'Projetor');
@@ -45,14 +45,8 @@ test("Admin gerencia catálogo e associa recurso ao ambiente sem campos fixos", 
     await evaluate("adminTest.reply('/api/rooms', { id: 20, name: 'Sala nova' }, 201)");
     await waitFor("!document.querySelector('[role=dialog]')");
 
-    await evaluate("document.querySelector('button[aria-label=\"Desativar recurso Projetor\"]').click()");
-    await waitFor("!!document.querySelector('[role=dialog]')");
-    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(item => item.textContent.trim() === 'Desativar').click()");
-    await waitFor("adminTest.pending.some(r => r.path === '/api/resource-catalog/5')");
-    assert.equal(await evaluate("adminTest.pending.find(r => r.path === '/api/resource-catalog/5').body.active"), false);
-    await evaluate(`adminTest.catalog['/api/resource-catalog'] = [{ id: 5, name: 'Projetor', category: 'Audiovisual', description: 'Projeção', active: false }];
-      adminTest.reply('/api/resource-catalog/5', null, 204)`);
-    await waitFor("!!document.querySelector('button[aria-label=\"Reativar recurso Projetor\"]')");
+    assert.equal(await evaluate("!!document.querySelector('button[aria-label=\"Desativar recurso Projetor\"]')"), false);
+    assert.equal(await evaluate("!!document.querySelector('button[aria-label=\"Reativar recurso Projetor\"]')"), false);
   } finally { await close(); }
 });
 

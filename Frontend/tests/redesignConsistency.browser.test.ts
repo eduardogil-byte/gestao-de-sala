@@ -84,14 +84,14 @@ test("modal de ambiente mantém foco, fecha por Escape e devolve foco ao acionad
 test("ação principal e links do Dashboard mantêm contraste no tema escuro", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, close } = await openAdminFixture("adminIntegrations");
   try {
-    await evaluate("adminTest.reset('dashboard-full')");
-    await waitFor("[...document.querySelectorAll('button')].some(button => button.textContent?.includes('Reservar uma sala'))");
+    await evaluate("document.documentElement.dataset.theme = 'dark'; adminTest.reset('dashboard-full', 'Professor')");
+    await waitFor("[...document.querySelectorAll('button')].some(button => button.textContent?.includes('Nova reserva'))");
     const ratios = await evaluate<number[]>(`(() => {
       const linear = (value) => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; };
       const luminance = (color) => { const [red, green, blue] = color.match(/\\d+/g).slice(0, 3).map(Number); return .2126 * linear(red) + .7152 * linear(green) + .0722 * linear(blue); };
       const ratio = (foreground, background) => { const a = luminance(foreground), b = luminance(background); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
-      const cta = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('Reservar uma sala'));
-      const link = document.querySelector('.text-skybrand-700');
+      const cta = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('Nova reserva'));
+      const link = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('Minha agenda'));
       return [ratio(getComputedStyle(cta).color, getComputedStyle(cta).backgroundColor),
         ratio(getComputedStyle(link).color, getComputedStyle(link.closest('.card')).backgroundColor)];
     })()`);

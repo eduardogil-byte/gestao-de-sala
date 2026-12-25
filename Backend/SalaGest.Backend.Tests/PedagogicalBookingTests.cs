@@ -344,7 +344,7 @@ public sealed class PedagogicalBookingTests
     }
     [Theory]
     [InlineData("seats", "Lugares")]
-    [InlineData("computers", "Computadores")]
+    [InlineData("computers", "PCs operacionais: 1 · Compatíveis: 1 · Necessários: 20")]
     [InlineData("unit-resource", "Kit obrigatório")]
     [InlineData("capability-resource", "Kit obrigatório")]
     [InlineData("software", "Editor técnico")]

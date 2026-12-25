@@ -66,7 +66,7 @@ test("sino abre notificações sem navegar e preserva ações, teclado e temas",
       }
       await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent === 'Lida').click()");
       await waitFor("document.querySelector('button[title=\"Notificações\"]').getAttribute('aria-label').includes('1 não lidas')");
-      await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent.includes('Marcar todas')).click()");
+      await evaluate("document.querySelector('[role=dialog] button[aria-label=\"Marcar todas como lidas\"]').click()");
       await waitFor("!document.querySelector('button[title=\"Notificações\"] span')");
       assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('Não lida')"), false);
       await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });

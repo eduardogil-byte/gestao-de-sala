@@ -26,6 +26,7 @@ test("cadastro de UC aceita carga opcional e rejeita horas inválidas", { skip: 
     assert.equal(await evaluate(`adminTest.pending.find(r=>r.path==='${path}').body.plannedHours`),null);
     await evaluate(`adminTest.reply('${path}',{},201)`);
     await waitFor("!document.querySelector('[role=dialog]')");
+    await waitFor("document.body.innerText.includes('Nova unidade curricular')");
     await evaluate("adminTest.click('Nova unidade curricular')");
     await waitFor("!!document.querySelector('[role=dialog]')");
     await evaluate(`adminTest.input('Nome','UC com carga'); adminTest.input('${label}','0'); adminTest.click('Salvar unidade curricular')`);
@@ -137,8 +138,12 @@ test("catálogo preserva contexto, rascunhos, validações e permissões", { ski
 
     await t.test("softwares exigem quantidade de computadores antes de enviar", async () => {
       await reset(); await capabilities(); await click("Requisitos da capacidade");
-      await waitFor("document.body.innerText.includes('Adicionar software exigido')");
-      await evaluate("adminTest.select('Adicionar software exigido', '1'); adminTest.click('Salvar requisitos técnicos')");
+      await waitFor("document.body.innerText.includes('Adicionar software')");
+      await evaluate("adminTest.click('Adicionar software')");
+      await waitFor("document.querySelector('[role=option]')?.textContent === 'CAD'");
+      await evaluate("document.querySelector('[role=option]').click()");
+      await waitFor("!!document.querySelector('table[aria-label=\"Softwares exigidos\"]')");
+      await evaluate("adminTest.click('Salvar requisitos técnicos')");
       assert.equal(await evaluate("adminTest.calls.some(r => r.method !== 'GET')"), false);
       assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Computadores necessários (opcional)').querySelector('input').validity.valueMissing"), true);
     });
@@ -149,10 +154,11 @@ test("catálogo preserva contexto, rascunhos, validações e permissões", { ski
         registered: true, roomKind:'Laboratorio', requiresProjector:true, requiredComputers:20, minRamGb:8, computersCritical:true,
         resources:[{name:'Bancada', type:'Equipamento',quantity:2,critical:true}], software:[{softwareId:1,requiredLicenses:20,critical:true}] }`);
       await capabilities(); await click("Requisitos da capacidade");
-      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Laboratório')");
+      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('CAD · 20 licenças')");
       assert.equal(await evaluate("document.querySelectorAll('[role=dialog] input, [role=dialog] select').length"), 0);
       assert.equal(await evaluate("document.body.innerText.includes('Salvar requisitos técnicos')"), false);
-      assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('CAD · 20 licenças · Crítico')"), true);
+      assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('Laboratório')"), false);
+      assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('Crítico')"), false);
       for (const theme of ["light", "dark"]) for (const width of [375, 1440]) {
         await evaluate(`document.documentElement.dataset.theme='${theme}'`);
         await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });

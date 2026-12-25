@@ -27,7 +27,7 @@ test("barra por turno fica visível e os dados do ambiente permanecem nos detalh
     await command("Emulation.setFocusEmulationEnabled", { enabled: true });
     await evaluate('document.querySelector("article [role=group] button").focus()');
     await waitFor('!!document.querySelector("[role=tooltip]")');
-    assert.match(await evaluate<string>('document.querySelector("[role=tooltip]").innerText'), /Manhã · Taxa individual: 92%/);
+    assert.match(await evaluate<string>('document.querySelector("[role=tooltip]").innerText'), /Manhã · Ocupação: 92%/);
     assert.match(await evaluate<string>('document.querySelector("[role=tooltip]").innerText'), /184 h ocupadas · 16 h disponíveis/);
     await evaluate('document.querySelector("article [role=group] button").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
     await waitFor('!document.querySelector("[role=tooltip]")');
@@ -38,11 +38,11 @@ test("barra por turno fica visível e os dados do ambiente permanecem nos detalh
   } finally { await close(); }
 });
 
-test("painel simples mantém filtros, detalhes e configuração nos dois temas e tamanhos", { skip: !chromePath, timeout: 60000 }, async () => {
+test("painel simples mantém filtros, detalhes e comparação nos dois temas e tamanhos", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   try {
     await evaluate('adminTest.reset("dashboard-full")');
-    await waitFor('document.body.innerText.includes("Precisa de atenção")');
+    await waitFor('!!document.querySelector("[aria-label=\\"Resumo do semestre\\"]")');
     for (const theme of ["light", "dark"]) {
       await evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
       for (const width of [375, 1366]) {
@@ -59,9 +59,11 @@ test("painel simples mantém filtros, detalhes e configuração nos dois temas e
       field.value = '10'; field.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
     await waitFor('adminTest.calls.some(call => call.path === "/api/occupancy-indicators/semesters/1?roomId=10")');
-    await waitFor('document.body.innerText.includes("Precisa de atenção")');
-    await evaluate(`[...document.querySelectorAll('button')].find(el => el.textContent === 'Configurar turnos').click()`);
+    await waitFor('!!document.querySelector("[aria-label=\\"Resumo do semestre\\"]")');
+    await evaluate("adminTest.click('Comparar semestres')");
     await waitFor('!!document.querySelector("[role=dialog]")');
-    assert.equal(await evaluate('document.querySelector("[role=dialog] select").value'), "10");
+    await evaluate("adminTest.select('Comparar com', '2')");
+    await waitFor('document.querySelector("[role=dialog]").innerText.includes("Comparação entre semestres")');
+    assert.equal(await evaluate('document.querySelector("[role=dialog] select").value'), "2");
   } finally { await close(); }
 });

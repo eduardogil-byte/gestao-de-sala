@@ -30,8 +30,9 @@ test("ambientes mostram filtros e ficha persistida sem colunas de turnos na list
       installedQuantity: 10, licenseQuantity: null, licenseExpiresOn: null }] }], resources: [{ id: 4,
       name: 'Torno', type: 'Máquina', quantity: 2, operationalQuantity: 1, technicalDetails: '220 V' }] })`);
     await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Grupo técnico')");
+    await evaluate("document.querySelector('[aria-label=Computadores] details summary').click()");
     const detail = await evaluate<string>("document.querySelector('[role=dialog]')?.innerText ?? ''");
-    assert.match(detail, /Operacionais não informados/);
+    assert.match(detail, /Quantidade funcionando não informada/);
     assert.match(detail, /Licenças: Não informadas/);
     assert.match(detail, /Validade: Não informado/);
     assert.match(detail, /Torno/);
@@ -47,6 +48,7 @@ test("ambientes mostram filtros e ficha persistida sem colunas de turnos na list
       resources: [{ id: 4, name: 'Torno', type: 'Máquina', quantity: 2, operationalQuantity: 1,
         description: 'Recurso específico', technicalDetails: '220 V' }] })`);
     await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Grupo completo')");
+    await evaluate("document.querySelector('[aria-label=Computadores] details summary').click(); document.querySelector('[role=dialog] table details summary').click()");
     const complete = await evaluate<string>("document.querySelector('[role=dialog]')?.innerText ?? ''");
     for (const value of ["CPU verificada", "16 GB", "SSD", "GPU verificada", "SO verificado", "Virtualização", "Docker / WSL",
       "Suporte a CAD", "Suporte a simuladores", "Rede restrita", "2027", "8 instalações", "Licenças: 8", "Recurso específico"])
@@ -59,15 +61,7 @@ test("ambientes mostram filtros e ficha persistida sem colunas de turnos na list
     }
     await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.equal(await evaluate("getComputedStyle(document.querySelector('table').parentElement).display === 'block'"), true);
-    await evaluate("adminTest.click('Importar ambientes')");
-    await waitFor("document.body.innerText.includes('Prévia não altera') || document.body.innerText.includes('A prévia não altera')");
-    assert.equal(await evaluate("adminTest.importedKind"), "Ambientes");
-    assert.equal(await evaluate("document.querySelector('select')?.value"), "Ambientes");
-    await evaluate("adminTest.reset('rooms')");
-    await waitFor("document.body.innerText.includes('Importar recursos')");
-    await evaluate("adminTest.click('Importar recursos')");
-    assert.equal(await evaluate("adminTest.importedKind"), "Recursos");
-    await waitFor("document.querySelector('select')?.value === 'Recursos'");
+    assert.equal(await evaluate("document.body.innerText.includes('Importar ambientes') || document.body.innerText.includes('Importar recursos')"), false);
     await evaluate("adminTest.reset('rooms', 'Professor')");
     await waitFor("document.body.innerText.includes('Sala inativa')");
     assert.equal(await evaluate("document.body.innerText.includes('Consulta restrita ao Admin')"), false);

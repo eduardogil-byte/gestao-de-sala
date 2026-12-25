@@ -9,7 +9,7 @@ import "../../src/index.css";
 
 const root = createRoot(document.getElementById("root")!);
 const api = {
-  pending: [] as { path: string; body: unknown; resolve: (response: Response) => void }[],
+  pending: [] as { path: string; method: string; body: unknown; resolve: (response: Response) => void }[],
   calls: [] as { path: string; body: unknown }[],
   generation: 0,
   importedKind: "" as string,
@@ -65,7 +65,7 @@ window.fetch = async (input, init) => {
   api.calls.push({ path, body });
   if ((!init?.method || init.method === "GET") && !path.startsWith("/api/semester-plans") && !path.endsWith("/inventory"))
     return new Response(JSON.stringify(Object.hasOwn(api.catalog, path) ? api.catalog[path] : []));
-  return new Promise<Response>((resolve) => api.pending.push({ path, body, resolve }));
+  return new Promise<Response>((resolve) => api.pending.push({ path, method: init?.method ?? "GET", body, resolve }));
 };
 (window as unknown as { adminTest: typeof api }).adminTest = api;
 api.reset();
