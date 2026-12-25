@@ -123,48 +123,46 @@ public sealed class PeriodAgendaTests
         var own = await host.Read($"semesterId={host.SemesterId}&teacherId=teacher1");
         Assert.All(own, x => Assert.Equal("teacher1", x.GetProperty("actualTeacherId").GetString()));
         var others = await host.Read($"semesterId={host.SemesterId}&roomId={host.RoomAId}");
-        Assert.Null(Assert.Single(others, x => x.GetProperty("actualTeacherId").GetString() == "teacher2")
+        Assert.Equal("Professor 2", Assert.Single(others, x => x.GetProperty("actualTeacherId").GetString() == "teacher2")
             .GetProperty("actualTeacherName").GetString());
         host.AsOtherTeacher();
-        var restricted = await host.Read($"semesterId={host.SemesterId}");
-        var otherClassDay = Assert.Single(restricted,
+        var agenda = await host.Read($"semesterId={host.SemesterId}");
+        var otherClassDay = Assert.Single(agenda,
             x => x.GetProperty("id").GetInt32() == host.EadOccupationId);
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, otherClassDay.GetProperty("calendarKind").ValueKind);
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, otherClassDay.GetProperty("actualTeacherName").ValueKind);
+        Assert.Equal((int)AcademicDayKind.Holiday, otherClassDay.GetProperty("calendarKind").GetInt32());
+        Assert.Equal("Professora 1", otherClassDay.GetProperty("actualTeacherName").GetString());
         host.AsAnonymous();
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync(
             $"/api/agenda?semesterId={host.SemesterId}")).StatusCode);
     }
 
     [Fact]
-    public async Task PrivateDescriptionsAreVisibleOnlyToAdminOwnerAndBorrower()
+    public async Task InstructorsSeeTheSameOccupationDetailsAsAdminIncludingLoansAndCalendar()
     {
         await using var host = await Host.CreateAsync();
         using (var scope = host.App.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             foreach (var occupation in await db.Occupations.ToListAsync())
-                occupation.Description = "Private description";
+                occupation.Description = "Atividade de laboratório";
             await db.SaveChangesAsync();
         }
         var range = "from=2027-03-01&to=2027-04-01";
-        host.AsOtherTeacher();
+        host.AsAdmin();
+        var expected = await host.Read(range);
+        host.AsUnrelatedTeacher();
         var rows = await host.Read(range);
         var other = Assert.Single(rows, x => x.GetProperty("id").GetInt32() == host.PedagogicalOccupationId);
-        Assert.Null(other.GetProperty("description").GetString());
-        Assert.Null(other.GetProperty("curricularCapabilityDescription").GetString());
-        Assert.True(other.GetProperty("roomId").GetInt32() > 0);
+        Assert.Equal("Atividade de laboratório", other.GetProperty("description").GetString());
+        Assert.Equal("T1", other.GetProperty("actualClassGroupName").GetString());
+        Assert.Equal("Curso", other.GetProperty("courseName").GetString());
+        Assert.Equal("UC", other.GetProperty("curricularUnitName").GetString());
+        Assert.Equal("Capacidade", other.GetProperty("curricularCapabilityDescription").GetString());
+        Assert.Equal(expected.Select(x => x.GetRawText()), rows.Select(x => x.GetRawText()));
         host.AsTeacher();
-        rows = await host.Read(range);
-        Assert.Equal("Private description", Assert.Single(rows, x => x.GetProperty("id").GetInt32() == host.PedagogicalOccupationId).GetProperty("description").GetString());
-        Assert.All(rows.Where(x => x.GetProperty("isBorrowed").GetBoolean()), x => Assert.Equal("Private description", x.GetProperty("description").GetString()));
-        host.AsUnrelatedTeacher();
-        rows = await host.Read(range);
-        Assert.All(rows, x => Assert.Null(x.GetProperty("description").GetString()));
-        Assert.All(rows.Where(x => x.GetProperty("isBorrowed").GetBoolean()),
-            x => Assert.Equal(System.Text.Json.JsonValueKind.Null, x.GetProperty("loanDisposition").ValueKind));
-        host.AsAdmin();
-        Assert.All(await host.Read(range), x => Assert.Equal("Private description", x.GetProperty("description").GetString()));
+        Assert.Equal(expected.Select(x => x.GetRawText()), (await host.Read(range)).Select(x => x.GetRawText()));
+        host.AsOtherTeacher();
+        Assert.Equal(expected.Select(x => x.GetRawText()), (await host.Read(range)).Select(x => x.GetRawText()));
     }
 
     private sealed class Host : IAsyncDisposable

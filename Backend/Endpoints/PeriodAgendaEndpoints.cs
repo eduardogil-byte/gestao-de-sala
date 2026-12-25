@@ -49,13 +49,6 @@ public static partial class ApiEndpoints
                 return Results.NotFound();
             if (classGroupId is int groupId && !await db.Classes.AnyAsync(c => c.Id == groupId))
                 return Results.NotFound();
-            var readableClasses = admin ? new HashSet<int>() :
-                (await db.Assignments.AsNoTracking().Where(a => a.TeacherId == me && a.EndedAtUtc == null)
-                    .Select(a => a.ClassGroupId).Distinct().ToListAsync()).ToHashSet();
-            var canReadSemesterCalendar = requestedSemester is not null &&
-                (admin || await db.Assignments.AsNoTracking().AnyAsync(a => a.TeacherId == me &&
-                    a.EndedAtUtc == null && a.ClassGroup.SemesterId == requestedSemester.Id));
-
             // A ocupação ativa é a fonte da agenda; pedidos pendentes não geram linhas.
             var occupations = await db.Occupations.AsNoTracking()
                 .Where(o => o.CancelledAtUtc == null && o.StartsAt < to && o.EndsAt > from)
@@ -128,10 +121,9 @@ public static partial class ApiEndpoints
             var exceptionsByClass = exceptions.GroupBy(e => e.ClassGroupId)
                 .ToDictionary(g => g.Key, g => (IReadOnlyList<ClassCalendarException>)g.ToArray());
             var calendarCache = new Dictionary<(int?, DateOnly), CalendarDateResult>();
-            CalendarDateResult? CalendarFor(int? classId, DateOnly date, bool canSeeClass)
+            CalendarDateResult? CalendarFor(ClassGroup? classGroup, DateOnly date)
             {
-                var classGroup = canSeeClass && classId is int id ? classes.GetValueOrDefault(id) : null;
-                var semester = classGroup?.Semester ?? (canReadSemesterCalendar ? requestedSemester : null);
+                var semester = classGroup?.Semester ?? requestedSemester;
                 if (semester is null) return null;
                 var key = (classGroup?.Id, date);
                 if (calendarCache.TryGetValue(key, out var cached)) return cached;
@@ -150,7 +142,6 @@ public static partial class ApiEndpoints
                 var loan = loansByOccupation.GetValueOrDefault(o.Id);
                 var actualTeacher = loan?.BorrowerId ?? o.TeacherId;
                 var actualClass = loan is null ? o.ClassGroupId : loan.ClassGroupId;
-                var visibleDetails = admin || actualTeacher == me || o.TeacherId == me;
                 var bookingId = loan?.BookingRequestId ?? o.BookingRequestId;
                 var booking = bookingId is int bid ? bookings.GetValueOrDefault(bid) : null;
                 var lesson = o.WeeklyClassId is int wid ? weekly.GetValueOrDefault(wid) : null;
@@ -158,8 +149,7 @@ public static partial class ApiEndpoints
                 var plan = o.PlanProposalId is int pid ? plans.GetValueOrDefault(pid) : null;
                 var classGroup = actualClass is int cid ? classes.GetValueOrDefault(cid) : null;
                 var date = DateOnly.FromDateTime(o.StartsAt);
-                var calendar = CalendarFor(actualClass, date, admin ||
-                    (actualTeacher == me && actualClass is int id && readableClasses.Contains(id)));
+                var calendar = CalendarFor(classGroup, date);
                 var slot = shifts.FirstOrDefault(s => s.StartsAt == TimeOnly.FromDateTime(o.StartsAt) &&
                     s.EndsAt == TimeOnly.FromDateTime(o.EndsAt));
                 return new AgendaOccupation
@@ -173,23 +163,23 @@ public static partial class ApiEndpoints
                     Source = o.BookingRequestId != null ? "Booking" :
                         o.WeeklyClassId != null || o.ScheduleUnitMeetingId != null ? "Schedule" :
                         o.PlanProposalId != null ? "Planning" : o.Kind == OccupationKind.Bloqueio ? "Block" : "Manual",
-                    Description = visibleDetails ? o.Description : null,
+                    Description = o.Description,
                     OriginalTeacherId = o.TeacherId, ActualTeacherId = actualTeacher,
-                    ActualTeacherName = visibleDetails && actualTeacher is not null
+                    ActualTeacherName = actualTeacher is not null
                         ? teachers.GetValueOrDefault(actualTeacher) : null,
                     OriginalClassGroupId = o.ClassGroupId, ActualClassGroupId = actualClass,
-                    ActualClassGroupName = visibleDetails ? classGroup?.Name : null,
-                    CourseId = visibleDetails ? classGroup?.CourseId : null,
-                    CourseName = visibleDetails ? classGroup?.Course?.Name : null,
-                    CurricularUnitId = visibleDetails ? booking?.CurricularUnitId ?? lesson?.CurricularUnitId ?? unitMeeting?.CurricularUnitId ?? plan?.CurricularUnitId : null,
-                    CurricularUnitName = visibleDetails ? booking?.UnitName ?? lesson?.UnitName ?? unitMeeting?.UnitName ?? plan?.UnitName : null,
-                    CurricularCapabilityId = visibleDetails ? booking?.CurricularCapabilityId ?? plan?.CurricularCapabilityId : null,
-                    CurricularCapabilityDescription = visibleDetails ? booking?.CapabilityDescription ?? plan?.CapabilityDescription : null,
+                    ActualClassGroupName = classGroup?.Name,
+                    CourseId = classGroup?.CourseId,
+                    CourseName = classGroup?.Course?.Name,
+                    CurricularUnitId = booking?.CurricularUnitId ?? lesson?.CurricularUnitId ?? unitMeeting?.CurricularUnitId ?? plan?.CurricularUnitId,
+                    CurricularUnitName = booking?.UnitName ?? lesson?.UnitName ?? unitMeeting?.UnitName ?? plan?.UnitName,
+                    CurricularCapabilityId = booking?.CurricularCapabilityId ?? plan?.CurricularCapabilityId,
+                    CurricularCapabilityDescription = booking?.CapabilityDescription ?? plan?.CapabilityDescription,
                     WeeklyClassId = o.WeeklyClassId, BookingRequestId = o.BookingRequestId,
                     PlanProposalId = o.PlanProposalId,
                     EffectiveBookingRequestId = bookingId, BookingStatus = booking?.Status,
                     IsBorrowed = loan is not null, LoanId = loan?.Id,
-                    LoanDisposition = visibleDetails ? loan?.OwnerDisposition : null
+                    LoanDisposition = loan?.OwnerDisposition
                 };
             }).ToList();
 

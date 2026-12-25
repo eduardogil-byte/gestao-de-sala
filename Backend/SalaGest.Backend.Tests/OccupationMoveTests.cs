@@ -686,8 +686,14 @@ public sealed class OccupationMoveTests
         Assert.All(notices, notice => { Assert.Equal("teacher2", notice.UserId); Assert.Equal("admin", notice.ActorId); });
 
         host.AsTeacher();
-        Assert.Equal(HttpStatusCode.Forbidden,
-            (await host.Client.GetAsync($"/api/occupations/{host.ManualId}/history")).StatusCode);
+        var history = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement[]>($"/api/occupations/{host.ManualId}/history");
+        Assert.NotNull(history);
+        Assert.Equal(2, history.Length);
+        Assert.All(history, change =>
+        {
+            Assert.False(change.GetProperty("canUndo").GetBoolean());
+            Assert.False(change.GetProperty("canRedo").GetBoolean());
+        });
         Assert.Empty((await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/notifications"))!);
         host.AsOtherTeacher();
         var own = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/notifications");

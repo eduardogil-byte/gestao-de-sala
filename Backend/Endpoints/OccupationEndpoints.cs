@@ -29,7 +29,8 @@ public static partial class ApiEndpoints
         {
             var occ = await db.Occupations.FindAsync(id);
             if (occ is null) return Results.NotFound();
-            if (occ.TeacherId != UserId(current) && !current.IsInRole("Admin")) return Results.Forbid();
+            if (occ.CancelledAtUtc is not null && occ.TeacherId != UserId(current) && !current.IsInRole("Admin"))
+                return Results.Forbid();
             var changes = await db.OccupationChanges.AsNoTracking()
                 .Where(c => c.RoomOccupationId == id).OrderByDescending(c => c.Id).ToListAsync();
             var latest = changes.FirstOrDefault();

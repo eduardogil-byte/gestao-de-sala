@@ -5,6 +5,34 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+test("instrutor consulta os detalhes de um colega sem ações administrativas", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, close } = await openAdminFixture("adminIntegrations");
+  const dialog = "document.querySelector('[role=dialog]')";
+  try {
+    await evaluate(`adminTest.reset('timeline', 'Professor', { '/api/agenda': [{
+      id: 5, roomId: 10, roomName: 'Laboratório sintético', date: '2027-03-01',
+      startsAt: '2027-03-01T08:00:00', endsAt: '2027-03-01T12:00:00',
+      shiftId: 1, shiftName: 'Manhã', kind: 'Aula', conflicts: [], status: 'Confirmed',
+      originalTeacherId: 't1', actualTeacherId: 't1', actualTeacherName: 'Docente 1',
+      actualClassGroupName: 'Turma 1', courseName: 'Curso 1', curricularUnitName: 'UC 1',
+      curricularCapabilityDescription: 'Capacidade 1', dayStatus: 'Letivo'
+    }] })`);
+    const card = "document.querySelector('table button[aria-label^=\"Detalhes:\"]')";
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
+    await evaluate("adminTest.click('Mês')");
+    await waitFor(`!!${card}`);
+    await evaluate(`${card}.click()`);
+    await waitFor(`${dialog}?.innerText.includes('Detalhes da ocupação')`);
+    await evaluate(`${dialog}.querySelector('details summary').click()`);
+    const content = await evaluate<string>(`${dialog}.innerText`);
+    for (const value of ["Docente 1", "Turma 1", "Curso 1", "UC 1", "Capacidade 1", "Histórico de alterações"])
+      assert.ok(content.includes(value), value);
+    assert.doesNotMatch(content, /Gerenciar alocação|Conflitos|não autorizado/i);
+  } finally {
+    await close();
+  }
+});
+
 test("indicadores acompanham semana e turno, mantêm capacidade desconhecida e calendário acessível", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   const picker = "document.querySelector('[aria-label^=\"Selecionar período:\"]')";
