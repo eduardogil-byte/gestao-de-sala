@@ -513,6 +513,36 @@ test("sala abre detalhes sem rodapé, preserva filtros e ignora disponibilidade 
   } finally {await close();}
 });
 
+test("Minhas reservas seleciona o semestre atual entre as turmas do instrutor", options, async () => {
+  const {evaluate, waitFor, close} = await openAdminFixture("adminIntegrations");
+  const year = await evaluate<number>("new Date().getFullYear()");
+  const semesters = [-1, 0, 1, 2].map((offset, index) => ({
+    id: index + 1, name: String(year + offset), startDate: `${year + offset}-01-01`, endDate: `${year + offset}-12-31`,
+  }));
+  const classes = semesters.map(item => ({ id: item.id + 10, semesterId: item.id, name: item.name }));
+  const assignments = [
+    { classGroupId: 11, teacherId: "t0", endedAtUtc: "2025-01-01" },
+    { classGroupId: 12, teacherId: "t0", endedAtUtc: null },
+    { classGroupId: 14, teacherId: "t1", endedAtUtc: null },
+  ];
+  const select = "[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Semestre')?.querySelector('select')";
+  const reset = (links: unknown[]) => evaluate(setup("Professor", {
+    "/api/semesters": semesters, "/api/classes": classes, "/api/assignments": links,
+    "/api/bookings/pedagogical-options": [{ classGroupId: 13 }], "/api/bookings": [],
+  }));
+  try {
+    await reset(assignments);
+    await waitFor(`(${select})?.options.length === 2`);
+    assert.deepEqual(await evaluate(`[...(${select}).options].map(o=>o.value)`), ["2", "3"]);
+    assert.equal(await evaluate(`(${select}).value`), "2");
+    await evaluate("adminTest.select('Semestre','3')");
+    assert.equal(await evaluate(`(${select}).value`), "3");
+    await reset([]);
+    await waitFor(`(${select})?.options.length === 1`);
+    assert.equal(await evaluate(`(${select}).value`), "3");
+  } finally { await close(); }
+});
+
 test("reservas: lista somente o semestre selecionado pela data da reserva", options, async () => {
   const {evaluate,waitFor,close} = await openAdminFixture('adminIntegrations');
   const ids = "[...document.querySelectorAll('article span[id^=booking-]')].map(e=>e.id).sort().join()";

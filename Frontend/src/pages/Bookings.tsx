@@ -9,7 +9,7 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import { useData } from "../lib/data";
+import { useAccessibleClasses, useData } from "../lib/data";
 import { ApiError, post, read } from "../lib/api";
 import { dateTimeBR, dateBR, localDate, resultMessage, roomKind } from "../lib/utils";
 import { semesterBookings, weekdayShort } from "../components/planning/data";
@@ -115,9 +115,14 @@ export function Bookings({
   const [openGroups, setOpenGroups] = useState<string[]>([]);
   // Sem escolha do usuário: semestre vigente, senão o próximo, senão o mais recente.
   const today = localDate(new Date());
-  const semesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const defaultSemester = semesters.find((item) => item.endDate.slice(0, 10) >= today) ?? semesters[semesters.length - 1];
-  const semesterId = semesterChoice || String(defaultSemester?.id ?? "");
+  const accessibleClasses = useAccessibleClasses(user.id, admin, setError);
+  const semesterIds = new Set(accessibleClasses.map(group => group.semesterId));
+  const visibleSemesters = data.semesters.filter(item => admin || semesterIds.has(item.id));
+  const semesters = [...visibleSemesters].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const current = semesters.find(item => item.startDate.slice(0, 10) <= today && today <= item.endDate.slice(0, 10));
+  const defaultSemester = current ?? semesters.find(item => item.startDate.slice(0, 10) > today) ?? semesters.at(-1);
+  const semesterId = semesterChoice === outsideSemesters || semesters.some(item => String(item.id) === semesterChoice)
+    ? semesterChoice : String(defaultSemester?.id ?? "");
   const semester = semesters.find((item) => String(item.id) === semesterId);
   const outside = data.bookings.filter((item) => !semesters.some((period) => semesterBookings([item], period).length));
   const scoped = !semesters.length ? data.bookings : semester ? semesterBookings(data.bookings, semester) : outside;
@@ -421,8 +426,8 @@ export function Bookings({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           {semesters.length > 0 && <label className="min-w-0 sm:w-64"><span className="field-label">Semestre</span>
             <select className="field" value={semesterId} onChange={(event) => changeSemester(event.target.value)}>
-              {data.semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              {(outside.length > 0 || semesterId === outsideSemesters) && <option value={outsideSemesters}>Fora dos semestres cadastrados</option>}
+              {visibleSemesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {(outside.length > 0 || semesterId === outsideSemesters) && <option value={outsideSemesters}>{admin ? "Fora dos semestres cadastrados" : "Outras reservas"}</option>}
             </select>
           </label>}
           <label className="relative min-w-0 flex-1"><span className="field-label">Buscar reserva</span>

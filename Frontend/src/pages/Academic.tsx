@@ -10,7 +10,7 @@ import {
   ChevronDown,
   CalendarDays,
 } from "lucide-react";
-import { useData } from "../lib/data";
+import { useAccessibleClasses, useData } from "../lib/data";
 import { post, put, read, remove } from "../lib/api";
 import { dateBR, resultMessage } from "../lib/utils";
 import { semesterDates } from "../lib/semesterDates";
@@ -49,16 +49,6 @@ export function Academic({ user, onPlanning, onAgenda }: { user: User; onPlannin
   const confirm = useConfirmation();
   const createBaseline = useRef("");
   const { data, reload, refreshRevision } = useData();
-  const [myClassIds, setMyClassIds] = useState<number[]>([]);
-  useEffect(() => {
-    if (admin) return;
-    let active = true;
-    setMyClassIds([]);
-    read<{ classGroupId: number }[]>("/bookings/pedagogical-options")
-      .then(rows => { if (active) setMyClassIds(rows.map(row => row.classGroupId)); })
-      .catch(cause => { if (active) setError(resultMessage(cause)); });
-    return () => { active = false; };
-  }, [admin, user.id, data.assignments]);
   const [tab, setTab] = useState<"classes" | "semesters">("classes");
   const [query, setQuery] = useState("");
   const [semesterFilter, setSemesterFilter] = useState("");
@@ -607,8 +597,7 @@ export function Academic({ user, onPlanning, onAgenda }: { user: User; onPlannin
   const selectedClass = data.classes.find((item) => item.id === expandedClassId);
   const assignmentUnit = classUnits?.units.find((unit) => String(unit.curricularUnitId) === assignmentUnitId);
   const filterCount = Number(!!semesterFilter) + Number(!!shiftFilter) + Number(!!courseFilter);
-  const accessibleClasses = data.classes.filter(item => admin || myClassIds.includes(item.id) ||
-    data.assignments.some(a => a.classGroupId === item.id && a.teacherId === user.id && a.endedAtUtc == null));
+  const accessibleClasses = useAccessibleClasses(user.id, admin, setError);
   const visibleSemesters = data.semesters.filter(item => admin || accessibleClasses.some(group => group.semesterId === item.id));
   const visibleClasses = accessibleClasses.filter((item) => (!semesterFilter || item.semesterId === Number(semesterFilter)) &&
     (!shiftFilter || item.shiftId === Number(shiftFilter)) && (!courseFilter || item.courseId === Number(courseFilter)) &&

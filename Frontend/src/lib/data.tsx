@@ -124,6 +124,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
     </Ctx.Provider>
   );
 }
+// O responsável pela UC já pode reservar antes de receber uma atribuição com dias definidos.
+export function useAccessibleClasses(userId: string, admin: boolean, onError: (message: string) => void) {
+  const { data } = useData();
+  const [myClassIds, setMyClassIds] = useState<number[]>([]);
+  useEffect(() => {
+    if (admin) return;
+    let active = true;
+    setMyClassIds([]);
+    read<{ classGroupId: number }[]>("/bookings/pedagogical-options")
+      .then(rows => { if (active) setMyClassIds(rows.map(row => row.classGroupId)); })
+      .catch(cause => { if (active) onError(resultMessage(cause)); });
+    return () => { active = false; };
+  }, [admin, userId, data.assignments, onError]);
+  if (admin) return data.classes;
+  const ids = new Set(myClassIds);
+  for (const assignment of data.assignments) {
+    if (assignment.teacherId === userId && assignment.endedAtUtc == null) ids.add(assignment.classGroupId);
+  }
+  return data.classes.filter(group => ids.has(group.id));
+}
+
 export function useData() {
   return useContext(Ctx);
 }
