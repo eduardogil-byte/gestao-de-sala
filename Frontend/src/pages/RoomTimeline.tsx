@@ -430,10 +430,10 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
         ["Calendário", selected.calendarKind ? calendarLabels[selected.calendarKind] ?? "Dia especial" : "Não informado"],
         ["Motivo do calendário", selected.calendarReason ?? "Não informado"]
       ] as [string, string][]).map(([label, value]) => <div key={label} className="min-w-0"><dt className="font-semibold text-muted-ink">{label}</dt><dd className="text-ink [overflow-wrap:anywhere]">{value}</dd></div>)}</dl></details>
-      <details className="mt-4 border-t border-line pt-2">
+      {(admin || selected.originalTeacherId === user.id) && <details className="mt-4 border-t border-line pt-2">
         <summary className="cursor-pointer py-3 font-semibold text-ink">Histórico de alterações</summary>
         <AuditHistory type="Occupation" id={selected.id} onReverse={admin ? (changeId, action) => void beginReversal(selected, changeId, action) : undefined} />
-      </details>
+      </details>}
       {admin && selected.kind !== "Bloqueio" && <div className="mt-5 flex flex-wrap gap-2">
         <button ref={manageButtonRef} type="button" className="btn-primary" onClick={() => { setMoveSuccess(""); setManaging(true); }}>Gerenciar alocação</button>
       </div>}

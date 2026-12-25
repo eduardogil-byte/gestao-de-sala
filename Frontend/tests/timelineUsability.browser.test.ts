@@ -5,7 +5,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("instrutor consulta os detalhes de um colega sem ações administrativas", { skip: !chromePath, timeout: 60000 }, async () => {
+test("instrutor consulta os detalhes de colegas e o histórico das próprias ocupações", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, close } = await openAdminFixture("adminIntegrations");
   const dialog = "document.querySelector('[role=dialog]')";
   try {
@@ -16,6 +16,11 @@ test("instrutor consulta os detalhes de um colega sem ações administrativas", 
       originalTeacherId: 't1', actualTeacherId: 't1', actualTeacherName: 'Docente 1',
       actualClassGroupName: 'Turma 1', courseName: 'Curso 1', curricularUnitName: 'UC 1',
       curricularCapabilityDescription: 'Capacidade 1', dayStatus: 'Letivo'
+    }, {
+      id: 6, roomId: 10, roomName: 'Laboratório sintético', date: '2027-03-02',
+      startsAt: '2027-03-02T08:00:00', endsAt: '2027-03-02T12:00:00',
+      shiftId: 1, shiftName: 'Manhã', kind: 'Aula', conflicts: [], status: 'Confirmed',
+      originalTeacherId: 't0', actualTeacherId: 't0', actualTeacherName: 'Docente 0'
     }] })`);
     const card = "document.querySelector('table button[aria-label^=\"Detalhes:\"]')";
     await waitFor("document.body.innerText.includes('Meses do semestre')");
@@ -25,9 +30,14 @@ test("instrutor consulta os detalhes de um colega sem ações administrativas", 
     await waitFor(`${dialog}?.innerText.includes('Detalhes da ocupação')`);
     await evaluate(`${dialog}.querySelector('details summary').click()`);
     const content = await evaluate<string>(`${dialog}.innerText`);
-    for (const value of ["Docente 1", "Turma 1", "Curso 1", "UC 1", "Capacidade 1", "Histórico de alterações"])
+    for (const value of ["Docente 1", "Turma 1", "Curso 1", "UC 1", "Capacidade 1"])
       assert.ok(content.includes(value), value);
-    assert.doesNotMatch(content, /Gerenciar alocação|Conflitos|não autorizado/i);
+    assert.doesNotMatch(content, /Histórico de alterações|Gerenciar alocação|Conflitos|não autorizado/i);
+    await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await waitFor(`!${dialog}`);
+    await evaluate(`[...document.querySelectorAll('table button')].find(button => button.innerText.includes('Docente 0')).click()`);
+    await waitFor(`${dialog}?.innerText.includes('Histórico de alterações')`);
+    assert.doesNotMatch(await evaluate<string>(`${dialog}.innerText`), /Gerenciar alocação/);
   } finally {
     await close();
   }
