@@ -380,6 +380,10 @@ export type Usage = {
   rooms: { roomId: number; occurrences: number; hours: number }[];
 };
 export type RoomOption = {
+  kind?: string;
+  blocks?: string[];
+  technicalClassification?: string;
+  technicalFindings?: OccupationMovePreview["technicalFindings"];
   technicalExceptionAvailable?: boolean;
   technicalReasons?: string[];
   unavailableDates?: string[];

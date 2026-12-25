@@ -785,6 +785,9 @@ public sealed class PedagogicalBookingTests
         var roomC = await db.Rooms.SingleAsync(r => r.Name == "C");
         var restricted = options!.Single(r => r.GetProperty("id").GetInt32() == roomC.Id);
         Assert.Contains("Necessários: 10", restricted.GetProperty("technicalReasons").ToString());
+        Assert.Contains(restricted.GetProperty("technicalFindings").EnumerateArray(), finding =>
+            finding.GetProperty("requirement").GetString() == "computers" &&
+            finding.GetProperty("detail").GetString()!.Contains("Necessários: 10"));
         var transfer = await host.Client.PutAsJsonAsync($"/api/occupations/{occurrence.Id}/room", new MoveOccupation(roomC.Id));
         Assert.Equal(HttpStatusCode.Conflict, transfer.StatusCode);
         Assert.Equal(20, (await db.CapabilityEnvironmentRequirements.SingleAsync()).RequiredComputers);

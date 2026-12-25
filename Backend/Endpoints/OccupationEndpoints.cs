@@ -289,7 +289,8 @@ public static partial class ApiEndpoints
                 Kind = room.Kind, Seats = room.Seats, Computers = room.ComputerGroups.Sum(g => g.Quantity),
                 Available = item.Available, Compatible = compatible, Score = compatible ? 1 : 0,
                 TechnicalExceptionAvailable = preview.Allowed && !compatible,
-                TechnicalReasons = preview.TechnicalReasons.ToArray(),
+                TechnicalReasons = preview.TechnicalReasons.ToArray(), Blocks = preview.Blocks.ToArray(),
+                TechnicalClassification = preview.TechnicalClassification, TechnicalFindings = preview.TechnicalFindings,
                 Incompatibility = preview.Blocks.FirstOrDefault() ?? preview.TechnicalReasons.FirstOrDefault()
             };
         }).OrderByDescending(x => x.Compatible).ThenByDescending(x => x.Available).ToList();
@@ -341,7 +342,8 @@ public static partial class ApiEndpoints
                         Id = candidate.Id, Name = candidate.Name, Location = candidate.Location, Purpose = candidate.Purpose,
                         Kind = candidate.Kind, Seats = candidate.Seats,
                         Computers = candidate.ComputerGroups.Sum(g => g.Quantity),
-                        Compatible = compatible,
+                        Compatible = compatible, TechnicalClassification = evaluation.Classification,
+                        TechnicalFindings = evaluation.Findings,
                         TechnicalExceptionAvailable = !compatible && BookingTechnicalException.Pedagogical(null, candidate, evaluation) is not null,
                         TechnicalReasons = compatible ? [] : BookingTechnicalException.Pedagogical(null, candidate, evaluation) ?? [],
                         Incompatibility = compatible ? null :

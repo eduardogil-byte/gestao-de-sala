@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { put, post, read } from "../lib/api";
 import { useData } from "../lib/data";
 import { dateBR, resultMessage } from "../lib/utils";
-import { PlanningRoomPicker } from "./planning/PlanningRoomPicker";
+import { AllocationPreviewCard, AllocationRoomPicker, type MoveRoomOption } from "./AllocationRoomPicker";
+import { operationalRoomComputers } from "./RoomPickerControls";
 import { Checkbox, Field, Notice, useConfirmation } from "./UI";
 import type { Occupation, RoomOption } from "../types";
 
@@ -45,8 +46,25 @@ export function OccupationManager({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [success, setSuccess] = useState("");
-  const selectedRoom = options.find(option => option.id === Number(room));
-  const technicalReasons = selectedRoom?.technicalReasons ?? [];
+  const rooms: MoveRoomOption[] = options.filter(option => option.id !== occ.roomId).map(option => {
+    const inventory = data.rooms.find(item => item.id === option.id);
+    const allowed = option.available && (option.compatible || !!option.technicalExceptionAvailable);
+    return {
+      ...option, code: inventory?.code, kind: option.kind ?? inventory?.kind ?? "",
+      computers: inventory ? operationalRoomComputers(inventory) : option.computers,
+      unavailableDates: option.unavailableDates?.map(dateBR),
+      preview: {
+        allowed, technicalReasons: option.technicalReasons, technicalFindings: option.technicalFindings ?? [],
+        technicalClassification: option.technicalClassification ?? (option.compatible ? "Compatible" : "Incompatible"),
+        blocks: option.blocks?.length ? option.blocks : !allowed && option.incompatibility ? [option.incompatibility] : [],
+      },
+    };
+  });
+  const selectedRoom = rooms.find(option => option.id === Number(room));
+  const technicalReasons = selectedRoom?.preview.technicalReasons ?? [];
+  const className = data.classes.find(group => group.id === occ.actualClassGroupId)?.name ?? occ.description;
+  const dates = includeConsecutive ? sequence.map(item => dateBR(item.startsAt)).join(", ") : dateBR(occ.startsAt);
+  const hours = `${occ.startsAt.slice(11, 16)}–${occ.endsAt.slice(11, 16)}`;
   useEffect(() => {
     if (!canTransferRoom) return;
     let active = true;
@@ -125,24 +143,14 @@ export function OccupationManager({
           <Checkbox label="Transferir também os dias consecutivos" checked={includeConsecutive} disabled={pending || loadingRooms} onChange={value => { setRoom(""); setOptions([]); setLoadingRooms(true); setIncludeConsecutive(value); }} />
           <p className="text-sm text-muted-ink">{sequence.length} datas: {sequence.map(item => dateBR(item.startsAt)).join(", ")}.</p>
         </div>}
-        {includeConsecutive && !loadingRooms && !options.some(option => option.id !== occ.roomId && option.available && (option.compatible || option.technicalExceptionAvailable)) &&
+        {includeConsecutive && !loadingRooms && !rooms.some(option => option.preview.allowed) &&
           <Notice type="info" message="Nenhuma sala pode ser escolhida em todas as datas. Confira os impedimentos em Escolher sala." />}
         {selectedRoom && <RoomTransferSummary from={currentRoomName} to={selectedRoom.name} />}
-        {room && (
-          <p className="text-sm text-muted-ink">
-            {options.find((r) => r.id === Number(room))?.incompatibility ||
-              options.find((r) => r.id === Number(room))?.purpose ||
-              "A disponibilidade e a compatibilidade da sala serão verificadas ao confirmar."}
-          </p>
-        )}
+        {selectedRoom && <AllocationPreviewCard preview={selectedRoom.preview}
+          destination={`${selectedRoom.name} · ${dates} · ${hours}`} />}
         <button
           className="btn-secondary"
-          disabled={
-            pending || loadingRooms ||
-            !room ||
-            !(selectedRoom?.compatible || selectedRoom?.technicalExceptionAvailable) ||
-            !options.find((r) => r.id === Number(room))?.available
-          }
+          disabled={pending || loadingRooms || !selectedRoom?.preview.allowed}
           onClick={() => {
             void ask({ title: technicalReasons.length ? "Confira os avisos da sala" : includeConsecutive ? "Transferir dias consecutivos" : "Transferir ocorrência", message: (includeConsecutive
               ? `As ${sequence.length} datas (${sequence.map(item => dateBR(item.startsAt)).join(", ")}) serão transferidas juntas para a sala selecionada. Se alguma não estiver disponível, nenhuma reserva será alterada.`
@@ -182,15 +190,10 @@ export function OccupationManager({
           Liberar esta data
         </button>
       </div>
-      {canTransferRoom && choosingRoom && <PlanningRoomPicker label="Ambientes sugeridos para transferência" selected={room ? Number(room) : null}
-        context={`${includeConsecutive ? sequence.map(item => dateBR(item.startsAt)).join(", ") : dateBR(occ.startsAt)} · ${occ.startsAt.slice(11, 16)}–${occ.endsAt.slice(11, 16)}. ${includeConsecutive ? "A sala precisa estar disponível em todas as datas. Nenhuma transferência parcial será feita." : "A transferência altera somente esta data."}`}
-        rooms={options.filter(option => option.id !== occ.roomId).map(option => ({
-          id: option.id, name: option.name, location: option.location, seats: option.seats, computers: option.computers,
-          available: option.available, classification: option.compatible ? "Compatible" : "Incompatible",
-          technicalExceptionAvailable: option.technicalExceptionAvailable, technicalReasons: option.technicalReasons,
-          availabilityLabel: includeConsecutive && option.unavailableDates?.length ? `Indisponível em: ${option.unavailableDates.map(dateBR).join(", ")}` : undefined,
-          reasons: option.compatible ? (option.purpose ? [option.purpose] : []) : [option.incompatibility || "Sala incompatível com esta aula."],
-        }))} onClose={() => setChoosingRoom(false)} onSelect={id => { setRoom(String(id)); setChoosingRoom(false); }} />}
+      {canTransferRoom && choosingRoom && <AllocationRoomPicker transfer rooms={rooms} selectedId={Number(room)}
+        title={className || "Transferir para outra sala"}
+        context={`${dates} · ${hours}. ${includeConsecutive ? "A sala precisa estar livre em todas as datas." : "A transferência altera somente esta data."}`}
+        onClose={() => setChoosingRoom(false)} onSelect={id => { setRoom(String(id)); setChoosingRoom(false); }} />}
     </div>
   );
 }

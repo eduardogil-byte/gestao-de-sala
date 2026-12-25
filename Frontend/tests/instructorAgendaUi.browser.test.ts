@@ -15,7 +15,8 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
       '/api/occupations/5/room-options':[{id:11,name:'Sala parcial',seats:30,compatible:true,available:true}],
       '/api/occupations/5/consecutive-room-options':[
         {id:11,name:'Sala parcial',seats:30,compatible:true,available:false,unavailableDates:['2027-03-04']},
-        {id:12,name:'Sala para todos os dias',seats:10,compatible:false,technicalExceptionAvailable:true,technicalReasons:['Capacidade de alunos insuficiente'],incompatibility:'Capacidade de alunos insuficiente',available:true,unavailableDates:[]}]
+        {id:12,name:'Sala para todos os dias',seats:10,compatible:false,technicalExceptionAvailable:true,
+          technicalFindings:[{requirement:'seats',status:'UnmetCritical',detail:'Lugares: 10; alunos: 20'}],technicalReasons:['Capacidade de alunos insuficiente'],incompatibility:'Capacidade de alunos insuficiente',available:true,unavailableDates:[]}]
     })`);
     await waitFor("!!document.querySelector('.instructor-activity')");
     await evaluate("document.querySelector('.instructor-activity').click()");
@@ -25,8 +26,8 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
     assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Transferir também')).querySelector('input').checked"),false);
     await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Escolher sala'&&!b.disabled)");
     await evaluate("adminTest.click('Escolher sala')");
-    await waitFor("!!document.querySelector('.room-choice button')");
-    await evaluate("document.querySelector('.room-choice button').click()");
+    await waitFor("!!document.querySelector('button.room-choice')");
+    await evaluate("document.querySelector('button.room-choice').click()");
     await waitFor("!!document.querySelector('[aria-label=\"Transferência de sala\"]')");
     assert.equal(await evaluate("[...document.querySelectorAll('label')].find(label=>label.textContent.includes('Transferir também')).parentElement.previousElementSibling.textContent"), 'Trocar sala');
     await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Transferir também')).querySelector('input').click()");
@@ -35,8 +36,8 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Transferência de sala\"]')"),false);
     await evaluate("adminTest.click('Escolher sala')");
     await waitFor("document.querySelectorAll('.room-choice').length===2");
-    assert.equal(await evaluate("[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('Sala parcial')).disabled"),true);
-    assert.equal(await evaluate("[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('Sala parcial')).textContent.includes('04/03/2027')"),true);
+    assert.equal(await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala parcial')).disabled"),true);
+    assert.equal(await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala parcial')).textContent.includes('04/03/2027')"),true);
     for (const theme of ['light','dark']) for (const width of [375,1280]) {
       await command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===375});
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
@@ -45,8 +46,10 @@ test("dias consecutivos exigem sala livre em todas as datas e confirmação conj
       const screenshot=await command('Page.captureScreenshot',{format:'png'});
       await writeFile(join(captures,`${theme}-${width}.png`),Buffer.from(screenshot.data,'base64'));
     }
-    await evaluate("[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('Sala para todos')).click()");
+    await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala para todos')).click()");
     await waitFor("document.querySelectorAll('[role=dialog]').length===1");
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('A sala tem avisos técnicos')"), true);
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('A sala tem 10 lugares para 20 alunos.')"), true);
     await evaluate("adminTest.click('Confirmar transferência')");
     await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).textContent.includes('03/03/2027, 04/03/2027, 05/03/2027')"),true);
@@ -105,13 +108,13 @@ test("gerenciamento na minha agenda transfere sala e preserva data, filtros e pe
     await evaluate("adminTest.click('Escolher sala')");
     await waitFor("document.querySelectorAll('[role=dialog]').length===2");
     for (const name of ['Sala ocupada','Sala inadequada']) {
-      assert.equal(await evaluate(`[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('${name}')).disabled`),true);
+      assert.equal(await evaluate(`[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('${name}')).disabled`),true);
     }
     await evaluate("adminTest.input('Buscar sala','inexistente')");
-    await waitFor("document.body.textContent.includes('Nenhuma sala encontrada')");
+    await waitFor("document.body.textContent.includes('Nenhum ambiente corresponde aos filtros')");
     await evaluate("adminTest.click('Limpar filtros')");
     await waitFor("document.querySelectorAll('.room-choice').length===3");
-    await evaluate("[...document.querySelectorAll('.room-choice button')].find(b=>b.textContent.includes('Sala alternativa')).click()");
+    await evaluate("[...document.querySelectorAll('button.room-choice')].find(b=>b.textContent.includes('Sala alternativa')).click()");
     await waitFor("document.querySelectorAll('[role=dialog]').length===1");
     assert.equal(await evaluate("(() => { const summary=document.querySelector('[aria-label=\"Transferência de sala\"]'); return summary.textContent.includes('Laboratório sintético') && summary.textContent.includes('→') && summary.textContent.includes('Sala alternativa'); })()"),true);
     for (const theme of ['light','dark']) for (const width of [375,1280]) {
