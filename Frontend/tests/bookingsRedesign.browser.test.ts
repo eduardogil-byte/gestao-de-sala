@@ -152,7 +152,7 @@ test("consulta de ocupações ignora resposta antiga, bloqueia durante falha e p
   } finally { await close(); }
 });
 
-test("calendário acompanha o semestre da turma e mantém hoje quando está no período", options, async () => {
+test("Nova reserva filtra as turmas pelo semestre selecionado e ajusta o calendário", options, async () => {
   const { evaluate, waitFor, close } = await openAdminFixture('adminIntegrations');
   try {
     const today = await evaluate<string>("new Date().toLocaleDateString('sv-SE')");
@@ -169,18 +169,25 @@ test("calendário acompanha o semestre da turma e mantém hoje quando está no p
       '/api/bookings/pedagogical-options': links,
     }));
     await waitFor("document.body.innerText.includes('Atual:')");
-    await evaluate("adminTest.click('Nova reserva')");
-    await waitFor("[...document.querySelectorAll('label')].some(l => l.querySelector('span')?.textContent === 'Turma')");
-    await evaluate("adminTest.select('Turma','20')");
+    const turma = "[...document.querySelectorAll('[role=dialog] label')].find(l => l.querySelector('span')?.textContent === 'Turma')?.querySelector('select')";
+    const openSemester = async (semester: number, group: number) => {
+      if (semester !== 1) {
+        await evaluate("document.querySelector('button[aria-label=Fechar]').click()");
+        await waitFor("!document.querySelector('[role=dialog]')");
+        await evaluate(`adminTest.select('Semestre','${semester}')`);
+      }
+      await evaluate("adminTest.click('Nova reserva')");
+      await waitFor(`(${turma})?.value === '${group}'`);
+      assert.deepEqual(await evaluate(`[...(${turma}).options].map(option => option.value)`), ["", String(group)]);
+    };
+    await openSemester(1, 20);
     await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')?.textContent.includes('Hoje')");
-    await evaluate("adminTest.select('Turma','21')");
+    await openSemester(2, 21);
     await waitFor(`document.querySelector('[aria-label="Calendário semanal"] h3')?.textContent.includes('${year + 2}')`);
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
-    await evaluate("adminTest.select('Turma','22')");
+    await openSemester(3, 22);
     await waitFor(`document.querySelector('[aria-label="Calendário semanal"] h3')?.textContent.includes('${year - 2}')`);
     assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length"), 0);
-    await evaluate("adminTest.select('Turma','20')");
-    await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')?.textContent.includes('Hoje')");
   } finally { await close(); }
 });
 

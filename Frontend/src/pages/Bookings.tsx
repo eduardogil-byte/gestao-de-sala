@@ -496,7 +496,7 @@ export function Bookings({
           <button type="button" className="btn-primary" disabled={busy} onClick={() => { setDetailId(null); void choose(detail); }}>Escolher sala</button>
         </> : undefined} />}
       {form && <Modal title="Criar reserva" onClose={() => void closeForm()}>
-        <BookingForm user={user} onCancel={() => void closeForm()} onStateChange={(state) => { formState.current = state; }} onCreated={(id, qualificationWarning) => {
+        <BookingForm user={user} semesterId={semester?.id} onCancel={() => void closeForm()} onStateChange={(state) => { formState.current = state; }} onCreated={(id, qualificationWarning) => {
           setForm(false); formState.current = { dirty: false, busy: false }; setRoomChoiceId(id);
           setSuccess("Solicitação criada. Escolha uma sala e confira as datas antes de confirmar." + (qualificationWarning ? " Habilitação para esta UC não cadastrada no perfil." : ""));
         }} />

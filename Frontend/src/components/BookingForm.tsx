@@ -49,7 +49,8 @@ export function actualDates(from: string, to: string, days: number[]) {
     if (days.includes(asDay(d))) found.push(d);
   return found;
 }
-export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editing, user }: {
+export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editing, user, semesterId }: {
+  semesterId?: number;
   onCreated: (id: number, qualificationWarning: boolean) => void; onSaved?: () => void; onCancel?: () => void;
   onStateChange?: (state: { dirty: boolean; busy: boolean }) => void; editing?: Booking; user: User;
 }) {
@@ -81,7 +82,12 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const [unitId, setUnitId] = useState(editing?.curricularUnitId == null ? "" : String(editing.curricularUnitId));
   const [capabilityId, setCapabilityId] = useState(editing?.curricularCapabilityId == null ? "" : String(editing.curricularCapabilityId));
   const filledActivity = useRef(editing ? `${editing.classGroupId}:${editing.curricularUnitId}` : "");
-  const [options, setOptions] = useState<PedagogicalOption[]>([]);
+  const [assignedOptions, setOptions] = useState<PedagogicalOption[]>([]);
+  const options = useMemo(() => {
+    if (semesterId == null) return assignedOptions;
+    const classIds = new Set(data.classes.filter(group => group.semesterId === semesterId).map(group => group.id));
+    return assignedOptions.filter(item => classIds.has(item.classGroupId));
+  }, [assignedOptions, data.classes, semesterId]);
   const [optionsError, setOptionsError] = useState("");
   const [optionsBusy, setOptionsBusy] = useState(false);
   const [need, setNeed] = useState<Need>(editing ? { needsProjector: editing.needsProjector, needsTeacherComputer: editing.needsTeacherComputer, needsStudentComputers: editing.needsStudentComputers, minTier: editing.minTier, minRamGb: editing.minRamGb, needsDedicatedGpu: editing.needsDedicatedGpu, softwareIds: editing.softwareIds } : { ...defaultNeed, needsProjector: false, needsTeacherComputer: false });
@@ -380,7 +386,9 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       {pedagogical && optionsBusy && <p className="text-sm text-muted-ink">Carregando atribuições...</p>}
       {pedagogical && optionsError && <Notice message={optionsError} />}
       {pedagogical && (!admin || teacherId) && !optionsBusy && options.length === 0 && !optionsError &&
-        <Notice type="info" message={admin
+        <Notice type="info" message={assignedOptions.length > 0 && semesterId != null
+          ? "Nenhuma turma vinculada neste semestre. Selecione outro semestre em Reservas."
+          : admin
           ? "Não há turmas e UCs vinculadas ao instrutor selecionado. Defina o responsável pela UC na turma."
           : "Não há turmas e UCs vinculadas ao seu perfil. Solicite o vínculo ao administrador."} />}
       <div className="grid sm:grid-cols-2 gap-3">
