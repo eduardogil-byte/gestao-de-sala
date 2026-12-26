@@ -83,8 +83,8 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
             Cada aula no <span className="text-sky-300">lugar certo.</span>
           </h1>
           <p className="text-slate-300 text-lg leading-relaxed mt-5">
-            Organize a grade da instituição, aloque laboratórios com
-            inteligência e facilite reservas e empréstimos entre instrutores.
+            Planeje as aulas do semestre, consulte a disponibilidade dos
+            ambientes e reserve salas e laboratórios.
           </p>
           <div className="mt-12 grid grid-cols-3 gap-3">
             {[
