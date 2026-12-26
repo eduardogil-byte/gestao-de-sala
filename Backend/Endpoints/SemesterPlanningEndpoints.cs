@@ -24,10 +24,12 @@ public static partial class ApiEndpoints
         bool IsOnline = false, decimal? Hours = null);
     private sealed record PublicationWorkload(int ClassGroupId, string ClassName, int CurricularUnitId,
         string UnitName, decimal PublishedHours, decimal ExpectedHours);
+    private sealed record PublicationTechnicalWarning(int ProposalId, IReadOnlyList<string> Reasons);
     private sealed record PlanPreview(bool Allowed, int Revision, int ProposalCount, int Approved,
         int ToCreate, int Existing, IReadOnlyList<string> Blocks,
         IReadOnlyList<string> Warnings, IReadOnlyList<PlanCheck> Checks, string Signature, int OnlineMeetings,
-        IReadOnlyList<string> TechnicalReasons, IReadOnlyList<PublicationWorkload> WorkloadWarnings);
+        IReadOnlyList<string> TechnicalReasons, IReadOnlyList<PublicationWorkload> WorkloadWarnings,
+        IReadOnlyList<PublicationTechnicalWarning> TechnicalWarnings);
 
     private static void MapSemesterPlanning(IEndpointRouteBuilder app)
     {
@@ -443,6 +445,7 @@ public static partial class ApiEndpoints
         var workloadWarnings = new List<PublicationWorkload>();
         var checks = new List<PlanCheck>();
         var technicalReasons = new List<string>();
+        var technicalWarnings = new List<PublicationTechnicalWarning>();
         if (approved.Length == 0) blocks.Add("Planejamento sem novas propostas aprovadas");
         var unitIds = approved.Select(p => p.Assignment.CurricularUnitId)
             .Where(x => x is not null).Select(x => x!.Value).Distinct().ToArray();
@@ -486,8 +489,15 @@ public static partial class ApiEndpoints
                 if (result.Classification != "Compatible" && acceptedReasons is null)
                     proposalBlocks.Add("Compatibilidade técnica insuficiente: " + string.Join("; ", result.Findings.Where(f => f.Status != "Met").Select(f => f.Detail)));
                 else
-                    technicalReasons.AddRange((acceptedReasons ?? []).Concat(result.Findings.Where(f => f.Status == "Warning").Select(f => f.Detail))
-                        .Select(r => $"Proposta {proposal.Id} — {room.Name}: {r}"));
+                {
+                    var reasons = (acceptedReasons ?? []).Concat(result.Findings.Where(f => f.Status == "Warning")
+                        .Select(f => f.Detail)).Distinct().ToArray();
+                    if (reasons.Length > 0)
+                    {
+                        technicalWarnings.Add(new(proposal.Id, reasons));
+                        technicalReasons.AddRange(reasons.Select(r => $"Proposta {proposal.Id} — {room.Name}: {r}"));
+                    }
+                }
             }
             var events = await EventsFor(db, plan.SemesterId, proposal.StartDate, proposal.EndDate);
             var exceptions = await ExceptionsFor(db, assignment.ClassGroupId,
@@ -560,6 +570,6 @@ public static partial class ApiEndpoints
             checks.Count(c => c.ExistingOccupationId is null && !c.IsOnline),
             checks.Count(c => c.ExistingOccupationId is not null), blocks, warnings, checks, signature,
             checks.Count(c => c.IsOnline) + approved.Count(p => p.FlexibleEad),
-            technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray(), workloadWarnings);
+            technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray(), workloadWarnings, technicalWarnings);
     }
 }

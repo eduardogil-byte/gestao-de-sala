@@ -393,16 +393,32 @@ test("MVP: publicação com avisos exige aceite e cancelar preserva a prévia", 
   try {
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 1, proposals: [
-      { id: 1, teacherId: 't0', classGroupId: 20, assignmentId: 30, status: 'Aprovada', roomName: 'Sala', shiftName: 'Manhã', startDate: '2027-01-04', endDate: '2027-01-04' }
+      { id: 1, teacherId: 't0', classGroupId: 20, assignmentId: 30, status: 'Aprovada', capabilityName: 'Desenvolver aplicações', roomName: 'Sala', shiftName: 'Manhã', startDate: '2027-01-04', endDate: '2027-01-04' }
     ] });
     await reply('/api/semester-plans/1/history', []);
     await evaluate("adminTest.click('Conferir publicação')");
-    const reasons = ['Proposta 1 — Sala: tipo de ambiente diferente do exigido'];
+    const details = ['PCs operacionais: 40 · Compatíveis: 0 · Necessários: 30.',
+      'SQL Server: sem instalação válida para o período', 'Visual Studio Code: sem instalação válida para o período'];
+    const reasons = details.map(reason => `Proposta 1 — Sala: ${reason}`);
     await reply('/api/semester-plans/1/publish-preview', { allowed: true, revision: 1, proposalCount: 1, approved: 1,
-      toCreate: 1, existing: 0, blocks: [], warnings: [], checks: [], signature: 'atual', technicalReasons: reasons });
+      toCreate: 1, existing: 0, blocks: [], warnings: [], checks: [], signature: 'atual', technicalReasons: reasons,
+      technicalWarnings: [{ proposalId: 1, reasons: details }] });
     await waitFor("document.body.innerText.includes('Confirmar publicação')");
+    const card = "document.querySelector('[aria-label=\"Lista de avisos da publicação\"] article')";
+    const content = await evaluate<string>(`${card}.innerText`);
+    assert.match(content, /Desenvolver aplicações/);
+    assert.match(content, /Turma sintética · UC sintética · Docente sintético/);
+    assert.match(content, /Operacionais: 40\. 0 compatíveis de 30 necessários/);
+    assert.match(content, /SQL Server, Visual Studio Code sem instalação válida/);
+    assert.doesNotMatch(content, /Proposta 1/);
+    await evaluate(`${card}.querySelector('button').click()`);
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    assert.match(await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText"), /Desenvolver aplicações/);
+    await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('button[aria-label=Fechar]').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     await evaluate("adminTest.click('Confirmar publicação')");
     await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    assert.doesNotMatch(await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText"), /Proposta 1/);
     assert.equal(await evaluate("adminTest.calls.some(r=>r.path.endsWith('/publish'))"), false);
     await evaluate("[...[...document.querySelectorAll('[role=dialog]')].at(-1).querySelectorAll('button')].find(b=>b.textContent==='Cancelar').click()");
     await waitFor("document.querySelectorAll('[role=dialog]').length === 1");

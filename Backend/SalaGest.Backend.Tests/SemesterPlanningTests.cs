@@ -721,6 +721,11 @@ public sealed class SemesterPlanningTests
         Assert.True(publication.GetProperty("allowed").GetBoolean());
         Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(plan, publication)).StatusCode);
         var accepted = publication.GetProperty("technicalReasons").EnumerateArray().Select(r => r.GetString()!).ToArray();
+        var grouped = publication.GetProperty("technicalWarnings").EnumerateArray()
+            .SelectMany(warning => warning.GetProperty("reasons").EnumerateArray()
+                .Select(reason => $"Proposta {warning.GetProperty("proposalId").GetInt32()} — {room.Name}: {reason.GetString()}"))
+            .OrderBy(reason => reason, StringComparer.Ordinal);
+        Assert.Equal(accepted, grouped);
         room.Seats = 2; await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(plan, publication, accepted)).StatusCode);
         Assert.Empty(await db.Occupations.ToListAsync());
