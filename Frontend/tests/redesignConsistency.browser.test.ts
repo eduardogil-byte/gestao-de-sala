@@ -182,6 +182,12 @@ test("avatar do cabeçalho abre conta, alterna tema e preserva senha e saída", 
     await waitFor("document.documentElement.dataset.theme === 'dark'");
     await evaluate("[...document.querySelectorAll('#account-actions button')].find(button => button.textContent?.includes('Alterar senha')).click()");
     await waitFor("!!document.querySelector('#account-actions form input[autocomplete=\"current-password\"]')");
+    for (const label of ["senha atual", "nova senha"]) {
+      await evaluate(`document.querySelector('[aria-label="Mostrar ${label}"]').click()`);
+      assert.equal(await evaluate("document.querySelectorAll('#account-actions form input[type=text]').length"), 1);
+      await evaluate(`document.querySelector('[aria-label="Ocultar ${label}"]').click()`);
+      assert.equal(await evaluate("document.querySelectorAll('#account-actions form input[type=password]').length"), 2);
+    }
     await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
     await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
     await waitFor("!document.querySelector('#account-actions')");

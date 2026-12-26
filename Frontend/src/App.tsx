@@ -30,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { Access, RequiredPasswordChange } from "./pages/Access";
+import { PasswordInput } from "./components/PasswordInput";
 import { Dashboard } from "./pages/Dashboard";
 import { RoomOpportunities } from "./pages/RoomOpportunities";
 import { InstitutionalImport } from "./pages/InstitutionalImport";
@@ -235,7 +236,14 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     };
   }, [menu]);
   useEffect(() => {
-    if (!accountOpen) return;
+    if (!accountOpen) {
+      setChangingPassword(false);
+      setCurrentPassword("");
+      setNewPassword("");
+      setPasswordError("");
+      setLinkPassword("");
+      return;
+    }
     const onPointerDown = (event: PointerEvent) => {
       if (!accountAreaRef.current?.contains(event.target as Node)) setAccountOpen(false);
     };
@@ -501,14 +509,14 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                 <button ref={firstAccountActionRef} type="button" aria-pressed={darkMode} className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={() => setDarkMode(!darkMode)}>
                   {darkMode ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}Modo escuro<span className="ml-auto text-xs text-[#93a6c6]">{darkMode ? "Ativado" : "Desativado"}</span>
                 </button>
-                <button type="button" className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={() => { setChangingPassword(!changingPassword); setPasswordError(""); }}>
+                <button type="button" aria-expanded={changingPassword} className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={() => { setChangingPassword(!changingPassword); setPasswordError(""); setCurrentPassword(""); setNewPassword(""); }}>
                   <LockKeyhole size={18} aria-hidden="true" />Alterar senha
                 </button>
                 {changingPassword && <form className="space-y-2 border-b border-white/10 px-2 pb-3" onSubmit={(event) => void changePassword(event)}>
-                  <label className="block text-xs text-slate-300">Senha atual
-                    <input className="field mt-1" type="password" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
-                  <label className="block text-xs text-slate-300">Nova senha
-                    <input className="field mt-1" type="password" autoComplete="new-password" required minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
+                  <label htmlFor="account-current-password" className="block text-xs text-slate-300">Senha atual</label>
+                  <PasswordInput id="account-current-password" visibilityLabel="senha atual" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+                  <label htmlFor="account-new-password" className="block text-xs text-slate-300">Nova senha</label>
+                  <PasswordInput id="account-new-password" visibilityLabel="nova senha" autoComplete="new-password" required minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
                   <button type="submit" className="min-h-10 text-xs font-semibold text-white underline" disabled={passwordBusy}>Salvar senha</button>
                   {passwordError && <p role="alert" className="text-xs text-rose-200">{passwordError}</p>}
                 </form>}
@@ -517,7 +525,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                 </button>}
                 {ssoEnabled && linking && <div className="space-y-2 px-2 pb-3">
                   <label className="block text-xs text-slate-300" htmlFor="institutional-link-password">Confirme sua senha local</label>
-                  <input id="institutional-link-password" type="password" autoComplete="current-password" className="field" value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} disabled={linkBusy} />
+                  <PasswordInput id="institutional-link-password" visibilityLabel="senha local" autoComplete="current-password" value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} disabled={linkBusy} />
                   <div className="flex gap-2">
                     <button type="button" className="min-h-10 text-xs underline text-slate-300" disabled={linkBusy} onClick={() => { setLinking(false); setLinkPassword(""); setLinkError(""); }}>Cancelar</button>
                     <button type="button" className="min-h-10 text-xs font-semibold text-white underline disabled:opacity-60" disabled={linkBusy || !linkPassword} onClick={() => void beginInstitutionalLink()}>{linkBusy ? "Abrindo provedor..." : "Continuar"}</button>
