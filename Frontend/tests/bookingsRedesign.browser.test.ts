@@ -74,7 +74,12 @@ test("calendário bloqueia dias ocupados e explica o motivo sem abrir modal", op
   const { evaluate, waitFor, command, close } = browser;
   const occupied = "document.querySelector('button[aria-label^=\"Seg, 01/03/2027\"]')";
   try {
-    await evaluate(setup('Professor'));
+    await evaluate(setup('Professor', {
+      '/api/semesters/1/calendar': { events: [
+        { kind: 'Holiday', description: 'Aniversário da cidade', startDate: '2027-03-03', endDate: '2027-03-04' },
+        { kind: 'Recess', description: 'Recesso', startDate: '2027-03-09', endDate: '2027-03-09' },
+      ] },
+    }));
     await waitFor("!!document.getElementById('booking-7')");
     await evaluate(`(() => {
       const original = window.fetch;
@@ -97,6 +102,12 @@ test("calendário bloqueia dias ocupados e explica o motivo sem abrir modal", op
     await evaluate(`${occupied}.focus()`);
     await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Docente anterior')");
     assert.equal(await evaluate("document.querySelector('[role=tooltip]').textContent.includes('Laboratório de Sistemas')"), true);
+    const event = "document.querySelector('button[aria-label^=\"Qua, 03/03/2027\"]')";
+    assert.equal(await evaluate(`${event}.getAttribute('aria-disabled')`), "true");
+    await evaluate(`${event}.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+    await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Feriado · Aniversário da cidade')");
+    await evaluate(`${event}.click()`);
+    assert.equal(await evaluate(`${event}.getAttribute('aria-pressed')`), "false");
     await evaluate("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').click()");
     await waitFor("!document.querySelector('form button[type=submit]').disabled");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
@@ -108,6 +119,11 @@ test("calendário bloqueia dias ocupados e explica o motivo sem abrir modal", op
     })()`);
     await command('Input.dispatchMouseEvent', {type:'mouseMoved', ...box});
     await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Aula da turma')");
+    await evaluate("[...document.querySelectorAll('label')].find(label => label.textContent.includes('Repetir semanalmente')).querySelector('input').click()");
+    await waitFor("document.body.innerText.includes('09/03/2027 — Recesso. Esta data ficará de fora da reserva.')");
+    const summary = await evaluate<string>("document.querySelector('form [role=status]').innerText");
+    assert.match(summary, /4 datas selecionadas · 1 evento/);
+    assert.match(summary, /Primeira: 02\/03\/2027 · Última: 23\/03\/2027/);
   } finally { await close(); }
 });
 

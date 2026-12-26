@@ -45,10 +45,10 @@ export function WeekPicker({ value, onChange, today }: { value: string; onChange
   </>;
 }
 
-export function WeeklyCalendar({ date, weekdays, recurring, onSelect, today, selectedDates, earliest = today, latest, unavailableDates = {}, loading = false, onViewChange }: {
+export function WeeklyCalendar({ date, weekdays, recurring, onSelect, today, selectedDates, earliest = today, latest, unavailableDates = {}, eventDates, loading = false, onViewChange }: {
   selectedDates?: string[]; date: string; weekdays: number[]; recurring: boolean; onSelect: (date: string) => void; today: string;
   earliest?: string; latest?: string;
-  unavailableDates?: Record<string, string>; loading?: boolean; onViewChange?: (week: string) => void;
+  unavailableDates?: Record<string, string>; eventDates?: Record<string, unknown>; loading?: boolean; onViewChange?: (week: string) => void;
 }) {
   const [view, setView] = useState(weekStart(date));
   const [reasonDate, setReasonDate] = useState<string | null>(null);
@@ -66,16 +66,17 @@ export function WeeklyCalendar({ date, weekdays, recurring, onSelect, today, sel
     <div className="relative">
     <div className="grid grid-cols-7 gap-1 sm:gap-2" aria-busy={loading}>{days.map((item) => {
       const reason = unavailableDates[item];
+      const event = !!eventDates?.[item];
       const selected = !reason && (recurring ? weekdays.includes(day(item)) && item >= date : (selectedDates ?? [date]).includes(item));
-      return <button key={item} type="button" aria-label={`${names[day(item)]}, ${dateBR(item)}${reason ? `, ocupado: ${reason}` : ""}`} aria-pressed={selected} aria-disabled={!!reason || undefined}
+      return <button key={item} type="button" aria-label={`${names[day(item)]}, ${dateBR(item)}${reason ? `, ${event ? "evento" : "ocupado"}: ${reason}` : ""}`} aria-pressed={selected} aria-disabled={!!reason || undefined}
         aria-describedby={reason && reasonDate === item ? reasonId : undefined}
-        disabled={loading || item < earliest || (!!latest && item > latest)} onClick={() => { if (!reason) onSelect(item); else setReasonDate(item); }}
+        disabled={loading || (!event && (item < earliest || (!!latest && item > latest)))} onClick={() => { if (!reason) onSelect(item); else setReasonDate(item); }}
         onMouseEnter={() => setReasonDate(reason ? item : null)} onMouseLeave={() => setReasonDate(null)}
         onFocus={() => setReasonDate(reason ? item : null)} onBlur={() => setReasonDate(null)}
         onKeyDown={event => { if (event.key === "Escape" && reasonDate) { event.stopPropagation(); setReasonDate(null); } }}
         className={`disabled:opacity-40 min-w-0 min-h-14 sm:min-h-16 rounded-control border text-center text-xs sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${reason ? "border-line bg-canvas text-muted-ink cursor-not-allowed" : selected ? "border-skybrand-500 bg-sky-950 text-sky-100" : "border-line text-ink hover:border-skybrand-500"}`}>
         <span className="block font-medium">{names[day(item)]}</span><span className="block text-base font-bold tabular-nums">{Number(item.slice(-2))}</span>
-        {reason ? <span className="block text-[9px] sm:text-xs font-semibold">Ocupado</span> : item === today && <span className="block text-[10px] font-semibold">Hoje</span>}
+        {reason ? <span className={`block text-[9px] sm:text-xs font-semibold ${event ? "text-ink underline decoration-amber-500 decoration-2 underline-offset-2" : ""}`}>{event ? "Evento" : "Ocupado"}</span> : item === today && <span className="block text-[10px] font-semibold">Hoje</span>}
       </button>;
     })}</div>
     {reasonDate && unavailableDates[reasonDate] && <p id={reasonId} role="tooltip" className="pointer-events-none absolute left-0 right-0 top-full z-20 mt-2 rounded-control border border-line bg-surface p-3 text-sm text-ink shadow-lg">{unavailableDates[reasonDate]}</p>}
