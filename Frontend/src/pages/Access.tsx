@@ -6,7 +6,6 @@ import {
   DoorOpen,
   LockKeyhole,
   UserRound,
-  Layers3,
 } from "lucide-react";
 import type { User } from "../types";
 import { post, read, signIn } from "../lib/api";
@@ -74,12 +73,8 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
       <div className="hidden lg:flex bg-navy-900 p-14 flex-col justify-between relative overflow-hidden text-white">
         <div className="absolute -right-24 top-1/4 rounded-full w-96 h-96 border-[70px] border-white/5" />
         <div className="absolute -left-40 bottom-2 rounded-full w-96 h-96 border-[90px] border-blue-300/5" />
-        <div className="flex items-center gap-3 relative z-10">
-          <div className="w-11 h-11 rounded-xl bg-skybrand-500 flex items-center justify-center">
-            <Layers3 size={25} />
-          </div>
-          <span className="font-bold text-2xl tracking-tight">SalaGest</span>
-        </div>
+        <img src="/brand/logo-full-dark.svg" alt="ConectaSENAI — Gestão de ambientes educacionais"
+          className="relative z-10 w-full max-w-[460px] h-auto" />
         <div className="relative z-10 max-w-lg">
           <div className="text-sky-300 text-sm font-semibold tracking-wide mb-5">
             GESTÃO DE AMBIENTES DE ENSINO
@@ -109,14 +104,14 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
           </div>
         </div>
         <p className="text-sm text-slate-400 relative z-10">
-          SalaGest • Plataforma institucional
+          ConectaSENAI • Plataforma institucional
         </p>
       </div>
       <div className="flex items-center justify-center px-5 py-10 md:px-16">
         <div className="w-full max-w-[440px] rounded-panel border border-line bg-surface p-6 sm:p-8 shadow-soft">
-          <div className="lg:hidden flex items-center gap-2 mb-10 text-ink">
-            <Layers3 className="text-skybrand-600" />{" "}
-            <span className="text-xl font-bold">SalaGest</span>
+          <div className="lg:hidden mb-10">
+            <img src="/brand/logo-full-dark.svg" alt="ConectaSENAI" className="w-full h-auto [html[data-theme=light]_&]:hidden" />
+            <img src="/brand/logo-full-light.svg" alt="ConectaSENAI" className="hidden w-full h-auto [html[data-theme=light]_&]:block" />
           </div>
           <div className="w-12 h-12 rounded-2xl bg-navy-800 flex items-center justify-center text-sky-300 mb-6">
             <LockKeyhole size={23} />

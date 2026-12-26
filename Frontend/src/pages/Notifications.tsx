@@ -21,11 +21,11 @@ export function NotificationItem({ row, onMark, openRelated, showHistory, toggle
         if (!row.readAtUtc && !busy) onMark(row.id);
         openRelated(row.relatedType!, row.relatedId!, row.relatedSemesterId, row.relatedType === "PlanReview" ? row.actorId : undefined);
       }}>
-        <span className="block text-xs font-semibold text-ink mb-1">{row.subject || "Aviso do SalaGest"} · {row.readAtUtc ? "Lida" : "Não lida"}</span>
+        <span className="block text-xs font-semibold text-ink mb-1">{row.subject || "Aviso do ConectaSENAI"} · {row.readAtUtc ? "Lida" : "Não lida"}</span>
         <span className="block text-sm text-ink">{row.message}</span>
         <span className="mt-1.5 block text-xs font-medium underline text-ink">Abrir planejamento</span>
       </button> : <>
-        <p className="text-xs font-semibold text-ink mb-1">{row.subject || "Aviso do SalaGest"} · {row.readAtUtc ? "Lida" : "Não lida"}</p>
+        <p className="text-xs font-semibold text-ink mb-1">{row.subject || "Aviso do ConectaSENAI"} · {row.readAtUtc ? "Lida" : "Não lida"}</p>
         <p className="text-sm text-ink">{row.message}</p>
       </>}
       <p className="text-xs text-muted-ink mt-1">Por {row.actorName} · {new Date(row.createdAtUtc).toLocaleString("pt-BR")}</p>

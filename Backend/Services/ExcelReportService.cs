@@ -47,7 +47,7 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         var stamp = filters.SemesterId is int sem ? $"_semestre-{sem}" : "";
-        var safeName = $"SalaGest_{report.ToString().ToLowerInvariant()}{stamp}.xlsx";
+        var safeName = $"ConectaSENAI_{report.ToString().ToLowerInvariant()}{stamp}.xlsx";
         return new GeneratedReport(stream.ToArray(), safeName);
     }
 
@@ -607,7 +607,7 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
     private static IXLWorksheet Sheet(XLWorkbook workbook, string name, string[] headers)
     {
         var sheet = workbook.Worksheets.Add(name);
-        sheet.Cell(1, 1).Value = "SalaGest · Relatório institucional";
+        sheet.Cell(1, 1).Value = "ConectaSENAI · Relatório institucional";
         sheet.Cell(2, 1).Value = $"Gerado em {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC";
         for (var i = 0; i < headers.Length; i++) Text(sheet.Cell(4, i + 1), headers[i]);
         sheet.Range(4, 1, 4, headers.Length).Style.Font.Bold = true;

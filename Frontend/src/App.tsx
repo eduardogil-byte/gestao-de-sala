@@ -377,11 +377,9 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
         aria-label="Menu principal"
         className={`salagest-sidebar fixed top-0 bottom-0 left-0 z-40 w-[256px] ${collapsed ? "lg:w-[76px]" : "lg:w-[256px]"} bg-[#0e172a] text-white flex flex-col border-r border-[#2b3b57] transition-[width,transform] lg:translate-x-0 ${menu ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"}`}
       >
-        <div className={`h-[90px] shrink-0 flex items-center justify-between ${collapsed ? "px-4 lg:px-3 lg:justify-center" : "pl-6 pr-2"}`}>
-          <div className={collapsed ? "lg:hidden" : ""}>
-            <span className="block text-[35px] leading-none font-black italic tracking-[-.075em] text-white">SalaGest</span>
-            <span className="sr-only">Gestão de ambientes</span>
-          </div>
+        <div className={`h-[90px] shrink-0 flex items-center justify-between ${collapsed ? "px-4 lg:px-3 lg:flex-col lg:justify-center lg:gap-1" : "pl-6 pr-2"}`}>
+          <img src="/brand/logo-menu-dark.svg" alt="ConectaSENAI" className={`w-[176px] h-auto ${collapsed ? "lg:hidden" : ""}`} />
+          {collapsed && <img src="/brand/symbol-dark.svg" alt="ConectaSENAI" className="hidden lg:block w-8 h-8 object-contain" />}
           <button
             type="button"
             aria-label="Fechar menu"
@@ -462,7 +460,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             </button>
             <div>
               <p className="text-[10px] uppercase font-bold tracking-[.12em] text-slate-400">
-                SalaGest · Plataforma institucional
+                ConectaSENAI · Plataforma institucional
               </p>
               <p className="text-sm font-semibold text-white mt-1 truncate max-w-[28vw] sm:max-w-none">
                 {(current?.teacherLabel && !admin ? current.teacherLabel : current?.label) || "Painel"}
@@ -638,15 +636,15 @@ export default function App() {
     if (ssoError) {
       setAuthMessage(({ provider: "O provedor institucional não concluiu a autenticação.",
         identity: "O provedor não retornou uma identidade válida.",
-        unlinked: "A identidade foi autenticada, mas não está vinculada a uma conta autorizada do SalaGest. Procure a administração.",
+        unlinked: "A identidade foi autenticada, mas não está vinculada a uma conta autorizada do ConectaSENAI. Procure a administração.",
         link: "Não foi possível vincular a identidade. Ela pode já estar associada a outra conta; procure a administração." } as Record<string, string>)[ssoError] ?? "Não foi possível concluir a autenticação institucional.");
     }
-    if (linked) setInstitutionalNotice("Conta institucional vinculada a este usuário do SalaGest.");
+    if (linked) setInstitutionalNotice("Conta institucional vinculada a este usuário do ConectaSENAI.");
     const establishUser = async () => {
       try {
         if (code) {
           const result = await post<{ accessToken: string }>("/auth/institutional/exchange", { code });
-          if (!result?.accessToken) throw new Error("O SalaGest não retornou uma sessão válida.");
+          if (!result?.accessToken) throw new Error("O ConectaSENAI não retornou uma sessão válida.");
           tokenStore.set(result.accessToken);
         }
         const current = tokenStore.get();

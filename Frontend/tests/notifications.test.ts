@@ -24,7 +24,7 @@ test("notificações mostram assunto, leitura, vínculo e histórico sem expor l
     assert.doesNotMatch(read, /Lida<\/button>/);
     const legacy = renderToStaticMarkup(createElement(NotificationItem,
       { ...options, row: { ...base, subject: null, relatedType: null, relatedId: null } }));
-    assert.match(legacy, /Aviso do SalaGest/);
+    assert.match(legacy, /Aviso do ConectaSENAI/);
     assert.doesNotMatch(legacy, /Abrir empréstimo|Abrir reserva/);
     const loan = renderToStaticMarkup(createElement(NotificationItem,
       { ...options, row: { ...base, relatedType: "Loan", relatedId: 3 } }));
