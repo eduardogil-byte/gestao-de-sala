@@ -37,21 +37,35 @@ test("MVP: capacidade, conferência e envio nos dois temas e em telas pequenas",
     await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)}, ${status})`);
   };
   try {
-    await evaluate("adminTest.reset(); adminTest.catalog['/api/resource-catalog'] = [{id:9,name:'Projetor cadastrado',category:'Equipamento',active:true}]");
+    await evaluate(`adminTest.reset();
+      adminTest.catalog['/api/resource-catalog'] = [{id:9,name:'Projetor cadastrado',category:'Equipamento',active:true}];
+      Object.assign(adminTest.catalog['/api/classes'][0], {code:'TEC-01', shiftId:2});
+      adminTest.catalog['/api/shifts'].push({id:2, name:'Tarde', startsAt:'13:30:00', endsAt:'17:30:00'})`);
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, published: false, revision: 1, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
     assert.equal(await evaluate("!!document.querySelector('.planning-composer-shell')"), false);
     await waitFor("[...document.querySelectorAll('button')].some(b=>b.textContent==='Criar planejamento'&&!b.disabled)");
     await evaluate("adminTest.click('Criar planejamento')");
+    const shiftWarning = "A UC está vinculada a outro turno. O planejamento usará o turno da turma (Tarde).";
     await reply('/api/semester-plans/options?semesterId=1', [{ id: 30, classGroupId: 20, className: "Turma sintética", unitName: "UC sintética", plannedHours: 8,
+      shiftWarning,
       weekday: null, isEad: false, capabilities: [{ id: 40, description: "Desenvolver a capacidade", requiredHours: 8, remainingHours: 4, resources: [{resourceCatalogItemId:9,quantity:2}] }] }]);
     await waitFor("!!document.querySelector('.planning-composer-shell') && !document.querySelector('.planning-list').open");
     await waitFor("!!document.querySelector('.planning-composer select')");
+    assert.equal(await evaluate("document.querySelector('.planning-composer select').selectedOptions[0].textContent"), "TEC-01 · Turma sintética · Tarde");
     assert.equal(await evaluate("document.querySelector('.planning-flow-steps [aria-current=step]').textContent.includes('Escolher a UC')"), true);
+    const warning = "document.querySelector('.planning-step-title-row button[aria-label=\"Aviso sobre o turno da UC\"]')";
+    await waitFor(`!!${warning}`);
+    assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(shiftWarning)})`), false);
+    await evaluate(`${warning}.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+    await waitFor(`document.querySelector('[role=tooltip]')?.textContent === ${JSON.stringify(shiftWarning)}`);
+    await evaluate(`${warning}.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))`);
+    await waitFor("!document.querySelector('[role=tooltip]')");
     assert.equal(await evaluate("document.querySelector('.planning-capability-edit').getClientRects().length"), 0);
     await evaluate("adminTest.click('Continuar')");
     await waitFor("document.activeElement?.textContent === 'Organizar as aulas'");
+    assert.equal(await evaluate(`!!${warning}`), false);
     assert.equal(await evaluate("document.querySelector('.planning-composer select').getClientRects().length"), 0);
     await evaluate("adminTest.click('Voltar')");
     await waitFor("document.activeElement?.textContent === 'Escolher a UC'");

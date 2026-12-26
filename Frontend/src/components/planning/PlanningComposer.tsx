@@ -124,7 +124,11 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
   const option = options.find(o => String(o.id) === assignmentId);
   const validStudents = students !== null && Number.isInteger(students) && students >= 1 && students <= 500;
   const confirmedCapabilities = option ? confirmedForUnit(savedCapabilities, option) : [];
-  const classes = [...new Map(options.map(o => [o.classGroupId, o.className])).entries()];
+  const classOptions = [...new Map(options.map(o => [o.classGroupId, o.className]))].map(([id, name]) => {
+    const group = data.classes.find(item => item.id === id);
+    const shift = data.shifts.find(item => item.id === group?.shiftId);
+    return { value: String(id), label: [group?.code, name, shift?.name || "Turno não informado"].filter(Boolean).join(" · ") };
+  });
   const classStudents = (item: Option) => item.students ?? data.classes.find(group => group.id === item.classGroupId)?.students ?? null;
   useEffect(() => {
     active.current = true;
@@ -468,10 +472,10 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       <li key={label} className={index < step ? "is-done" : ""} aria-current={step === index ? "step" : undefined}><span aria-hidden="true">{index < step ? <Check size={16} /> : index + 1}</span>{label}</li>)}</ol>
     <header className="planning-step-heading">
       <div className="planning-step-title-row"><h3 ref={stepTitle} tabIndex={-1} className="planning-step-title">{stepLabels[step]}</h3>
+        {step === 0 && option?.shiftWarning && <InfoTooltip variant="warning" label="Aviso sobre o turno da UC">{option.shiftWarning}</InfoTooltip>}
         {step === 2 && reviewWarnings.length > 0 && <InfoTooltip variant="warning" label={`Avisos do planejamento (${reviewWarnings.length})`}><ul className="space-y-2">{reviewWarnings.map((message, index) => <li key={index}>{message}</li>)}</ul></InfoTooltip>}
       </div>
       {step > 0 && option && <p className="planning-step-context">{option.className}<span>{option.unitName}</span></p>}
-      {option?.shiftWarning && <div className="mt-2"><Notice type="info" message={option.shiftWarning} /></div>}
     </header>
     {loading ? <p role="status">Carregando UCs atribuídas…</p> : <>
       {error && <div className="mt-3"><Notice focusRef={errorRef} message={<PlanningMessages messages={error} />} /></div>}
@@ -479,7 +483,7 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
       <fieldset disabled={busy} hidden={step === 2} className="planning-composer-fields">
         <div hidden={step !== 0} className="planning-unit-step">
         <div className="grade-filters planning-class-unit-fields">
-          <SearchableSelect label="Turma" value={classId} onChange={value => { setClassId(value); const units = options.filter(o => String(o.classGroupId) === value); chooseUnit(units.length === 1 ? String(units[0].id) : ""); }} options={[{ value: "", label: "Selecione" }, ...classes.map(([id, name]) => ({ value: String(id), label: [data.classes.find(item => item.id === id)?.code, name].filter(Boolean).join(" · ") }))]} />
+          <SearchableSelect label="Turma" value={classId} onChange={value => { setClassId(value); const units = options.filter(o => String(o.classGroupId) === value); chooseUnit(units.length === 1 ? String(units[0].id) : ""); }} options={[{ value: "", label: "Selecione" }, ...classOptions]} />
           <SearchableSelect label="UC" value={assignmentId} onChange={chooseUnit} options={[{ value: "", label: "Selecione" }, ...options.filter(o => String(o.classGroupId) === classId).map(o => ({ value: String(o.id), label: o.unitName }))]} />
           <label><span>Aluno</span>
             <input type="number" inputMode="numeric" min={1} max={500} step={1} required disabled={!option}
