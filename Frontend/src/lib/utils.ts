@@ -41,6 +41,9 @@ export function formatMonthWeek(date: string) {
 export function resultMessage(err: unknown) {
   return err instanceof Error ? err.message : "Ocorreu um erro inesperado.";
 }
+export const roomDetailsTitle = (room: { code?: string | null; name: string }) =>
+  [room.code?.trim(), room.name].filter(Boolean).join(" - ");
+
 export const roomKind = (k: string) =>
   ({
     Comum: "Sala comum",

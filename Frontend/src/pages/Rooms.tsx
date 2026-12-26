@@ -20,7 +20,7 @@ import { OperatingShiftEditor } from "../components/OperatingShiftEditor";
 import { ResourceCatalogManager } from "../components/ResourceCatalogManager";
 import { defaultOperatingShifts, type OfferedShift } from "../lib/operatingShifts";
 import { indicatorPath, isBottleneck, isSemesterIndicators, type SemesterIndicators } from "../lib/occupancyIndicators";
-import { resultMessage, roomKind } from "../lib/utils";
+import { resultMessage, roomDetailsTitle, roomKind } from "../lib/utils";
 import {
   Busy,
   Card,
@@ -446,7 +446,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           <Notice message={error} onClose={() => setError("")} />
         </div>
       )}
-      {detail && <Modal width="max-w-3xl" title={detail.room.name} initialFocus="dialog" onClose={() => setDetail(null)} footer={<>
+      {detail && <Modal width="max-w-3xl" title={roomDetailsTitle(detail.room)} initialFocus="dialog" onClose={() => setDetail(null)} footer={<>
         <button type="button" className="btn-secondary" onClick={() => setDetail(null)}>Fechar</button>
         {admin && <button type="button" className="btn-secondary" onClick={() => { const room = detail.room; setDetail(null); void open(room, true); }}><Copy size={16} aria-hidden="true" />Duplicar ambiente</button>}
         {admin && <button type="button" className="btn-primary" onClick={() => { const room = detail.room; setDetail(null); void open(room); }}>Editar ambiente</button>}

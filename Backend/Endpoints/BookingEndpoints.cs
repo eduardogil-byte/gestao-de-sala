@@ -348,6 +348,9 @@ public static partial class ApiEndpoints
                         Available = room.Active && free == periods.Count,
                         AvailabilityReason = room.Active ? null : "Sala inativa",
                         AvailableOccurrences = free, TotalOccurrences = periods.Count,
+                        RoomFreeOccurrences = room.Active ? periods.Count(p =>
+                            calendar[DateOnly.FromDateTime(p.Start)].CountsAsPresential &&
+                            !occupied.Any(o => o.RoomId == room.Id && ScheduleGenerator.Overlap(o.StartsAt, o.EndsAt, p.Start, p.End))) : 0,
                         CalendarBlockedCount = periods.Count(p => !calendar[DateOnly.FromDateTime(p.Start)].CountsAsPresential),
                         Conflicts = conflicts,
                         ComputerGroups = room.ComputerGroups.Select(g => new
@@ -392,6 +395,7 @@ public static partial class ApiEndpoints
                     .OrderBy(o => o.StartsAt).Select(o => new
                     {
                         o.Id,
+                        o.RoomId,
                         o.StartsAt,
                         o.EndsAt,
                         ClassGroupId = ActualClass(o),
@@ -424,6 +428,8 @@ public static partial class ApiEndpoints
                     Available = conflicts.Length == 0,
                     Conflicts = conflicts,
                     AvailableOccurrences = periods.Count(p => !occupations.Any(o => Blocks(o, p))),
+                    RoomFreeOccurrences = room.Active ? periods.Count(p => !occupations.Any(o =>
+                        o.RoomId == room.Id && ScheduleGenerator.Overlap(o.StartsAt, o.EndsAt, p.Start, p.End))) : 0,
                     TotalOccurrences = periods.Count,
                     Score = RoomCompatibility.Score(room, need)
                 };
@@ -450,8 +456,10 @@ public static partial class ApiEndpoints
             var occ = await db.Occupations.AsNoTracking().Where(o => o.CancelledAtUtc == null
                 && o.StartsAt < to && o.EndsAt > from).ToListAsync();
             var occIds = occ.Select(o => o.Id).ToArray();
-            var loans = await db.Loans.AsNoTracking().Include(l => l.BookingRequest)
-                    .Where(l => l.Status == LoanStatus.Aprovado && occIds.Contains(l.RoomOccupationId)).ToListAsync();
+            var linkedLoans = await db.Loans.AsNoTracking().Include(l => l.BookingRequest)
+                .Where(l => l.Status != LoanStatus.Rejeitado && occIds.Contains(l.RoomOccupationId)).ToListAsync();
+            var loans = linkedLoans.Where(l => l.Status == LoanStatus.Aprovado).ToList();
+            var loanIds = linkedLoans.Select(l => l.RoomOccupationId).ToHashSet();
             var result = periods.Select(p =>
             {
                 var blockers = occ.Where(o => ScheduleGenerator.Overlap(o.StartsAt, o.EndsAt, p.Start, p.End)
@@ -465,6 +473,9 @@ public static partial class ApiEndpoints
                     {
                         o.Id,
                         o.RoomId,
+                        CanReplace = o.RoomId != roomId && !loanIds.Contains(o.Id) &&
+                            ReservationRules.CanReplaceClassOccupation(o.TeacherId, o.ClassGroupId, o.Kind,
+                                o.StartsAt, o.EndsAt, booking.TeacherId, booking.ClassGroupId, p.Start, p.End),
                         TeacherId = loans.FirstOrDefault(l => l.RoomOccupationId == o.Id)?.BorrowerId ?? o.TeacherId,
                         ClassGroupId = loans.Any(l => l.RoomOccupationId == o.Id)
                             ? loans.First(l => l.RoomOccupationId == o.Id).BookingRequest.ClassGroupId
@@ -480,6 +491,8 @@ public static partial class ApiEndpoints
                     AvailabilityReason = selectedRoom.Active ? null : "Sala inativa",
                     CalendarStatus = day?.Kind,
                     CalendarReason = day is not null && !day.CountsAsPresential ? day.Reason : null,
+                    CanReplace = selectedRoom.Active && (day is null || day.CountsAsPresential) &&
+                        blockers.Count == 1 && blockers[0].CanReplace,
                     Conflicts = blockers
                 };
             }).ToList();
@@ -566,6 +579,10 @@ public static partial class ApiEndpoints
                 var free = new List<(DateTime Start, DateTime End)>();
                 var unavailable = new List<object>();
                 var replaced = new List<int>();
+                var expectedReplacements = input.ExpectedReplacements?.ToHashSet() ?? [];
+                if (input.ReplaceOwnClassBooking && (expectedReplacements.Count == 0 ||
+                    expectedReplacements.Count != input.ExpectedReplacements?.Count))
+                    return Results.Conflict(new ApiError("Confira as aulas que serão transferidas antes de confirmar."));
                 foreach (var period in BookingPeriods.Expand(booking))
                 {
                     if (period.Start.Date < DateTime.Today)
@@ -586,7 +603,10 @@ public static partial class ApiEndpoints
                         var old = await db.Occupations.Where(o => o.CancelledAtUtc == null &&
                             o.TeacherId == booking.TeacherId && o.ClassGroupId == booking.ClassGroupId &&
                             o.StartsAt < period.End && period.Start < o.EndsAt).ToListAsync();
-                        if (old.Count == 1 && old[0].Kind != OccupationKind.Bloqueio &&
+                        if (old.Count == 1 && old[0].RoomId != room.Id &&
+                            ReservationRules.CanReplaceClassOccupation(old[0].TeacherId, old[0].ClassGroupId, old[0].Kind,
+                                old[0].StartsAt, old[0].EndsAt, booking.TeacherId, booking.ClassGroupId, period.Start, period.End) &&
+                            expectedReplacements.Contains(new(old[0].Id, old[0].RoomId)) &&
                             !await db.Loans.AnyAsync(l => l.RoomOccupationId == old[0].Id &&
                                 l.Status != LoanStatus.Rejeitado))
                             original = old[0];
@@ -609,13 +629,16 @@ public static partial class ApiEndpoints
                                 Details = $"Nova solicitação #{booking.Id} na sala {room.Id}"
                             });
                             replaced.Add(original.Id);
+                            expectedReplacements.Remove(new(original.Id, original.RoomId));
                             // A próxima iteração vê a data já substituída dentro da mesma transação.
                             await db.SaveChangesAsync();
                         }
                     }
                     else unavailable.Add(new { period.Start, period.End, Reason = conflict });
                 }
-                if (calendar is not null)
+                if (input.ReplaceOwnClassBooking && expectedReplacements.Count > 0)
+                    return Results.Conflict(new ApiError("A aula ou a sala mudou. Confira as datas e confirme a troca novamente."));
+                if (calendar is not null || input.ReplaceOwnClassBooking)
                 {
                     var expected = input.ExpectedAvailableDates;
                     var actual = free.Select(p => DateOnly.FromDateTime(p.Start)).OrderBy(x => x).ToArray();

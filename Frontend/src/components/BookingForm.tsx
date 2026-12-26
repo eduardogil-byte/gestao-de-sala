@@ -258,21 +258,30 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
   const checkKey = classGroupId && unitId && shift && (!admin || teacherId)
     ? JSON.stringify([classGroupId, unitId, shift.id, admin ? teacherId : user.id, queryFrom, queryTo]) : "";
   const checkingClass = !!checkKey && classCheck?.key !== checkKey;
-  const classConflicts = classCheck?.key === checkKey ? classCheck.conflicts : [];
-  const eventDates = classCheck?.key === checkKey ? classCheck.events : undefined;
-  const requestedClassConflicts = classConflicts.filter(item => checkDates.includes(item.date));
+  const currentCheck = classCheck?.key === checkKey ? classCheck : null;
+  const eventDates = currentCheck?.events;
+  const { unavailableDates, ownLessons } = useMemo(() => {
+    const unavailableDates: Record<string, string> = {};
+    const ownLessons: Record<string, string> = {};
+    for (const [day, event] of Object.entries(currentCheck?.events ?? {})) {
+      unavailableDates[day] = [calendarLabels[event.kind] ?? "Evento", event.description].filter(Boolean).join(" · ");
+    }
+    for (const item of currentCheck?.conflicts ?? []) {
+      const time = `${item.startsAt.slice(11, 16)}–${item.endsAt.slice(11, 16)}`;
+      if (item.canReplace && !unavailableDates[item.date]) {
+        ownLessons[item.date] = `${time} · ${item.roomName}${admin ? ` · ${item.teacherName}` : ""}`;
+      } else {
+        unavailableDates[item.date] ??= `Aula da turma · ${time} · ${item.roomName} · ${item.teacherName || "Instrutor não identificado"}.`;
+      }
+    }
+    return { unavailableDates, ownLessons };
+  }, [currentCheck, admin]);
+  const requestedClassConflicts = (currentCheck?.conflicts ?? []).filter(item => checkDates.includes(item.date) && unavailableDates[item.date]);
   const conflictingDateCount = new Set(requestedClassConflicts.map(item => item.date)).size;
   const datesWithEvents = dates.flatMap(day => {
     const event = eventDates?.[day];
     return event ? [{ day, event }] : [];
   });
-  const unavailableDates: Record<string, string> = {};
-  for (const [day, event] of Object.entries(eventDates ?? {})) {
-    unavailableDates[day] = [calendarLabels[event.kind] ?? "Evento", event.description].filter(Boolean).join(" · ");
-  }
-  for (const item of classConflicts) {
-    unavailableDates[item.date] ??= `Aula da turma · ${item.startsAt.slice(11, 16)}–${item.endsAt.slice(11, 16)} · ${item.roomName} · ${item.teacherName || "Instrutor não identificado"}.`;
-  }
   const blockedDates = new Set(Object.keys(unavailableDates));
   const allClassDatesBlocked = checkDates.length > 0 && checkDates.every(day => blockedDates.has(day));
   const classCheckError = classCheck?.key === checkKey ? classCheck.error : "";
@@ -307,10 +316,10 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
     return () => { active = false; window.clearTimeout(timer); };
   }, [checkKey, checkAttempt, semester?.id]);
   useEffect(() => {
-    if (recurring || classCheck?.key !== checkKey) return;
-    const blocked = (date: string) => classCheck.events[date] || classCheck.conflicts.some(item => item.date === date);
+    if (recurring || !currentCheck) return;
+    const blocked = (date: string) => !!unavailableDates[date];
     setSelectedDates(current => current.some(blocked) ? current.filter(date => !blocked(date)) : current);
-  }, [classCheck, checkKey, recurring]);
+  }, [currentCheck, unavailableDates, recurring]);
   useEffect(() => {
     if (editing && teacherId === editing.teacherId && data.shifts.length && !shiftId) {
       const found = data.shifts.find((s) => s.startsAt.slice(0, 5) === editing.startsAt.slice(11, 16) && s.endsAt.slice(0, 5) === editing.endsAt.slice(11, 16));
@@ -476,7 +485,8 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
         onChange={(value) => { if (value && exceptionConfirmed) { setError("Exceção de turno não pode ser recorrente. Volte ao turno oficial para repetir."); return; } if (!value) setSelectedDates([date]); setRecurring(value); }}
       />
         <WeeklyCalendar key={`${classGroupId}:${unitId}`} selectedDates={selectedDates} date={date} weekdays={weekdays} recurring={recurring} today={today} earliest={earliest} latest={latest}
-          unavailableDates={unavailableDates} eventDates={eventDates} loading={checkingClass || !!classCheckError} onViewChange={setVisibleWeek} onSelect={(selected) => {
+          unavailableDates={unavailableDates} lessons={ownLessons} lessonLabel={admin ? "Aula" : "Sua aula"}
+          eventDates={eventDates} loading={checkingClass || !!classCheckError} onViewChange={setVisibleWeek} onSelect={(selected) => {
           if (blockedDates.has(selected)) return;
           setDirty(true);
           if (recurring) {

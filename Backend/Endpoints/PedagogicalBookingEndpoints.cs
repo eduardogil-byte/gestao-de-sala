@@ -152,11 +152,14 @@ public static partial class ApiEndpoints
                 return new { Date = date, o.StartsAt, o.EndsAt, o.RoomName,
                     CurricularUnitName = loan is null ? o.CurricularUnitName : loan.CurricularUnitName,
                     TeacherName = actualTeacher is null ? "Instrutor não identificado" : teachers.GetValueOrDefault(actualTeacher),
-                    CanReplace = o.TeacherId == teacherId && o.ClassGroupId == classGroupId &&
-                        o.Kind != OccupationKind.Bloqueio && !loans.Any(l => l.RoomOccupationId == o.Id),
+                    CanReplace = ReservationRules.CanReplaceClassOccupation(o.TeacherId, o.ClassGroupId, o.Kind,
+                        o.StartsAt, o.EndsAt, teacherId, classGroupId, date.ToDateTime(shift.StartsAt), date.ToDateTime(shift.EndsAt))
+                        && !loans.Any(l => l.RoomOccupationId == o.Id),
                     Matches = actualClass == classGroupId && overlaps };
             }).Where(o => o.Matches).OrderBy(o => o.StartsAt).ToList();
-            return Results.Ok(conflicts);
+            var singleDates = conflicts.GroupBy(o => o.Date).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
+            return Results.Ok(conflicts.Select(o => new { o.Date, o.StartsAt, o.EndsAt, o.RoomName, o.CurricularUnitName,
+                o.TeacherName, CanReplace = o.CanReplace && singleDates.Contains(o.Date) }));
         }).RequireAuthorization(policy => policy.RequireRole("Admin", "Professor")).WithTags("Reservas por turno");
 
         app.MapGet("/api/bookings/pedagogical-options", async (string? teacherId, ClaimsPrincipal current, AppDbContext db) =>

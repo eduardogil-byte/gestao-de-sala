@@ -69,6 +69,53 @@ public sealed class PedagogicalBookingTests
     }
 
     [Fact]
+    public async Task RoomChangeRequiresThePreviewedLessonAndPreservesItUntilConfirmed()
+    {
+        await using var host = await Host.CreateAsync();
+        host.AsTeacher();
+        var request = host.Request() with { Recurrence = BookingRecurrence.Nenhuma, RepeatUntil = null, WeekdaysMask = 0 };
+        var created = await host.Client.PostAsJsonAsync("/api/bookings", request);
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var original = new RoomOccupation
+        {
+            RoomId = await db.Rooms.Where(r => r.Name == "B").Select(r => r.Id).SingleAsync(),
+            TeacherId = "teacher", ClassGroupId = host.ClassId, Kind = OccupationKind.Avulsa,
+            StartsAt = request.StartsAt, EndsAt = request.EndsAt
+        };
+        db.Occupations.Add(original);
+        await db.SaveChangesAsync();
+        var target = host.CompatibleRoomId;
+        var path = $"/api/bookings/{id}";
+        async Task<bool> CanReplace(int roomId)
+        {
+            var preview = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"{path}/availability?roomId={roomId}");
+            return preview.GetProperty("days")[0].GetProperty("canReplace").GetBoolean();
+        }
+        Assert.True(await CanReplace(target));
+        Assert.False(await CanReplace(original.RoomId));
+        var suggestions = (await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>($"{path}/suggestions"))!;
+        var room = suggestions.Single(r => r.GetProperty("id").GetInt32() == target);
+        Assert.Equal(1, room.GetProperty("roomFreeOccurrences").GetInt32());
+        Assert.Equal(0, room.GetProperty("availableOccurrences").GetInt32());
+
+        var confirm = new ConfirmBooking(target, ExpectedAvailableDates: [new(2027, 3, 1)]);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"{path}/confirm", confirm)).StatusCode);
+        var change = confirm with { ReplaceOwnClassBooking = true, ExpectedReplacements = [new(original.Id, original.RoomId)] };
+        var source = original.RoomId;
+        original.RoomId = await db.Rooms.Where(r => r.Name == "C").Select(r => r.Id).SingleAsync();
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"{path}/confirm", change)).StatusCode);
+        Assert.Null((await db.Occupations.AsNoTracking().SingleAsync(o => o.Id == original.Id)).CancelledAtUtc);
+        original.RoomId = source;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"{path}/confirm", change)).StatusCode);
+        Assert.NotNull((await db.Occupations.AsNoTracking().SingleAsync(o => o.Id == original.Id)).CancelledAtUtc);
+        Assert.Equal(target, (await db.Occupations.SingleAsync(o => o.BookingRequestId == id && o.CancelledAtUtc == null)).RoomId);
+    }
+
+    [Fact]
     public async Task ClassConflictPreviewReportsOtherTeacherAndIgnoresCancelledAndOtherShifts()
     {
         await using var host = await Host.CreateAsync(); host.AsTeacher();

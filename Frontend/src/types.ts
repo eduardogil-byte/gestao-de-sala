@@ -308,6 +308,7 @@ export type Suggestion = {
   availabilityReason?: string | null;
   available: boolean;
   availableOccurrences: number;
+  roomFreeOccurrences?: number;
   totalOccurrences: number;
   conflicts: ConflictInfo[];
   computerGroups: {
@@ -322,6 +323,7 @@ export type AvailabilityDay = {
   start: string;
   end: string;
   available: boolean;
+  canReplace?: boolean;
   calendarStatus?: string | null;
   calendarReason?: string | null;
   availabilityReason?: string | null;

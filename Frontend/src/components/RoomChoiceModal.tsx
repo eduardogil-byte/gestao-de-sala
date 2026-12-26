@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Check, ChevronDown } from "lucide-react";
 import type { Suggestion } from "../types";
+import { roomDetailsTitle } from "../lib/utils";
 import { RoomChoiceDetails } from "./RoomChoiceFacts";
 import { Modal } from "./UI";
 
 type RoomDetails = Pick<Suggestion, "name" | "active" | "compatible" | "technicalFindings" | "hasProjector" | "hasTeacherComputer" | "resources">
-  & Partial<Pick<Suggestion, "location" | "purpose" | "seats" | "computerGroups" | "incompatibility">>;
+  & Partial<Pick<Suggestion, "location" | "purpose" | "seats" | "computerGroups" | "incompatibility">>
+  & { code?: string | null };
 
 function compatibilityLabel(room: RoomDetails) {
   if (room.active === false) return "Inativo";
@@ -36,7 +38,7 @@ export function RoomChoiceModal({ room: selected, location, computers, context, 
   warnings: string[]; warningNote?: string; afterWarnings?: ReactNode; actions: ReactNode; onClose: () => void;
 }) {
   const fulfilled = selected.technicalFindings?.filter(item => item.status === "Met" && item.requirement !== "seats" && item.requirement !== "active") ?? [];
-  return <Modal title={selected.name} width="max-w-2xl" onClose={onClose} initialFocus="dialog">
+  return <Modal title={roomDetailsTitle(selected)} width="max-w-2xl" onClose={onClose} initialFocus="dialog">
     <section className="room-choice space-y-4" aria-label="Detalhes da sala selecionada">
       <div className="space-y-3">
         <RoomChoiceDetails location={location} seats={selected.seats} computers={computers} />

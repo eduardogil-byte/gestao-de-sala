@@ -53,8 +53,10 @@ public record BookingCreate(int? ClassGroupId, DateTime StartsAt, DateTime EndsA
     List<BookingResourceInput>? Resources = null, ActivityRequirements? RequirementOverrides = null);
 public record BookingResourceInput(int ResourceCatalogItemId, int Quantity);
 public record BookingUpdate(BookingCreate Booking, string Version);
+public record BookingReplacement(int OccupationId, int RoomId);
 public record ConfirmBooking(int RoomId, bool ConfirmPartial = false, bool ReplaceOwnClassBooking = false,
-    List<DateOnly>? ExpectedAvailableDates = null, List<string>? AcceptedTechnicalReasons = null);
+    List<DateOnly>? ExpectedAvailableDates = null, List<string>? AcceptedTechnicalReasons = null,
+    List<BookingReplacement>? ExpectedReplacements = null);
 public record DayStatusChange(ClassDayStatus Status);
 public record MoveOccupation(int RoomId, bool NotifyTeachers = true, List<int>? ConsecutiveOccupationIds = null,
     List<string>? AcceptedTechnicalReasons = null);

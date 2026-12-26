@@ -96,8 +96,7 @@ export function Bookings({
   const [roomType, setRoomType] = useState("");
   const [onlyFreeRooms, setOnlyFreeRooms] = useState(false);
   const [onlyCompatibleRooms, setOnlyCompatibleRooms] = useState(false);
-  const [replace, setReplace] = useState(false),
-    [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""),
     [success, setSuccess] = useState("");
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -167,12 +166,12 @@ export function Bookings({
     if (confirming) return;
     suggestionsRequest.current++; availabilityRequest.current++;
     setBooking(null); setAvailability(null); setSuggestions([]); setSelectedRoom("");
-    setReplace(false); setBusy(false); setError("");
+    setBusy(false); setError("");
   }
   function closeRoom() {
     if (confirming) return;
     availabilityRequest.current++;
-    setSelectedRoom(""); setAvailability(null); setReplace(false); setBusy(false); setError("");
+    setSelectedRoom(""); setAvailability(null); setBusy(false); setError("");
   }
   function editFromRoomChoice(item: Booking) {
     closeChoice();
@@ -180,20 +179,9 @@ export function Bookings({
     setReturnToRoomChoice(true);
     setEditing(item);
   }
-  const acceptedDates =
-    availability?.days
-      .filter(
-        (d) =>
-          d.available ||
-          (replace &&
-            booking?.classGroupId != null &&
-            !d.calendarReason &&
-            !d.availabilityReason &&
-            d.conflicts.length === 1 &&
-            d.conflicts[0].teacherId === booking.teacherId &&
-            d.conflicts[0].classGroupId === booking.classGroupId),
-      )
-      .map((d) => d.start.slice(0, 10)) ?? [];
+  const freeDays = availability?.days.filter(day => day.available) ?? [];
+  const unavailableDays = availability?.days.filter(day => !day.available) ?? [];
+  const replaceableDays = unavailableDays.filter(day => day.canReplace);
   const teacher = (id: string | null) =>
     data.teachers.find((t) => t.id === id)?.displayName ||
     "Instrutor não identificado";
@@ -203,13 +191,15 @@ export function Bookings({
   const cardTitle = (b: Booking) => b.classGroupId
     ? `Turma: ${data.classes.find((c) => c.id === b.classGroupId)?.name || "não informada"}`
     : b.reason;
-  function conflicts(list: ConflictInfo[]) {
-    return list
-      .map(
-        (c) =>
-          `${dateBR(c.startsAt)} — ${teacher(c.teacherId)} / ${turma(c.classGroupId)}`,
-      )
-      .join("; ");
+  function roomName(conflict: ConflictInfo) {
+    return roomOptions.get(conflict.roomId ?? -1)?.name ?? suggestions.find(room => room.id === conflict.roomId)?.name ?? "Sala não informada";
+  }
+  function conflictText(conflict: ConflictInfo) {
+    const room = roomName(conflict);
+    const group = conflict.classGroupId != null ? ` para a turma ${turma(conflict.classGroupId)}` : "";
+    if (conflict.teacherId === user.id) return `Você já reservou ${room}${group}.`;
+    if (conflict.teacherId) return `${teacher(conflict.teacherId)} reservou ${room}${group}.`;
+    return `${room} está ocupada${group}.`;
   }
   async function choose(b: Booking) {
     if (b.status !== "Pendente") return;
@@ -222,7 +212,6 @@ export function Bookings({
     setSelectedRoom("");
     setRoomSearch(""); setRoomType(""); setOnlyFreeRooms(false); setOnlyCompatibleRooms(false);
     setSuggestions([]);
-    setReplace(false);
     try {
       const found = await read<Suggestion[]>(`/bookings/${b.id}/suggestions`);
       if (request === suggestionsRequest.current) setSuggestions(found);
@@ -237,7 +226,7 @@ export function Bookings({
     const request = ++availabilityRequest.current;
     setSelectedRoom(id);
     setAvailability(null);
-    if (!preserveError) { setError(""); setReplace(false); }
+    if (!preserveError) setError("");
     if (!id) return;
     setBusy(true);
     try {
@@ -252,16 +241,31 @@ export function Bookings({
       if (request === availabilityRequest.current) setBusy(false);
     }
   }
-  async function confirm() {
-    if (!booking || !selectedRoom || !availability || busy || confirming || !acceptedDates.length) return;
-    const chosen = suggestions.find((s) => s.id === Number(selectedRoom));
-    if (!chosen) return;
-    const missing = availability.total - acceptedDates.length;
-    const excludedDates = availability.days.filter((day) => !acceptedDates.includes(day.start.slice(0, 10)));
+  async function confirm(replace: boolean) {
+    if (!booking || !selected || !availability || busy || confirming || technicalBlocked) return;
+    const chosen = selected;
+    const acceptedDates = availability.days.filter(day => day.available || (replace && day.canReplace))
+      .map(day => day.start.slice(0, 10));
+    if (!acceptedDates.length || (replace && !replaceableDays.length)) return;
+    const excludedDates = unavailableDays.filter(day => !replace || !day.canReplace);
+    const missing = excludedDates.length;
     const resourceWarnings = (chosen.technicalFindings ?? []).filter(item => item.status === "Warning");
-    const explanation = `Sala: ${chosen.name}\nTurma: ${turma(booking.classGroupId)}\n${admin ? `Instrutor: ${teacher(booking.teacherId)}\n` : ""}Horário: ${booking.startsAt.slice(11, 16)}–${booking.endsAt.slice(11, 16)}\n\n${acceptedDates.length} data(s) para confirmar:\n${acceptedDates.map(dateBR).join(", ")}${missing ? `\n\n${missing} data(s) ficarão de fora:\n${excludedDates.map((day) => dateBR(day.start)).join(", ")}` : ""}${replace ? "\n\nAs alocações elegíveis deste instrutor e desta turma serão substituídas nas datas selecionadas." : ""}`;
+    const moves = replaceableDays.map(day =>
+      `${dateTimeBR(day.start)} — ${roomName(day.conflicts[0])} → ${chosen.name}`).join("\n");
+    const lesson = replaceableDays.length === 1 ? (admin ? "a aula" : "sua aula") : (admin ? "as aulas" : "suas aulas");
+    const action = replace
+      ? `Mover ${lesson} para outra sala?\n${moves}`
+      : `Sala: ${chosen.name}\nHorário: ${booking.startsAt.slice(11, 16)}–${booking.endsAt.slice(11, 16)}`;
+    const explanation = [
+      action,
+      `Turma: ${turma(booking.classGroupId)}`,
+      admin && `Instrutor: ${teacher(booking.teacherId)}`,
+      freeDays.length > 0 && `\nDatas para reservar em ${chosen.name}:\n${freeDays.map(day => dateBR(day.start)).join(", ")}`,
+      missing > 0 && `\nDatas que ficarão de fora:\n${excludedDates.map(day => dateBR(day.start)).join(", ")}`,
+    ].filter(Boolean).join("\n");
     const warningsSummary = resourceWarnings.length ? `\n\nAvisos de recursos:\n${resourceWarnings.map(item => item.detail).join("\n")}` : "";
-    if (!await ask({ title: "Confirmar reserva", message: explanation + warningsSummary, confirmLabel: `Confirmar ${acceptedDates.length} ${acceptedDates.length === 1 ? "data" : "datas"}` })) return;
+    if (!await ask({ title: replace ? "Trocar de sala" : "Confirmar reserva", message: explanation + warningsSummary,
+      confirmLabel: replace ? "Confirmar troca" : `Confirmar ${acceptedDates.length} ${acceptedDates.length === 1 ? "data" : "datas"}` })) return;
     setConfirming(true);
     setBusy(true);
     setError("");
@@ -276,7 +280,9 @@ export function Bookings({
         roomId: Number(selectedRoom),
         confirmPartial: missing > 0,
         replaceOwnClassBooking: replace,
-        expectedAvailableDates: booking.curricularUnitId != null || booking.curricularCapabilityId != null
+        expectedReplacements: replace ? replaceableDays.map(({ conflicts: [original] }) =>
+          ({ occupationId: original.id, roomId: original.roomId })) : undefined,
+        expectedAvailableDates: replace || booking.curricularUnitId != null || booking.curricularCapabilityId != null
           ? acceptedDates
           : undefined,
       });
@@ -337,27 +343,34 @@ export function Bookings({
   const list = matching.filter((b) => filter === "Todos" || b.status === filter)
     .sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || a.startsAt.localeCompare(b.startsAt));
   const selected = suggestions.find((s) => s.id === Number(selectedRoom));
-  const possiblyAvailable = acceptedDates.length;
   const roomOptions = new Map(data.rooms.map((room) => [room.id, room]));
   const kindOf = (room: Suggestion) => room.kind ?? roomOptions.get(room.id)?.kind ?? "";
   const inventoryOf = (room: Suggestion) => ({ ...roomOptions.get(room.id), ...room, code: roomOptions.get(room.id)?.code,
     resources: room.resources ?? roomOptions.get(room.id)?.resources, computerGroups: room.computerGroups ?? roomOptions.get(room.id)?.computerGroups });
   const fullyCompatible = (room: Suggestion) => room.active !== false && room.compatible && !room.technicalFindings?.some(item => item.status !== "Met");
   const roomKinds = [...new Set(suggestions.map(kindOf).filter(Boolean))];
+  const roomFree = (room: Suggestion) => room.roomFreeOccurrences ?? room.availableOccurrences;
+  const classWarning = admin ? "A turma já tem aula neste horário." : "Sua turma já tem aula neste horário.";
+  function roomStatus(room: Suggestion) {
+    if (room.active === false) return "Sala inativa";
+    if (room.available) return "Livre em todas as datas";
+    if (roomFree(room) === room.totalOccurrences) {
+      const classConflict = booking?.classGroupId != null && room.conflicts.some(c => c.classGroupId === booking.classGroupId);
+      return `Sala livre. ${classConflict ? classWarning : "O instrutor já tem aula neste horário."}`;
+    }
+    if (roomFree(room) > 0) return `Livre em ${roomFree(room)} de ${room.totalOccurrences} datas`;
+    return room.conflicts.some(c => c.roomId === room.id) ? "Sala ocupada nas datas escolhidas" : "Indisponível nas datas escolhidas";
+  }
   const filteredRooms = suggestions.filter(room => matchesRoomInventory(inventoryOf(room), roomSearch) && (!roomType || kindOf(room) === roomType) &&
-    (!onlyFreeRooms || room.availableOccurrences > 0) && (!onlyCompatibleRooms || fullyCompatible(room)))
+    (!onlyFreeRooms || roomFree(room) > 0) && (!onlyCompatibleRooms || fullyCompatible(room)))
     .sort((a, b) => Number(b.active !== false) - Number(a.active !== false) ||
       Number(b.available && fullyCompatible(b)) - Number(a.available && fullyCompatible(a)) ||
-      Number(b.available) - Number(a.available) || Number(b.availableOccurrences > 0) - Number(a.availableOccurrences > 0) ||
+      Number(b.available) - Number(a.available) || Number(roomFree(b) > 0) - Number(roomFree(a) > 0) ||
       Number(fullyCompatible(b)) - Number(fullyCompatible(a)));
   const recommendedRoom = filteredRooms.find(room => room.available && fullyCompatible(room));
   const technicalBlocked = !!selected && !selected.compatible && selected.technicalExceptionAvailable === false;
   const roomWarnings = selected?.technicalFindings?.filter(item => item.status !== "Met") ?? [];
   const detail = data.bookings.find((item) => item.id === detailId);
-  const replaceable = availability?.days.some((day) => booking?.classGroupId != null && !day.calendarReason &&
-    !day.availabilityReason && day.conflicts.length === 1 && day.conflicts[0].teacherId === booking.teacherId &&
-    day.conflicts[0].classGroupId === booking.classGroupId) ?? false;
-  const unavailableDays = availability?.days.filter((day) => !acceptedDates.includes(day.start.slice(0, 10))) ?? [];
   const filterCount = Number(!!teacherFilter) + Number(!!from) + Number(!!until);
   const clearFilters = () => { setFilter("Todos"); setQuery(""); setTeacherFilter(""); setFrom(""); setUntil(""); };
   const fieldGrid = "grid min-w-0 flex-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4";
@@ -525,7 +538,7 @@ export function Bookings({
           </div>
           {suggestions.length > 0 && <RoomPickerSearch search={roomSearch} onSearch={setRoomSearch}
             placeholder="Nome, código, recurso ou software" type={roomType} onType={setRoomType} kinds={roomKinds} extraFilterCount={Number(onlyFreeRooms) + Number(onlyCompatibleRooms)}
-            extraFilters={<><Checkbox label="Com pelo menos uma data disponível" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />
+            extraFilters={<><Checkbox label="Sala livre em pelo menos uma data" checked={onlyFreeRooms} onChange={setOnlyFreeRooms} />
               <Checkbox label="Somente salas compatíveis" checked={onlyCompatibleRooms} onChange={setOnlyCompatibleRooms} /></>} />}
           {error && !selectedRoom && <div className="space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() => void choose(booking)}>Tentar novamente</button></div>}
           {busy && !selectedRoom && <p role="status" className="text-sm text-muted-ink">Consultando disponibilidade…</p>}
@@ -535,8 +548,8 @@ export function Bookings({
               recommended={s.id === recommendedRoom?.id} onSelect={() => void selectRoom(String(s.id))}>
               <RoomChoiceFacts location={[kindOf(s) && roomKind(kindOf(s)), s.location].filter(Boolean).join(" · ")} seats={s.seats}
                 computers={operationalRoomComputers(inventoryOf(s))}
-                free={s.available} partial={s.availableOccurrences > 0}
-                availability={s.available ? "Livre em todas as datas" : s.availableOccurrences > 0 ? `Livre em ${s.availableOccurrences} de ${s.totalOccurrences} datas` : "Indisponível nas datas escolhidas"}
+                free={s.available} partial={roomFree(s) > 0}
+                availability={roomStatus(s)}
                 warning={s.compatible && !s.technicalFindings?.some(item => item.status !== "Met") && s.active !== false ? undefined : roomResourceSummary(s)}
                 resources={roomRequirementLabels(s.technicalFindings ?? [], data.software)}
                 resourceMatches={matchingRoomResources(inventoryOf(s), roomSearch)} />
@@ -549,7 +562,7 @@ export function Bookings({
           </div>}
         </div>
       </Modal>}
-      {booking && selected && <RoomChoiceModal room={selected} onClose={closeRoom}
+      {booking && selected && <RoomChoiceModal room={{ ...selected, code: roomOptions.get(selected.id)?.code }} onClose={closeRoom}
         location={[kindOf(selected) && roomKind(kindOf(selected)), selected.location].filter(Boolean).join(" · ")}
         computers={operationalRoomComputers(inventoryOf(selected))}
         warnings={roomWarnings.length ? roomWarnings.map(item => item.detail) : selected.incompatibility ? [selected.incompatibility] : []}
@@ -559,31 +572,31 @@ export function Bookings({
           {booking.curricularUnitName && <p className="break-words text-muted-ink">{booking.curricularUnitName}</p>}
           <p className="text-muted-ink">{dateBR(booking.startsAt)}{booking.repeatUntil && ` a ${dateBR(booking.repeatUntil)}`} · {booking.startsAt.slice(11, 16)}–{booking.endsAt.slice(11, 16)}{admin && ` · ${teacher(booking.teacherId)}`}</p>
         </>}
-        afterWarnings={<>
-          {replaceable && <Checkbox label={admin ? `Substituir alocações de ${teacher(booking.teacherId)} nesta mesma turma` : "Substituir minhas alocações nesta mesma turma"} checked={replace} onChange={setReplace} />}
-          {replace && <Notice type="info" message="Somente alocações elegíveis deste instrutor e desta turma serão substituídas. As reservas dos demais instrutores serão preservadas." />}
-          {availability && possiblyAvailable === 0 && <p role="status" className="text-sm text-muted-ink">Nenhuma data pode ser confirmada nesta sala. Escolha outra opção ou revise as datas da solicitação.</p>}
-        </>}
         actions={<>
           <button type="button" className="btn-secondary min-h-11" disabled={confirming} onClick={closeRoom}>Escolher outra sala</button>
-          <button type="button" className="btn-primary min-h-11" disabled={busy || confirming || technicalBlocked || !availability || possiblyAvailable === 0} onClick={() => void confirm()}>
-            <Check size={17} aria-hidden="true" />{confirming ? "Reservando…" : `Reservar ${possiblyAvailable} ${possiblyAvailable === 1 ? "data" : "datas"}`}
-          </button>
+          {replaceableDays.length > 0 && <button type="button" className={`${freeDays.length ? "btn-secondary" : "btn-primary"} min-h-11`}
+            disabled={busy || confirming || technicalBlocked} onClick={() => void confirm(true)}>
+            {freeDays.length ? "Reservar e trocar de sala" : "Trocar de sala"}
+          </button>}
+          {(!availability || freeDays.length > 0) && <button type="button" className="btn-primary min-h-11" disabled={busy || confirming || technicalBlocked || !availability} onClick={() => void confirm(false)}>
+            <Check size={17} aria-hidden="true" />{confirming ? "Reservando…" : !availability ? "Reservar" : `Reservar ${freeDays.length} ${freeDays.length === 1 ? "data" : "datas"}`}
+          </button>}
         </>}>
         {error && <div className="space-y-2"><Notice message={error} /><button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() => void selectRoom(selectedRoom)}>Tentar novamente</button></div>}
         {busy && <p role="status" className="text-sm text-muted-ink">Verificando as datas desta sala…</p>}
         {technicalBlocked && <Notice type="info" message="Consulte os detalhes, escolha outro ambiente ou peça ao Admin para atualizar o inventário." />}
         {technicalBlocked && <button type="button" className="btn-secondary" onClick={() => editFromRoomChoice(booking)}>Editar solicitação</button>}
-        {availability && <RoomDateStatus free={acceptedDates.length === availability.total} partial={acceptedDates.length > 0}
-          title={`${acceptedDates.length} de ${availability.total} datas para reservar`}
-          detail={<>{availability.total} {availability.total === 1 ? "data solicitada" : "datas solicitadas"}{unavailableDays.length > 0 && ` · ${unavailableDays.length} ${unavailableDays.length === 1 ? "indisponível" : "indisponíveis"}`}</>}>
-          {unavailableDays.length > 0 && <p className="text-sm text-ink">Apenas {acceptedDates.length} de {availability.total} datas serão reservadas nesta confirmação.</p>}
-          {replace && acceptedDates.length > availability.available && <p className="text-sm text-ink">{acceptedDates.length - availability.available} data(s) incluem a substituição de alocações do instrutor desta turma.</p>}
-          {unavailableDays.length > 0 && <div className="room-choice-warning !block space-y-2"><h4 className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={17} aria-hidden="true" />Datas que ficarão de fora</h4>
-            <ul className="space-y-2 text-sm">{unavailableDays.map((day) => <li key={day.start} className="break-words">{dateTimeBR(day.start)}: {day.calendarReason ? `${day.calendarReason}${day.conflicts.length ? `; Ocupada: ${conflicts(day.conflicts)}` : ""}` : day.availabilityReason || `Ocupada: ${conflicts(day.conflicts)}`}</li>)}</ul>
+        {availability && <RoomDateStatus free={freeDays.length === availability.total} partial={freeDays.length > 0 || replaceableDays.length > 0}
+          title={freeDays.length ? `${freeDays.length} de ${availability.total} datas para reservar` : roomStatus(selected)}
+          detail={<>{availability.total} {availability.total === 1 ? "data solicitada" : "datas solicitadas"}{replaceableDays.length > 0 && ` · ${replaceableDays.length} com troca de sala`}</>}>
+          {unavailableDays.length > 0 && <div className="room-choice-warning !block space-y-2"><h4 className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={17} aria-hidden="true" />
+            {freeDays.length ? "Datas que ficarão de fora" : replaceableDays.length ? "Aulas já marcadas" : "Datas indisponíveis"}</h4>
+            <ul className="space-y-2 text-sm">{unavailableDays.map(day => <li key={day.start} className="break-words">
+              {dateTimeBR(day.start)} — {[day.calendarReason, day.availabilityReason, ...day.conflicts.map(conflictText)].filter(Boolean).join(" ") || "Indisponível"}
+            </li>)}</ul>
           </div>}
           <details className="text-sm"><summary className="min-h-11 cursor-pointer py-3 font-medium text-ink">Ver todas as datas ({availability.total})</summary>
-            <ul className="space-y-2 pt-2 text-muted-ink">{availability.days.map((day) => <li key={day.start}>{dateTimeBR(day.start)} · {acceptedDates.includes(day.start.slice(0, 10)) ? day.available ? "Disponível" : "Substituição de alocação" : "Indisponível"}</li>)}</ul>
+            <ul className="space-y-2 pt-2 text-muted-ink">{availability.days.map(day => <li key={day.start}>{dateTimeBR(day.start)} · {day.available ? "Disponível" : day.canReplace ? "Pode trocar de sala" : "Indisponível"}</li>)}</ul>
           </details>
         </RoomDateStatus>}
       </RoomChoiceModal>}
