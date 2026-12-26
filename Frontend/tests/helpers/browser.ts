@@ -29,7 +29,7 @@ export async function openAdminFixture(fixture = "adminCritical") {
       window.Date = FixtureDate;
     })()</script>` : "";
   const server = await createServer({ configFile: false, cacheDir: join(profile, "vite-cache"),
-    optimizeDeps: { entries: [`tests/fixtures/${fixture}.tsx`] },
+    optimizeDeps: { entries: [`tests/fixtures/${fixture}.tsx`], include: ["react-dom"] },
     server: { host: "127.0.0.1", port: 0, hmr: false },
     plugins: [{ name: "admin-test-fixture", configureServer(vite) {
       vite.middlewares.use("/__admin-test", async (_req, res) => {

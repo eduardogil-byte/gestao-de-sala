@@ -21,7 +21,13 @@ Branch `eduardo-melhorias`, a partir do commit `e766313`. A validação inclui o
 
 O teste simultâneo encontrou uma falha de tratamento de deadlock no SQL Server. A correção passou a reconhecer o conflito mesmo quando encapsulado em uma exceção do Entity Framework. No novo ensaio, uma solicitação foi confirmada (HTTP 200) e a outra recebeu HTTP 409, sem duplicidade no banco.
 
-O backup verificado é `SalaGest_Homologacao_Entrega_e9c5581f.bak`. A restauração efetiva ainda precisa de outro banco isolado autorizado.
+O backup verificado é `SalaGest_Homologacao_Entrega_e9c5581f.bak`.
+
+### Restauração de homologação em 26/12/2026
+
+O histórico do SQL Server confirma a restauração do backup de 22/12/2026 em `SalaGestRestore_Homologacao_Entrega_e9c5581f`. A cópia ficou disponível cerca de 3,3 segundos após o início da restauração. O SQL Server registrou 0,521 segundo para o processamento das páginas.
+
+A cópia está online e passou no `DBCC CHECKDB`. As 37 migrations coincidem com as da origem. A consulta encontrou 36 ambientes, 6 turmas, 3 semestres, 7 reservas, 10 ocupações e 3 planejamentos. Todas as ocupações tinham uma sala correspondente. O banco de origem já tinha 38 ambientes e 12 ocupações na data da conferência.
 
 ### Tempos observados
 
@@ -49,7 +55,7 @@ Resultado da revisão específica: 17 de 17 testes das agendas e 3 de 3 cenário
 ## Pendências para a implantação institucional
 
 - Revisar os testes de interface restantes e repetir os fluxos completos com os perfis de instrutor e admin, em desktop e celular nos temas claro e escuro.
-- Validar a restauração efetiva do backup, além de verificar o tempo de recuperação.
+- Repetir o ensaio de recuperação no ambiente institucional e medir o tempo até a aplicação voltar a atender os usuários.
 - Validar a configuração definitiva de produção, HTTPS, contas de serviço com permissões restritas, provisionamento inicial e health checks no host institucional. O ensaio SQL desta rodada utilizou a API local em desenvolvimento e a identidade integrada do ambiente de teste.
 - Completar os cenários institucionais de empréstimos, remanejamentos, indicadores e importação que constam do [checklist de implantação](checklist.md). A importação fica para a última etapa de usabilidade, conforme decisão anterior.
 - Migrar para uma versão .NET com suporte. A migração do .NET 8 foi adiada por decisão do responsável nesta rodada; o suporte oficial terminou em novembro de 2026.

@@ -47,7 +47,8 @@ test("datas específicas podem ser marcadas, desmarcadas e enviadas sem recorrê
     await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')[1].click()");
     assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length"), 1);
     await evaluate(`${freeDay}.click()`);
-    await waitFor("!document.querySelector('button[type=submit]').disabled");
+    await waitFor("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length === 2 && !document.querySelector('button[type=submit]').disabled");
+    assert.equal(await evaluate("document.querySelector('form').checkValidity()"), true);
     await evaluate("document.querySelector('form').requestSubmit()");
     await waitFor("adminTest.requests.length === 1");
     const payload = await evaluate<{ recurrence: string; repeatUntil: string; weekdaysMask: number; startsAt: string }>("adminTest.requests[0]");

@@ -84,6 +84,7 @@ test("revisão seleciona por grupo, resume detalhes e aprova somente as capacida
       '/api/semester-plans/1/proposals/10/decision?decision=approve', '/api/semester-plans/1/proposals/11/decision?decision=approve'
     ]);
     assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/publish'))"), false);
+    await waitFor("!!document.querySelector('button[aria-controls=planning-filters-panel]:not([disabled])')");
     await evaluate("adminTest.click('Filtros')");
     await waitFor("!!document.querySelector('[aria-label=\"Filtrar situação\"]')");
     await evaluate("adminTest.select('Situação', 'Publicada'); adminTest.click('Concluir')");

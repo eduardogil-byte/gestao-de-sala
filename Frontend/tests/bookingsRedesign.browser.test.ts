@@ -611,13 +611,13 @@ test("Minhas reservas seleciona o semestre atual entre as turmas do instrutor", 
   }));
   try {
     await reset(assignments);
-    await waitFor(`(${select})?.options.length === 2`);
+    await waitFor(`(${select})?.options.length === 2 && (${select}).options[1].value === '3'`);
     assert.deepEqual(await evaluate(`[...(${select}).options].map(o=>o.value)`), ["2", "3"]);
     assert.equal(await evaluate(`(${select}).value`), "2");
     await evaluate("adminTest.select('Semestre','3')");
     assert.equal(await evaluate(`(${select}).value`), "3");
     await reset([]);
-    await waitFor(`(${select})?.options.length === 1`);
+    await waitFor(`(${select})?.options.length === 1 && (${select}).value === '3'`);
     assert.equal(await evaluate(`(${select}).value`), "3");
   } finally { await close(); }
 });
