@@ -4,7 +4,7 @@ Este guia prepara uma instalação futura; não comprova homologação nem defin
 
 ## Arquitetura e pré-requisitos
 
-- Backend: ASP.NET Core 8, projeto `Backend/SalaGest.Api.csproj`, EF Core 8 e SQL Server.
+- Backend: ASP.NET Core 10, projeto `Backend/SalaGest.Api.csproj`, EF Core 10 e SQL Server.
 - Frontend: React, TypeScript e Vite; Node.js 20 ou superior e npm (Node 22 é recomendado no README do frontend).
 - A API usa Identity Bearer. O OpenID Connect institucional continua opcional e desativado por padrão.
 - O frontend envia requisições para caminhos relativos `/api`. Em produção, publique-o na mesma origem da API ou configure um proxy reverso que encaminhe `/api` ao backend e use fallback de SPA para as rotas do React. O endereço `VITE_API_TARGET` configura somente o proxy do servidor de desenvolvimento Vite; não injeta URL de API no build.
@@ -72,7 +72,7 @@ dotnet build Backend/SalaGest.Api.csproj -c Release --no-restore
 dotnet publish Backend/SalaGest.Api.csproj -c Release -o <diretorio-de-publicacao-novo>
 ```
 
-Use diretório novo e aprovado para os artefatos. Revise os arquivos publicados e configure ambiente, connection string, CORS e SSO no host. Não copie appsettings privado, User Secrets, logs ou backups ao pacote. A publicação framework-dependent requer runtime ASP.NET Core 8 no host; a escolha por pacote self-contained depende do sistema operacional e arquitetura institucionais.
+Use diretório novo e aprovado para os artefatos. Revise os arquivos publicados e configure ambiente, connection string, CORS e SSO no host. Não copie appsettings privado, User Secrets, logs ou backups ao pacote. A publicação framework-dependent requer runtime ASP.NET Core 10 no host; a escolha por pacote self-contained depende do sistema operacional e arquitetura institucionais.
 
 ### Frontend
 

@@ -39,7 +39,7 @@ try {
         $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
         [Environment]::SetEnvironmentVariable($name, $values[$name], 'Process')
     }
-    $tool = Join-Path $PSScriptRoot 'bin/Debug/net8.0/SalaGest.Homologacao.dll'
+    $tool = Join-Path $PSScriptRoot 'bin/Debug/net10.0/SalaGest.Homologacao.dll'
     if (-not (Test-Path -LiteralPath $tool)) { throw 'Compile a ferramenta antes. Nenhum build ou restore é implícito no lançamento.' }
     & dotnet $tool check
     if ($LASTEXITCODE -ne 0) { throw 'Homologação bloqueada pela validação. A API não será iniciada.' }
@@ -48,7 +48,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Provisionamento sintético não concluído.' }
     }
     if ($StartApi) {
-        $api = Join-Path $repoRoot 'Backend/bin/Debug/net8.0/SalaGest.Api.dll'
+        $api = Join-Path $repoRoot 'Backend/bin/Debug/net10.0/SalaGest.Api.dll'
         if (-not (Test-Path -LiteralPath $api)) { throw 'Compile a API antes.' }
         # Execute an already-built artifact, without launchSettings or machine User Secrets.
         & dotnet $api --contentRoot (Join-Path $repoRoot 'Backend') --urls 'http://127.0.0.1:5118'

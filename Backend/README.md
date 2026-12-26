@@ -1,6 +1,6 @@
 # Backend do SalaGest
 
-ASP.NET Core 8 Minimal APIs, ASP.NET Core Identity com Bearer Token, EF Core 8 e SQL Server. O projeto é `SalaGest.Api.csproj`; os testes estão em `SalaGest.Backend.Tests/`.
+ASP.NET Core 10 Minimal APIs, ASP.NET Core Identity com Bearer Token, EF Core 10 e SQL Server. O projeto é `SalaGest.Api.csproj`; os testes estão em `SalaGest.Backend.Tests/`.
 
 ## Organização
 

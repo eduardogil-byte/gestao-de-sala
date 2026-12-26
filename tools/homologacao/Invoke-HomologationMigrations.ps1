@@ -16,7 +16,7 @@ $values = @{
 $previous=@{}
 try {
     foreach ($name in $values.Keys) { $previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process'); [Environment]::SetEnvironmentVariable($name,$values[$name],'Process') }
-    $tool=Join-Path $PSScriptRoot 'bin/Debug/net8.0/SalaGest.Homologacao.dll'
+    $tool=Join-Path $PSScriptRoot 'bin/Debug/net10.0/SalaGest.Homologacao.dll'
     Assert-Hml (Test-Path -LiteralPath $tool) 'Compile a ferramenta antes; nenhum build implicito.'
     & dotnet $tool migrate-check
     Assert-Hml ($LASTEXITCODE -eq 0) 'Manutencao bloqueada; nenhuma migration liberada.'

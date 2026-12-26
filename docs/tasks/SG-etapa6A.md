@@ -42,7 +42,7 @@ dotnet restore Backend/SalaGest.Backend.Tests/SalaGest.Backend.Tests.csproj --ig
 dotnet build tools/homologacao/SalaGest.Homologacao.csproj --no-restore
 dotnet build Backend/SalaGest.Api.csproj --no-restore
 dotnet test Backend/SalaGest.Backend.Tests/SalaGest.Backend.Tests.csproj --no-restore
-dotnet tools/homologacao/bin/Debug/net8.0/SalaGest.Homologacao.dll help
+dotnet tools/homologacao/bin/Debug/net10.0/SalaGest.Homologacao.dll help
 ```
 
 Inspeção fixa de metadados, sem aprovar ou alterar o ambiente:
