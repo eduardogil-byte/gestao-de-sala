@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, RefreshCcw, SlidersHorizontal } from "lucide-react";
 import { api } from "../lib/api";
 import { useData } from "../lib/data";
 import { agendaErrorMessage, loadInstructorPeriodAgenda, loadSemesterAgenda, teacherActivities } from "../lib/instructorAgenda";
@@ -14,6 +13,7 @@ import { TimelinePeriodPicker } from "../components/TimelinePeriodPicker";
 import type { AgendaOccupation, User } from "../types";
 import { OnlineLessons } from "../components/OnlineLessons";
 import { OccupationManager } from "../components/OccupationManager";
+import { OccupationHistory } from "../components/AuditHistory";
 import { AdminAllocationManager } from "../components/AdminAllocationManager";
 import { calendarLabels, dayLabels, OccupationCardStatuses } from "../components/OccupationCardStatuses";
 import { loansEnabled } from "../lib/navigation";
@@ -36,7 +36,7 @@ function special(item: AgendaOccupation) {
   return [...new Set(marks.filter((value): value is string => Boolean(value)))].join(" · ");
 }
 
-function OccupationDetails({ item }: { item: AgendaOccupation }) {
+export function OccupationDetails({ item }: { item: AgendaOccupation }) {
   const time = `${item.startsAt.slice(11, 16)}–${item.endsAt.slice(11, 16)}`;
   const summary = [
     ["Turma", item.actualClassGroupName ?? "Não informada"],
@@ -89,15 +89,27 @@ function Activity({ item, onSelect, continuous = false, compact = false, standar
   const room = data.rooms.find((entry) => entry.id === item.roomId);
   const status = item.conflicts.length ? "Conflito" : item.bookingStatus && item.bookingStatus !== "Aprovada" ? statusText(item.bookingStatus) : item.isBorrowed ? "Empréstimo" : occupationStatusNames[item.status] ?? statusText(item.status);
   const confirmed = status === "Confirmada";
+  const startTime = item.startsAt.slice(11, 16);
+  const endTime = item.endsAt.slice(11, 16);
+  const accessibleLabel = [
+    confirmed ? "Ocupação confirmada" : status,
+    `${classGroup?.code ? `${classGroup.code} | ` : ""}${item.actualClassGroupName || classGroup?.name || "Turma não informada"}`,
+    item.roomName || "Ambiente não informado",
+    room?.location,
+    dateBR(item.date),
+    `das ${startTime} às ${endTime}`,
+    item.curricularUnitName?.trim(),
+    item.curricularCapabilityDescription?.trim(),
+  ].filter(Boolean).join(", ");
   if (continuous) return <button type="button" onClick={() => onSelect(item)}
-    aria-label={`Detalhes: ${item.actualClassGroupName}, ${item.roomName}, ${dateBR(item.date)}`}
+    aria-label={`Detalhes: ${accessibleLabel}`}
     className="h-full min-h-11 w-full rounded-control hover:bg-skybrand-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-skybrand-500"><span className="sr-only">Ver detalhes</span></button>;
   return <button type="button" onClick={() => onSelect(item)}
-    aria-label={`Detalhes: ${confirmed ? "Ocupação confirmada" : status}, ${classGroup?.code ? `${classGroup.code} | ` : ""}${item.actualClassGroupName ?? "Turma não informada"}, ${item.roomName}${room?.location ? `, ${room.location}` : ""}, ${dateBR(item.date)}`}
+    aria-label={`Detalhes: ${accessibleLabel}`}
     title={[item.actualClassGroupName ?? classGroup?.name, item.roomName].filter(Boolean).join(" – ")}
     className={`instructor-activity instructor-activity-container block min-h-11 w-full rounded-control border border-l-2 border-line bg-canvas p-2.5 text-left text-sm leading-5 text-ink [overflow-wrap:anywhere] transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${item.conflicts.length ? "border-l-rose-500" : special(item) ? "border-l-amber-500" : "border-l-skybrand-500"}`}>
     <InstructorActivityLabel item={item} classLabel={item.actualClassGroupName || classGroup?.name || classGroup?.code || undefined} />
-    {!compact && <span className="block text-xs text-muted-ink">{item.shiftName || "Turno não identificado"} · {item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span>}
+    {!compact && <span className="block text-xs text-muted-ink">{item.shiftName || "Turno não identificado"} · {startTime}–{endTime}</span>}
     {standardStatuses ? <OccupationCardStatuses item={item} /> : <>
       {!confirmed && <span className="mt-1 inline-block rounded border border-line bg-surface px-1.5 text-xs font-medium">{status}</span>}
       {item.isBorrowed && status !== "Empréstimo" && <span className="block text-xs font-medium">Empréstimo</span>}
@@ -106,11 +118,11 @@ function Activity({ item, onSelect, continuous = false, compact = false, standar
   </button>;
 }
 
-export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: User; onOpenRelated?: (type: "Booking" | "Loan", id: number) => void; onChanged?: () => Promise<void> }) {
-  const { data, loading: catalogLoading, error: catalogError } = useData();
+export function InstructorAgenda({ user, initialTeacherId, onOpenRelated, onChanged }: { user: User; initialTeacherId?: string | null; onOpenRelated?: (type: "Booking" | "Loan", id: number) => void; onChanged?: () => Promise<void> }) {
+  const { data, loading: catalogLoading, error: catalogError, refreshRevision } = useData();
   const admin = user.roles.includes("Admin");
   const [semesterId, setSemesterId] = useState<string | null>(null);
-  const [teacherId, setTeacherId] = useState(admin ? "" : user.id);
+  const [teacherId, setTeacherId] = useState(admin ? initialTeacherId ?? "" : user.id);
   const [view, setView] = useState<TimelineView>("week");
   const semesterView = view === "semester";
   const [shiftId, setShiftId] = useState("");
@@ -134,10 +146,11 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
   const semester = data.semesters.find((s) => String(s.id) === semesterId);
   const today = localDate(new Date());
   const currentSemester = data.semesters.find(entry => entry.startDate <= today && today <= entry.endDate);
+  const chronologicalSemesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id);
   const unfilteredPeriod = !semesterView && semesterId === "" ? period(view, anchor) : null;
   const rangeStart = unfilteredPeriod?.from;
   const rangeEnd = unfilteredPeriod?.to;
-  const queryKey = `${semesterId ?? ""}|${rangeStart ?? ""}|${rangeEnd ?? ""}|${revision}`;
+  const queryKey = `${semesterId ?? ""}|${rangeStart ?? ""}|${rangeEnd ?? ""}|${revision}|${refreshRevision}`;
 
   useEffect(() => {
     if (semesterId !== null || catalogLoading || catalogError) return;
@@ -194,8 +207,8 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
     if (selectedSemester) setAnchor(selectedSemester.startDate);
   }
   function adjacentSemester(direction: number) {
-    const index = data.semesters.findIndex(item => item.id === semester?.id);
-    return data.semesters[index - direction];
+    const index = chronologicalSemesters.findIndex(item => item.id === semester?.id);
+    return chronologicalSemesters[index + direction];
   }
   function navigate(direction: number) {
     if (view === "semester" && semester) {
@@ -257,8 +270,7 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
     setView("month");
   }
   return <>
-    <Title title={admin ? "Agenda dos Instrutores" : "Minha Agenda"}
-      action={admin ? undefined : <button type="button" className="btn-secondary min-h-11 min-w-11 !px-2" aria-label="Atualizar agenda" title="Atualizar agenda" aria-busy={loading} disabled={loading || catalogLoading} onClick={() => setRevision((value) => value + 1)}><RefreshCcw size={18} aria-hidden="true" className={loading ? "animate-spin" : ""} /></button>} />
+    <Title title={admin ? "Agenda dos Instrutores" : "Minha Agenda"} />
     {moveSuccess && <div className="mb-4"><Notice type="success" message={moveSuccess} onClose={() => setMoveSuccess("")} /></div>}
     <Card className="relative p-3 sm:p-4 mb-4 space-y-3">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -277,32 +289,12 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
           </div>
         </div>
       </div>
-      {admin && !semesterView ? <div role="group" aria-label="Filtros" className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-        <div className="col-span-2 min-w-0 sm:col-span-1">{instructorFilter}</div>
+      <div role="group" aria-label="Filtros" className={`grid items-start gap-3 ${admin && !semesterView ? "sm:grid-cols-3" : admin || !semesterView ? "sm:grid-cols-2" : "sm:w-fit"}`}>
+        {admin && instructorFilter}
+        {!admin && !semesterView && semesterFilter}
         {shiftFilter}
-        <details className="group pt-[1.625rem]" onToggle={event => {
-          if (event.currentTarget.open) event.currentTarget.querySelector("select")?.focus();
-        }} onBlur={event => {
-          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-        }} onKeyDown={event => {
-          if (event.key === "Escape" && event.currentTarget.open) {
-            event.stopPropagation();
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector("summary")?.focus();
-          }
-        }}>
-          <summary className="btn-secondary w-full cursor-pointer list-none sm:w-auto [&::-webkit-details-marker]:hidden">
-            <SlidersHorizontal size={17} aria-hidden="true" />Mais filtros
-            <ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" />
-          </summary>
-          <div className="absolute right-3 z-20 mt-2 w-[calc(100%-1.5rem)] rounded-panel border border-line bg-surface p-3 shadow-soft sm:w-72">
-            {semesterFilter}
-          </div>
-        </details>
-      </div> : <div role="group" aria-label="Filtros" className={`grid items-start gap-3 ${admin || !semesterView ? "sm:grid-cols-2" : "sm:w-fit"}`}>
-        {admin ? instructorFilter : !semesterView && semesterFilter}
-        {shiftFilter}
-      </div>}
+        {admin && !semesterView && semesterFilter}
+      </div>
     </Card>
     {catalogError && <Notice message={"Não foi possível carregar os cadastros: " + catalogError} />}
     {!catalogLoading && !catalogError && !semester && semesterView && <Notice message="Selecione um semestre cadastrado para consultar a agenda." />}
@@ -332,6 +324,7 @@ export function InstructorAgenda({ user, onOpenRelated, onChanged }: { user: Use
     }}>
       {!managing ? <>
         <OccupationDetails item={selected} />
+        {(admin || selected.originalTeacherId === user.id) && <OccupationHistory id={selected.id} />}
         <div className="mt-5 flex flex-wrap gap-2">{activityActions}</div>
       </> : admin ? <AdminAllocationManager key={selected.id} item={selected} busy={moveBusy} onBusyChange={setMoveBusy}
         actions={relatedActions} onBack={() => setManaging(false)} onSaved={allocationSaved} />

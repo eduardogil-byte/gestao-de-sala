@@ -55,7 +55,7 @@ public static partial class ApiEndpoints
         {
             if (!options.Value.Enabled) return Results.NotFound();
             if (string.IsNullOrWhiteSpace(input.Ticket) || !tickets.TryConsume(input.Ticket, forLink: true, out var userId))
-                return Results.BadRequest(new ApiError("A solicitação de vinculação expirou. Inicie novamente pela sua conta do SalaGest."));
+                return Results.BadRequest(new ApiError("A solicitação de vinculação expirou. Inicie novamente pela sua conta do ConectaSENAI."));
             var properties = new AuthenticationProperties { RedirectUri = "/api/auth/institutional/callback" };
             properties.Items[FlowProperty] = "link";
             properties.Items[UserProperty] = userId;

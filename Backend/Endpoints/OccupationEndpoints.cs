@@ -29,7 +29,8 @@ public static partial class ApiEndpoints
         {
             var occ = await db.Occupations.FindAsync(id);
             if (occ is null) return Results.NotFound();
-            if (occ.TeacherId != UserId(current) && !current.IsInRole("Admin")) return Results.Forbid();
+            if (occ.TeacherId != UserId(current) && !current.IsInRole("Admin"))
+                return Results.Forbid();
             var changes = await db.OccupationChanges.AsNoTracking()
                 .Where(c => c.RoomOccupationId == id).OrderByDescending(c => c.Id).ToListAsync();
             var latest = changes.FirstOrDefault();
@@ -40,6 +41,7 @@ public static partial class ApiEndpoints
                 .Select(u => new { u.Id, u.DisplayName }).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
             return Results.Ok(changes.Select(c => new { c.Id, c.RoomOccupationId, c.ChangedById,
                 ActorName = names.GetValueOrDefault(c.ChangedById, "Usuário"), c.Action, c.Details,
+                c.FromRoomId, c.FromStartsAt, c.FromEndsAt, c.ToRoomId, c.ToStartsAt, c.ToEndsAt,
                 CanUndo = current.IsInRole("Admin") && occ.CancelledAtUtc is null &&
                     c.Id == reference?.Id && c.FromRoomId is not null &&
                     (latest?.Action is "Remanejada" or "Refeita") &&
@@ -168,6 +170,12 @@ public static partial class ApiEndpoints
             var actorIds = items.Select(n => n.ActorId).Distinct().ToArray();
             var names = await db.Users.AsNoTracking().Where(u => actorIds.Contains(u.Id))
                 .Select(u => new { u.Id, u.DisplayName }).ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+            var proposalIds = items.Where(n => n.RelatedType == "PlanProposal" && n.RelatedId != null).Select(n => n.RelatedId!.Value).Distinct().ToArray();
+            var proposalSemesters = await db.PlanProposals.AsNoTracking().Where(p => proposalIds.Contains(p.Id))
+                .Select(p => new { p.Id, p.SemesterPlan.SemesterId }).ToDictionaryAsync(p => p.Id, p => p.SemesterId);
+            var planIds = items.Where(n => n.RelatedType == "PlanReview" && n.RelatedId != null).Select(n => n.RelatedId!.Value).Distinct().ToArray();
+            var planSemesters = await db.SemesterPlans.AsNoTracking().Where(p => planIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.SemesterId);
             return Results.Ok(items.Select(n => new
             {
                 n.Id,
@@ -178,6 +186,9 @@ public static partial class ApiEndpoints
                 n.Subject,
                 n.RelatedType,
                 n.RelatedId,
+                RelatedSemesterId = n.RelatedType == "PlanProposal" && n.RelatedId is int proposalId &&
+                    proposalSemesters.TryGetValue(proposalId, out var semesterId) ? (int?)semesterId :
+                    n.RelatedType == "PlanReview" && n.RelatedId is int planId && planSemesters.TryGetValue(planId, out var reviewSemester) ? reviewSemester : null,
                 CreatedAtUtc = DateTime.SpecifyKind(n.CreatedAtUtc, DateTimeKind.Utc),
                 ReadAtUtc = n.ReadAtUtc is DateTime read
                     ? DateTime.SpecifyKind(read, DateTimeKind.Utc) : (DateTime?)null
@@ -263,11 +274,36 @@ public static partial class ApiEndpoints
             });
         }).RequireAuthorization();
     }
+    private static async Task<List<TransferRoomOption>> PedagogicalTransferOptions(AppDbContext db,
+        RoomOccupation occupation, List<Room> rooms)
+    {
+        var assessed = await AssessMoves(db, occupation, DateOnly.FromDateTime(occupation.StartsAt), 0,
+            rooms.Select(room => (room.Id, (Room?)room)).ToList(), includeOccupantDetails: false, roomOnly: true);
+        return assessed.Select((item, index) =>
+        {
+            var room = rooms[index];
+            var preview = item.Preview;
+            var compatible = preview.Allowed && preview.TechnicalReasons.Count == 0;
+            return new TransferRoomOption
+            {
+                Id = room.Id, Name = room.Name, Location = room.Location, Purpose = room.Purpose,
+                Kind = room.Kind, Seats = room.Seats, Computers = room.ComputerGroups.Sum(g => g.Quantity),
+                Available = item.Available, Compatible = compatible, Score = compatible ? 1 : 0,
+                TechnicalExceptionAvailable = preview.Allowed && !compatible,
+                TechnicalReasons = preview.TechnicalReasons.ToArray(), Blocks = preview.Blocks.ToArray(),
+                TechnicalClassification = preview.TechnicalClassification, TechnicalFindings = preview.TechnicalFindings,
+                Incompatibility = preview.Blocks.FirstOrDefault() ?? preview.TechnicalReasons.FirstOrDefault()
+            };
+        }).OrderByDescending(x => x.Compatible).ThenByDescending(x => x.Available).ToList();
+    }
+
     private static async Task<IResult> GetTransferRoomOptions(int id, ClaimsPrincipal current, AppDbContext db)
     {
             var occ = await db.Occupations.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id && o.CancelledAtUtc == null);
             if (occ is null) return Results.NotFound();
             if (occ.TeacherId != UserId(current) && !current.IsInRole("Admin")) return Results.Forbid();
+            if (occ.PlanProposalId is not null || occ.BookingRequestId is not null && occ.ClassGroupId is not null)
+                return Results.Ok(await PedagogicalTransferOptions(db, occ, await AllRooms(db)));
             RoomNeed need;
             if (occ.BookingRequestId is int bookingId)
             {
@@ -307,7 +343,8 @@ public static partial class ApiEndpoints
                         Id = candidate.Id, Name = candidate.Name, Location = candidate.Location, Purpose = candidate.Purpose,
                         Kind = candidate.Kind, Seats = candidate.Seats,
                         Computers = candidate.ComputerGroups.Sum(g => g.Quantity),
-                        Compatible = compatible,
+                        Compatible = compatible, TechnicalClassification = evaluation.Classification,
+                        TechnicalFindings = evaluation.Findings,
                         TechnicalExceptionAvailable = !compatible && BookingTechnicalException.Pedagogical(null, candidate, evaluation) is not null,
                         TechnicalReasons = compatible ? [] : BookingTechnicalException.Pedagogical(null, candidate, evaluation) ?? [],
                         Incompatibility = compatible ? null :
@@ -366,12 +403,19 @@ public static partial class ApiEndpoints
             var room = (await AllRooms(db)).FirstOrDefault(r => r.Id == input.RoomId);
             if (room is null) return Results.NotFound();
             if (!room.Active) return Error("Sala inativa");
-            RoomNeed need;
-            if (occ.BookingRequestId is int bookingId)
+            string[]? technicalReasons;
+            if (occ.PlanProposalId is not null || occ.BookingRequestId is not null && occ.ClassGroupId is not null)
+            {
+                var option = (await PedagogicalTransferOptions(db, occ, [room]))[0];
+                if (!option.Compatible && !option.TechnicalExceptionAvailable)
+                    return Results.Conflict(new ApiError(option.Incompatibility ?? "Sala indisponível"));
+                technicalReasons = option.TechnicalReasons;
+            }
+            else if (occ.BookingRequestId is int bookingId)
             {
                 var booking = await db.Bookings.Include(b => b.Software).FirstOrDefaultAsync(b => b.Id == bookingId);
                 if (booking is null) return Error("Reserva de origem não encontrada");
-                need = Need(booking);
+                technicalReasons = BookingTechnicalException.Common(room, Need(booking), DateOnly.FromDateTime(occ.StartsAt));
             }
             else if (occ.WeeklyClassId is int weeklyId)
             {
@@ -379,7 +423,7 @@ public static partial class ApiEndpoints
                     .ThenInclude(a => a.ClassGroup).Include(w => w.Assignment)
                     .ThenInclude(a => a.Software).FirstOrDefaultAsync(w => w.Id == weeklyId);
                 if (weekly is null) return Error("Atribuição original não encontrada");
-                need = Need(weekly.Assignment);
+                technicalReasons = BookingTechnicalException.Common(room, Need(weekly.Assignment), DateOnly.FromDateTime(occ.StartsAt));
             }
             else if (occ.ScheduleUnitMeetingId is int meetingId)
             {
@@ -421,10 +465,10 @@ public static partial class ApiEndpoints
             {
                 var count = occ.ClassGroupId is int classId
                     ? await db.Classes.Where(c => c.Id == classId).Select(c => c.Students).FirstOrDefaultAsync() : 1;
-                need = new RoomNeed(Math.Max(1, count), false, false, false,
+                var need = new RoomNeed(Math.Max(1, count), false, false, false,
                     HardwareTier.Basico, Array.Empty<int>(), 0, false);
+                technicalReasons = BookingTechnicalException.Common(room, need, DateOnly.FromDateTime(occ.StartsAt));
             }
-            var technicalReasons = BookingTechnicalException.Common(room, need, DateOnly.FromDateTime(occ.StartsAt));
             if (technicalReasons is null) return Error("Sala substituta inadequada");
             if (!TransferWarningsAccepted(input, technicalReasons))
                 return Results.Conflict(new { Error = "Confira e aceite os avisos técnicos atuais.", TechnicalReasons = technicalReasons });

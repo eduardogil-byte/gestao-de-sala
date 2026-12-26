@@ -4,7 +4,7 @@ Este é um **plano de execução futura**, não um registro de instalação conc
 
 ## Infraestrutura e decisões antes de instalar
 
-**Confirmado pelo código:** backend ASP.NET Core 8/EF Core 8/SQL Server, frontend React/TypeScript/Vite, autenticação local Identity Bearer, OIDC opcional, API `/api`, build estático e ferramentas PowerShell em `tools/homologacao/` e `tools/backup/`. Para build, usar .NET SDK 8 e Node.js 20+ com npm; para execução framework-dependent do backend, runtime ASP.NET Core 8. O banco precisa suportar as migrations EF Core existentes e a identidade da aplicação deve ter permissões mínimas necessárias.
+**Confirmado pelo código:** backend ASP.NET Core 10/EF Core 10/SQL Server, frontend React/TypeScript/Vite, autenticação local Identity Bearer, OIDC opcional, API `/api`, build estático e ferramentas PowerShell em `tools/homologacao/` e `tools/backup/`. Para build, usar .NET SDK 10 e Node.js 20+ com npm; para execução framework-dependent do backend, runtime ASP.NET Core 10. O banco precisa suportar as migrations EF Core existentes e a identidade da aplicação deve ter permissões mínimas necessárias.
 
 **A dimensionar pela instituição:** CPU, RAM, disco/IOPS, quantidade de usuários simultâneos, armazenamento de backups, RPO/RTO, disponibilidade, SO/host (IIS ou serviço atrás de proxy), DNS, portas, firewall, certificado, versão/edição do SQL Server e política de atualização. Não há benchmark que justifique números mínimos de hardware. O requisito RNF-01 (60 ambientes/1.000 blocos) deve ser medido em infraestrutura representativa.
 

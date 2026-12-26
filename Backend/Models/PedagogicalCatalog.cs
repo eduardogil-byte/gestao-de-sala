@@ -68,6 +68,7 @@ public sealed class CapabilityEnvironmentRequirement
     public RoomKind? RoomKind { get; set; }
     public bool RequiresProjector { get; set; }
     public int? RequiredComputers { get; set; }
+    public int? StudentsPerComputer { get; set; }
     public int? MinRamGb { get; set; }
     public bool ComputersCritical { get; set; }
     public List<CapabilityResourceRequirement> Resources { get; set; } = new();

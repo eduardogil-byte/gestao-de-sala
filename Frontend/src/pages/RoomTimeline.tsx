@@ -12,7 +12,7 @@ import { useData } from "../lib/data";
 import { agendaPath, datesBetween, indexOccupations, isAgendaOccupation, movePeriod, period, summarize, weekStart, type TimelineView } from "../lib/roomTimeline";
 import { dateBR, localDate, nextDate, resultMessage } from "../lib/utils";
 import { Busy, Card, Field, Modal, Notice, Title } from "../components/UI";
-import { AuditHistory } from "../components/AuditHistory";
+import { OccupationHistory } from "../components/AuditHistory";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { isSemesterIndicators, type SemesterIndicators } from "../lib/occupancyIndicators";
 import type { AgendaOccupation, OccupationMovePreview, User } from "../types";
@@ -59,17 +59,17 @@ function OccupationButton({ item, onSelect, classLabel, continuous = false }: {
   </button>;
 }
 
-export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; initialFilter?: { semesterId: number; roomId: number; anchor: string; shiftId?: number } | null; contextRef?: React.MutableRefObject<TimelineContext | null> }) {
-  const { data, error: catalogError } = useData();
+export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; initialFilter?: { semesterId: number; roomId?: number; classGroupId?: number; anchor: string; shiftId?: number } | null; contextRef?: React.MutableRefObject<TimelineContext | null> }) {
+  const { data, error: catalogError, refreshRevision } = useData();
   const admin = user.roles.includes("Admin");
   const [savedContext] = useState(() => contextRef?.current);
   const [view, setView] = useState<TimelineView>(savedContext?.view ?? (initialFilter?.shiftId ? "month" : initialFilter ? "semester" : "week"));
   const [anchor, setAnchor] = useState(savedContext?.anchor ?? initialFilter?.anchor ?? localDate(new Date()));
   const [semesterId, setSemesterId] = useState(savedContext?.semesterId ?? (initialFilter ? String(initialFilter.semesterId) : ""));
-  const [roomId, setRoomId] = useState(savedContext?.roomId ?? (initialFilter ? String(initialFilter.roomId) : ""));
+  const [roomId, setRoomId] = useState(savedContext?.roomId ?? (initialFilter?.roomId != null ? String(initialFilter.roomId) : ""));
   const [roomKind, setRoomKind] = useState(savedContext?.roomKind ?? "");
   const [teacherId, setTeacherId] = useState(savedContext?.teacherId ?? "");
-  const [classGroupId, setClassGroupId] = useState(savedContext?.classGroupId ?? "");
+  const [classGroupId, setClassGroupId] = useState(savedContext?.classGroupId ?? (initialFilter?.classGroupId != null ? String(initialFilter.classGroupId) : ""));
   const [shiftId, setShiftId] = useState(savedContext?.shiftId ?? (initialFilter?.shiftId ? String(initialFilter.shiftId) : ""));
   const [kind, setKind] = useState(savedContext?.kind ?? "");
   const [filterNotice, setFilterNotice] = useState("");
@@ -119,14 +119,14 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
   const classOptions = admin ? data.classes : data.classes.filter((c) => data.assignments.some((a) => a.classGroupId === c.id && a.teacherId === user.id));
   const query = range && (view !== "semester" || datesBetween(range.from, range.to).length <= 371)
     ? agendaPath(range, { semesterId, roomId, teacherId: admin ? teacherId : "", classGroupId, shiftId, kind }) : "";
-  const queryKey = `${query}|${revision}`;
+  const queryKey = `${query}|${revision}|${refreshRevision}`;
   const indicatorCandidates = range ? data.semesters.filter(s => s.startDate <= range.from && s.endDate >= nextDate(range.to, -1)) : [];
   const indicatorSemester = semester ?? (indicatorCandidates.length === 1 ? indicatorCandidates[0] : undefined);
   const indicatorParams = new URLSearchParams(range ? { from: range.from, to: nextDate(range.to, -1) } : {});
   if (roomId) indicatorParams.set("roomId", roomId);
   if (shiftId) indicatorParams.set("shiftId", shiftId);
   const indicatorQuery = admin && range && indicatorSemester && query ? `/occupancy-indicators/semesters/${indicatorSemester.id}?${indicatorParams}` : "";
-  const indicatorKey = `${indicatorQuery}|${revision}`;
+  const indicatorKey = `${indicatorQuery}|${revision}|${refreshRevision}`;
   useEffect(() => {
     if (!indicatorQuery) return;
     let current = true;
@@ -138,7 +138,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       if (current) setIndicatorState({ key: indicatorKey, report });
     }).catch(reason => { if (current) setIndicatorState({ key: indicatorKey, error: resultMessage(reason) }); });
     return () => { current = false; };
-  }, [indicatorQuery, revision]);
+  }, [indicatorKey]);
 
   useEffect(() => {
     let current = true;
@@ -163,7 +163,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       setError(message);
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [query, revision]);
+  }, [queryKey]);
 
   useEffect(() => {
     if (!items || loading || restoredScroll.current) return;
@@ -193,7 +193,8 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
       new Date(`${monthStart}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
   const detailDate = range && selectedDay >= range.from && selectedDay < range.to ? selectedDay :
     range && anchor >= range.from && anchor < range.to ? anchor : range?.from ?? "";
-  const semesterIndex = data.semesters.findIndex(s => String(s.id) === semesterId);
+  const chronologicalSemesters = [...data.semesters].sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id);
+  const semesterIndex = chronologicalSemesters.findIndex(s => String(s.id) === semesterId);
 
   function selectSemester(value: string) {
     setFilterNotice("");
@@ -208,8 +209,7 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
 
   function navigate(direction: number) {
     if (view === "semester") {
-      const index = data.semesters.findIndex((s) => String(s.id) === semesterId);
-      const next = data.semesters[index - direction];
+      const next = chronologicalSemesters[semesterIndex + direction];
       if (next) selectSemester(String(next.id));
     } else goToDate(movePeriod(view, anchor, direction));
   }
@@ -284,11 +284,15 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
         expectedRoomId: reversalPreview.origin.roomId,
         expectedStartsAt: reversalPreview.origin.startsAt,
         expectedEndsAt: reversalPreview.origin.endsAt,
+        acceptedTechnicalReasons: reversalPreview.technicalReasons ?? [],
       });
       setMoveSuccess(reversal.action === "undo" ? "Movimentação desfeita." : "Movimentação refeita.");
       setReversal(null);
       setRevision((value) => value + 1);
-    } catch (reason) { setReversalError(resultMessage(reason)); }
+    } catch (reason) {
+      setReversalPreview(null);
+      setReversalError(resultMessage(reason));
+    }
     finally { setReversalBusy(false); }
   }
   const semesterFilter = (
@@ -320,11 +324,11 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
           {{ week: "Semana", month: "Mês", semester: "Semestre" }[choice]}
         </button>)}</div>
         <div className={`flex min-w-0 items-center gap-1 md:min-w-[20rem] ${view === "semester" ? "" : "rounded-control border border-line bg-surface p-1"}`} aria-label="Navegação entre períodos">
-          <button type="button" className="btn-quiet shrink-0" disabled={view === "semester" && !data.semesters[semesterIndex + 1]} onClick={() => navigate(-1)} aria-label="Período anterior">‹</button>
+          <button type="button" className="btn-quiet shrink-0" disabled={view === "semester" && !chronologicalSemesters[semesterIndex - 1]} onClick={() => navigate(-1)} aria-label="Período anterior">‹</button>
           {view === "semester" ? <select className="field min-w-0 flex-1" aria-label="Selecionar semestre" value={semesterId} onChange={event => selectSemester(event.target.value)}>
             <option value="" disabled>Selecione um semestre</option>{data.semesters.map(semester => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
           </select> : <TimelinePeriodPicker view={view} anchor={anchor} semesterId={semesterId} semesters={data.semesters} label={periodName} onDate={goToDate} onSemester={selectSemester} />}
-          <button type="button" className="btn-quiet shrink-0" disabled={view === "semester" && !data.semesters[semesterIndex - 1]} onClick={() => navigate(1)} aria-label="Próximo período">›</button>
+          <button type="button" className="btn-quiet shrink-0" disabled={view === "semester" && !chronologicalSemesters[semesterIndex + 1]} onClick={() => navigate(1)} aria-label="Próximo período">›</button>
         </div>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] [&>label]:min-w-0 [&>label:first-child]:col-span-2 sm:[&>label:first-child]:col-span-1">
@@ -414,20 +418,20 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
           ["Ambiente", selected.roomName], ["Data", dateBR(selected.date)],
           ["Turno", selected.shiftName ?? `${selected.startsAt.slice(11, 16)}–${selected.endsAt.slice(11, 16)} (sem turno correspondente)`],
           ["Horário", `${selected.startsAt.slice(11, 16)}–${selected.endsAt.slice(11, 16)}`],
-          ["Instrutor efetivo", selected.actualTeacherName ?? "Não informado ou não autorizado"], ["Turma", selected.actualClassGroupName ?? "Não informada ou não autorizada"],
+          ["Instrutor efetivo", selected.actualTeacherName ?? "Não informado"], ["Turma", selected.actualClassGroupName ?? "Não informada"],
         ] as [string, string][]).map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-ink">{label}</dt><dd className="font-semibold text-ink [overflow-wrap:anywhere]">{value}</dd></div>)}
       </dl>
       {selected.conflicts.length > 0 && <p className="mt-3 text-sm font-semibold text-ink" role="status">Conflitos: {selected.conflicts.map(reason => conflictLabels[reason] ?? "Inconsistência sinalizada").join(", ")}</p>}
       <details className="mt-4"><summary className="cursor-pointer py-3 font-semibold text-ink">Dados pedagógicos e situação</summary><dl className="grid sm:grid-cols-2 gap-3 text-sm">
       {([[
-        "Curso", selected.courseName ?? "Não vinculado ou não autorizado"], ["UC", selected.curricularUnitName ?? "Não vinculada ou não autorizada"],
-        ["Capacidade", selected.curricularCapabilityDescription ?? "Não vinculada ou não autorizada"], ["Situação", selected.bookingStatus ?? ({ Confirmed: "Confirmada", Blocked: "Bloqueada" }[selected.status] ?? "Não informada")],
+        "Curso", selected.courseName ?? "Não vinculado"], ["UC", selected.curricularUnitName ?? "Não vinculada"],
+        ["Capacidade", selected.curricularCapabilityDescription ?? "Não vinculada"], ["Situação", selected.bookingStatus ?? ({ Confirmed: "Confirmada", Blocked: "Bloqueada" }[selected.status] ?? "Não informada")],
         ["Origem", sourceLabels[selected.source] ?? "Não informada"], ["Dia letivo", dayLabels[selected.dayStatus ?? ""] ?? "Não informado"],
         ["Calendário", selected.calendarKind ? calendarLabels[selected.calendarKind] ?? "Dia especial" : "Não informado"],
-        ["Motivo do calendário", selected.calendarReason ?? "Não informado"],
-        ["Conflitos", selected.conflicts.length ? selected.conflicts.map((reason) => conflictLabels[reason] ?? "Inconsistência sinalizada").join(", ") : "Nenhum sinalizado"]
+        ["Motivo do calendário", selected.calendarReason ?? "Não informado"]
       ] as [string, string][]).map(([label, value]) => <div key={label} className="min-w-0"><dt className="font-semibold text-muted-ink">{label}</dt><dd className="text-ink [overflow-wrap:anywhere]">{value}</dd></div>)}</dl></details>
-      {(admin || selected.originalTeacherId === user.id) && <details className="mt-4 border-t border-line pt-2"><summary className="cursor-pointer py-3 font-semibold text-ink">Histórico de alterações</summary><AuditHistory type="Occupation" id={selected.id} onReverse={admin ? (changeId, action) => void beginReversal(selected, changeId, action) : undefined} /></details>}
+      {(admin || selected.originalTeacherId === user.id) && <OccupationHistory id={selected.id}
+        onReverse={admin ? (changeId, action) => void beginReversal(selected, changeId, action) : undefined} />}
       {admin && selected.kind !== "Bloqueio" && <div className="mt-5 flex flex-wrap gap-2">
         <button ref={manageButtonRef} type="button" className="btn-primary" onClick={() => { setMoveSuccess(""); setManaging(true); }}>Gerenciar alocação</button>
       </div>}
@@ -443,12 +447,16 @@ export function RoomTimeline({ user, initialFilter, contextRef }: { user: User; 
           <p>Destino: {reversalPreview.destination.roomName} · {dateBR(reversalPreview.destination.date)} · {reversalPreview.destination.shiftName}</p>
           <p>{reversalPreview.allowed ? "Movimentação permitida" : "Movimentação impedida"}</p>
           {reversalPreview.blocks.map((block) => <p key={block} className="text-rose-700">{block}</p>)}
+          {reversalPreview.technicalReasons?.length ? <div className="rounded-panel border border-line bg-canvas p-3 text-ink">
+            <strong>Avisos do ambiente de destino</strong>
+            <ul className="list-disc pl-5">{reversalPreview.technicalReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+          </div> : null}
           {reversalPreview.warnings.map((warning) => <p key={warning} className="text-amber-800">{warning}</p>)}
         </>}
         <div className="flex gap-2 justify-end">
           <button type="button" className="btn-secondary" disabled={reversalBusy} onClick={() => setReversal(null)}>Cancelar</button>
           <button type="button" className="btn-primary" disabled={reversalBusy || !reversalPreview?.allowed} onClick={() => void confirmReversal()}>
-            {reversal.action === "undo" ? "Confirmar desfazer" : "Confirmar refazer"}
+            {reversalPreview?.technicalReasons?.length ? "Aceitar avisos e " : "Confirmar "}{reversal.action === "undo" ? "desfazer" : "refazer"}
           </button>
         </div>
       </div>

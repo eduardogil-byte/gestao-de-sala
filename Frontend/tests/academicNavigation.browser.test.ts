@@ -8,7 +8,7 @@ test("Turmas e Semestres usam listas, modais e atribuição contextual", { skip:
     await evaluate("adminTest.reset('academic')");
     await waitFor("!!document.querySelector('[role=tab]')");
     assert.equal(await evaluate("document.querySelector('[role=tab][aria-selected=true]').textContent"), 'Turmas');
-    assert.equal(await evaluate("document.querySelector('details').open"), false);
+    assert.equal(await evaluate("document.querySelector('#academic-panel-semesters').hidden"), true);
     await evaluate(`adminTest.catalog['/api/classes'] = [{id: 7, semesterId: 1, name: 'Turma teste', code: 'T01', students: 20, shiftId: 1, courseId: 1, courseModuleId: 2}];
       adminTest.catalog['/api/classes/7/units'] = {legacyWithoutModule: false, presentialHours: 8, eadHours: 0, unitsWithoutHours: 0, units: [{curricularUnitId: 3, code: 'UC', name: 'UC teste', plannedHours: 8, deliveryMode: 'Presencial', teacherId: null, resources: [{resourceCatalogItemId: 1, name: 'Projetor', quantity: 1}]}]};
       adminTest.catalog['/api/classes/7/units/3/eligible-teachers'] = [{teacherId: 't0', displayName: 'Docente 0'}]; adminTest.click('Atualizar dados')`);

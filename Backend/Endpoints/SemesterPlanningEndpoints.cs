@@ -24,10 +24,12 @@ public static partial class ApiEndpoints
         bool IsOnline = false, decimal? Hours = null);
     private sealed record PublicationWorkload(int ClassGroupId, string ClassName, int CurricularUnitId,
         string UnitName, decimal PublishedHours, decimal ExpectedHours);
+    private sealed record PublicationTechnicalWarning(int ProposalId, IReadOnlyList<string> Reasons);
     private sealed record PlanPreview(bool Allowed, int Revision, int ProposalCount, int Approved,
         int ToCreate, int Existing, IReadOnlyList<string> Blocks,
         IReadOnlyList<string> Warnings, IReadOnlyList<PlanCheck> Checks, string Signature, int OnlineMeetings,
-        IReadOnlyList<string> TechnicalReasons, IReadOnlyList<PublicationWorkload> WorkloadWarnings);
+        IReadOnlyList<string> TechnicalReasons, IReadOnlyList<PublicationWorkload> WorkloadWarnings,
+        IReadOnlyList<PublicationTechnicalWarning> TechnicalWarnings);
 
     private static void MapSemesterPlanning(IEndpointRouteBuilder app)
     {
@@ -41,11 +43,13 @@ public static partial class ApiEndpoints
             return Results.Ok(await db.SemesterPlans.AsNoTracking()
                 .Where(p => semesterId == null || p.SemesterId == semesterId)
                 .Where(p => admin || p.Proposals.Any(x => x.Assignment.TeacherId == me) ||
+                    db.PlanningDrafts.Any(d => d.SemesterPlanId == p.Id && d.OwnerId == me) ||
                     db.Assignments.Any(a => a.TeacherId == me &&
                         a.ClassGroup.SemesterId == p.SemesterId && a.EndedAtUtc == null))
                 .Select(p => new { p.Id, p.SemesterId, p.Published, p.Revision, p.CreatedAtUtc,
                     p.PublishedAtUtc, ProposalCount = admin ? p.Proposals.Count(x =>
-                        x.Status != PlanProposalStatus.Rascunho || x.CreatedById == me || x.Assignment.TeacherId == me) :
+                        x.Status != PlanProposalStatus.Rascunho || x.CreatedById == me || x.Assignment.TeacherId == me ||
+                        x.CatalogRequestStatus != CapabilityCatalogRequestStatus.None) :
                         p.Proposals.Count(x => x.Assignment.TeacherId == me) }).ToListAsync());
         });
         api.MapPost("/{semesterId:int}", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
@@ -77,20 +81,24 @@ public static partial class ApiEndpoints
             var admin = current.IsInRole("Admin");
             var me = UserId(current);
             if (!admin && !plan.Proposals.Any(p => p.Assignment.TeacherId == me) &&
+                !await db.PlanningDrafts.AnyAsync(d => d.SemesterPlanId == id && d.OwnerId == me) &&
                 !await db.Assignments.AnyAsync(a => a.TeacherId == me &&
                     a.ClassGroup.SemesterId == plan.SemesterId && a.EndedAtUtc == null)) return Results.Forbid();
-            return Results.Ok(new { plan.Id, plan.SemesterId, plan.Published, plan.Revision,
+            return Results.Ok(new { plan.Id, plan.SemesterId, plan.Published, plan.Revision, Drafts = await PersonalPlanningDrafts(db, id, me),
                 plan.PublishedAtUtc, Proposals = plan.Proposals
                     .Where(p => p.Assignment.TeacherId == me ||
-                        (admin && (p.Status != PlanProposalStatus.Rascunho || p.CreatedById == me)))
+                        (admin && (p.Status != PlanProposalStatus.Rascunho || p.CreatedById == me ||
+                            p.CatalogRequestStatus != CapabilityCatalogRequestStatus.None)))
                     .OrderBy(p => p.Id).Select(p => new { p.Id, p.AssignmentId,
                         p.Assignment.TeacherId, p.Assignment.ClassGroupId, p.Assignment.CurricularUnitId,
                         p.CurricularCapabilityId, CapabilityName = p.LocalCapabilityDescription ?? (p.CurricularCapability == null ? null : p.CurricularCapability.Description),
                         p.LocalCapabilityDescription, CatalogRequestStatus = p.CatalogRequestStatus.ToString(), p.RegisteredCapabilityId,
+                        CatalogReviewOnly = admin && p.Status == PlanProposalStatus.Rascunho && p.CreatedById != me && p.Assignment.TeacherId != me,
                         p.RoomId, RoomName = p.Room == null ? "Sem sala (EAD)" : p.Room.Name,
                         p.ShiftId, ShiftName = p.Shift.Name, p.StartDate, p.EndDate,
                         p.Status, p.DecidedById, p.DecidedAtUtc, p.RejectionReason,
-                        p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers, p.UseResourceOverrides,
+                        p.WorkloadHours, p.WeekdaysMask, p.IsEad, p.FlexibleEad, p.NeedsStudentComputers, p.UseResourceOverrides, p.RequirementOverrides,
+                        Students = p.PlannedStudents ?? p.Assignment.ClassGroup.Students,
                         p.StudentsPerComputer, p.MinTier, p.MinRamGb, SoftwareIds = p.Software.Select(s => s.SoftwareId),
                         SelectedDates = p.WorkloadHours != null && p.Meetings.Count > 0 && !p.FlexibleEad
                             ? p.Meetings.Where(m => m.Date != null).OrderBy(m => m.Date).Select(m => m.Date).ToArray() : null,
@@ -175,6 +183,8 @@ public static partial class ApiEndpoints
             AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Enviada", UserId(current),
                 new { Status = PlanProposalStatus.Rascunho }, new { proposal.Status });
             await db.SaveChangesAsync();
+            await UpdatePlanReviewNotifications(db, id, proposal.Assignment.TeacherId, UserId(current), true);
+            await db.SaveChangesAsync();
             await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });
         });
@@ -194,6 +204,8 @@ public static partial class ApiEndpoints
             proposal.SemesterPlan.Revision++;
             AuditTrail.Add(db, "PlanProposal", proposal.Id.ToString(), "Envio cancelado", UserId(current),
                 new { Status = PlanProposalStatus.Enviada }, new { proposal.Status });
+            await db.SaveChangesAsync();
+            await UpdatePlanReviewNotifications(db, id, proposal.Assignment.TeacherId, UserId(current), false);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });
@@ -254,6 +266,8 @@ public static partial class ApiEndpoints
                 decision == "approve" ? "Sua proposta semestral foi aprovada para publicação." :
                     $"Sua proposta semestral foi rejeitada: {proposal.RejectionReason}",
                 "PlanProposal", proposal.Id);
+            await db.SaveChangesAsync();
+            await UpdatePlanReviewNotifications(db, id, proposal.Assignment.TeacherId, UserId(current), false);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             return Results.Ok(new { proposal.Id, proposal.Status });
@@ -326,12 +340,7 @@ public static partial class ApiEndpoints
                 await tx.CommitAsync();
                 return Results.Ok(new { plan.Id, plan.Published, preview.ToCreate, preview.Existing });
             }
-            catch (SqlException error) when (error.Number is 1205 or 3960 or 1222 or 2601 or 2627)
-            {
-                return Results.Conflict(new ApiError("Conflito de concorrência. Consulte a prévia novamente"));
-            }
-            catch (DbUpdateException error) when (error.InnerException is SqlException sql &&
-                sql.Number is 1205 or 3960 or 1222 or 2601 or 2627)
+            catch (Exception error) when (IsSqlWriteConflict(error))
             {
                 return Results.Conflict(new ApiError("Conflito de concorrência. Consulte a prévia novamente"));
             }
@@ -391,9 +400,10 @@ public static partial class ApiEndpoints
             !Enumerable.Range(0, input.EndDate.DayNumber - input.StartDate.DayNumber + 1)
                 .Any(d => (int)input.StartDate.AddDays(d).DayOfWeek == (assignment.Weekday ?? (int)input.StartDate.DayOfWeek)))
             return "Intervalo fora do semestre ou sem encontros da atribuição";
-        if ((assignment.Weekday ?? (int)input.StartDate.DayOfWeek) is < 1 or > 5 ||
-            (assignment.PreferredShiftId is int assignedShift && assignedShift != input.ShiftId))
-            return "Dia ou turno não corresponde à atribuição pedagógica";
+        if ((assignment.Weekday ?? (int)input.StartDate.DayOfWeek) is < 1 or > 5)
+            return "O dia não corresponde à atribuição pedagógica";
+        if (PlanningShiftId(assignment) is int shiftId && shiftId != input.ShiftId)
+            return "O turno da proposta difere do turno atual da turma. Revise a proposta.";
         if (!await db.Rooms.AnyAsync(r => r.Id == input.RoomId && r.Active))
             return "Ambiente não encontrado ou inativo";
         if (input.CurricularCapabilityId is int capabilityId &&
@@ -435,6 +445,7 @@ public static partial class ApiEndpoints
         var workloadWarnings = new List<PublicationWorkload>();
         var checks = new List<PlanCheck>();
         var technicalReasons = new List<string>();
+        var technicalWarnings = new List<PublicationTechnicalWarning>();
         if (approved.Length == 0) blocks.Add("Planejamento sem novas propostas aprovadas");
         var unitIds = approved.Select(p => p.Assignment.CurricularUnitId)
             .Where(x => x is not null).Select(x => x!.Value).Distinct().ToArray();
@@ -474,12 +485,19 @@ public static partial class ApiEndpoints
                 var need = Need(booking);
                 var result = PlanningEnvironment(booking, requirement, room, proposal.EndDate, need, unitResources,
                     await BookingSoftwareNames(db, need), proposal.UseResourceOverrides);
-                var acceptedReasons = BookingTechnicalException.Pedagogical(requirement, room, result, need);
+                var acceptedReasons = BookingTechnicalException.Pedagogical(booking.RequirementOverrides is null ? requirement : null, room, result, need);
                 if (result.Classification != "Compatible" && acceptedReasons is null)
                     proposalBlocks.Add("Compatibilidade técnica insuficiente: " + string.Join("; ", result.Findings.Where(f => f.Status != "Met").Select(f => f.Detail)));
                 else
-                    technicalReasons.AddRange((acceptedReasons ?? []).Concat(result.Findings.Where(f => f.Status == "Warning").Select(f => f.Detail))
-                        .Select(r => $"Proposta {proposal.Id} — {room.Name}: {r}"));
+                {
+                    var reasons = (acceptedReasons ?? []).Concat(result.Findings.Where(f => f.Status == "Warning")
+                        .Select(f => f.Detail)).Distinct().ToArray();
+                    if (reasons.Length > 0)
+                    {
+                        technicalWarnings.Add(new(proposal.Id, reasons));
+                        technicalReasons.AddRange(reasons.Select(r => $"Proposta {proposal.Id} — {room.Name}: {r}"));
+                    }
+                }
             }
             var events = await EventsFor(db, plan.SemesterId, proposal.StartDate, proposal.EndDate);
             var exceptions = await ExceptionsFor(db, assignment.ClassGroupId,
@@ -552,6 +570,6 @@ public static partial class ApiEndpoints
             checks.Count(c => c.ExistingOccupationId is null && !c.IsOnline),
             checks.Count(c => c.ExistingOccupationId is not null), blocks, warnings, checks, signature,
             checks.Count(c => c.IsOnline) + approved.Count(p => p.FlexibleEad),
-            technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray(), workloadWarnings);
+            technicalReasons.Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray(), workloadWarnings, technicalWarnings);
     }
 }

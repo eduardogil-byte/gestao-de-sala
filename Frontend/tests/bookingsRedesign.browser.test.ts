@@ -19,13 +19,14 @@ function setup(role = "Admin", overrides: Record<string, unknown> = {}) {
     ...Object.fromEntries([7,9,11].map(id => [`/api/audit/Booking/${id}`, [{id,action:"Criada",actorName:"Docente 0",
       createdAtUtc:"2027-02-01T12:00:00Z",beforeJson:null,afterJson:JSON.stringify({ClassGroupId:20,Status:"Pendente"}),reason:null}]])),
     "/api/bookings/pedagogical-options":options,"/api/bookings/pedagogical-options?teacherId=t0":options,
+    "/api/rooms":[{id:11,name:"Lab 01",active:true}],
     "/api/bookings/7/suggestions":[{id:10,name:"Laboratório de Informática",location:"Bloco A",seats:35,computers:30,compatible:true,
       technicalFindings:[{requirement:"resource:Costura:Máquina reta",status:"Warning",detail:"Máquina reta: quantidade operacional não informada; necessárias 2"}],
-      available:false,availableOccurrences:1,totalOccurrences:3,computerGroups:[],conflicts:[]}],
+      available:false,availableOccurrences:1,roomFreeOccurrences:3,totalOccurrences:3,computerGroups:[],conflicts:[{roomId:11,classGroupId:20}]}],
     "/api/bookings/7/availability?roomId=10":{roomId:10,total:3,available:1,unavailable:2,days:[
       {start:"2027-03-01T08:00:00",end:"2027-03-01T12:00:00",available:true,conflicts:[]},
-      {start:"2027-03-03T08:00:00",end:"2027-03-03T12:00:00",available:false,conflicts:[{teacherId:"t0",classGroupId:20,startsAt:"2027-03-03T08:00:00"}]},
-      {start:"2027-03-04T08:00:00",end:"2027-03-04T12:00:00",available:false,conflicts:[{teacherId:"t1",classGroupId:20,startsAt:"2027-03-04T08:00:00"}]}]},
+      {start:"2027-03-03T08:00:00",end:"2027-03-03T12:00:00",available:false,canReplace:true,conflicts:[{id:100,roomId:11,teacherId:"t0",classGroupId:20,startsAt:"2027-03-03T08:00:00"}]},
+      {start:"2027-03-04T08:00:00",end:"2027-03-04T12:00:00",available:false,canReplace:false,conflicts:[{id:101,roomId:11,teacherId:"t1",classGroupId:20,startsAt:"2027-03-04T08:00:00"}]}]},
     ...overrides,
   })})`;
 }
@@ -74,7 +75,12 @@ test("calendário bloqueia dias ocupados e explica o motivo sem abrir modal", op
   const { evaluate, waitFor, command, close } = browser;
   const occupied = "document.querySelector('button[aria-label^=\"Seg, 01/03/2027\"]')";
   try {
-    await evaluate(setup('Professor'));
+    await evaluate(setup('Professor', {
+      '/api/semesters/1/calendar': { events: [
+        { kind: 'Holiday', description: 'Aniversário da cidade', startDate: '2027-03-03', endDate: '2027-03-04' },
+        { kind: 'Recess', description: 'Recesso', startDate: '2027-03-09', endDate: '2027-03-09' },
+      ] },
+    }));
     await waitFor("!!document.getElementById('booking-7')");
     await evaluate(`(() => {
       const original = window.fetch;
@@ -97,6 +103,12 @@ test("calendário bloqueia dias ocupados e explica o motivo sem abrir modal", op
     await evaluate(`${occupied}.focus()`);
     await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Docente anterior')");
     assert.equal(await evaluate("document.querySelector('[role=tooltip]').textContent.includes('Laboratório de Sistemas')"), true);
+    const event = "document.querySelector('button[aria-label^=\"Qua, 03/03/2027\"]')";
+    assert.equal(await evaluate(`${event}.getAttribute('aria-disabled')`), "true");
+    await evaluate(`${event}.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+    await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Feriado · Aniversário da cidade')");
+    await evaluate(`${event}.click()`);
+    assert.equal(await evaluate(`${event}.getAttribute('aria-pressed')`), "false");
     await evaluate("document.querySelector('button[aria-label=\"Ter, 02/03/2027\"]').click()");
     await waitFor("!document.querySelector('form button[type=submit]').disabled");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
@@ -108,6 +120,11 @@ test("calendário bloqueia dias ocupados e explica o motivo sem abrir modal", op
     })()`);
     await command('Input.dispatchMouseEvent', {type:'mouseMoved', ...box});
     await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Aula da turma')");
+    await evaluate("[...document.querySelectorAll('label')].find(label => label.textContent.includes('Repetir semanalmente')).querySelector('input').click()");
+    await waitFor("document.body.innerText.includes('09/03/2027 — Recesso. Esta data ficará de fora da reserva.')");
+    const summary = await evaluate<string>("document.querySelector('form [role=status]').innerText");
+    assert.match(summary, /4 datas selecionadas · 1 evento/);
+    assert.match(summary, /Primeira: 02\/03\/2027 · Última: 23\/03\/2027/);
   } finally { await close(); }
 });
 
@@ -147,18 +164,25 @@ test("consulta de ocupações ignora resposta antiga, bloqueia durante falha e p
     await waitFor("window.classChecks.length===4");
     await evaluate(`window.classChecks[3].resolve(new Response(JSON.stringify([{date:'2027-03-02',startsAt:'2027-03-02T08:00:00',endsAt:'2027-03-02T12:00:00',teacherName:'Docente 0',roomName:'Sala própria',canReplace:true}])))`);
     await waitFor("!document.querySelector('form button[type=submit]').disabled");
-    assert.equal(await evaluate("document.querySelector('button[aria-label^=\"Ter, 02/03/2027\"]').getAttribute('aria-disabled')"), 'true');
+    const ownLesson = "document.querySelector('button[aria-label^=\"Ter, 02/03/2027\"]')";
+    assert.equal(await evaluate(ownLesson + ".getAttribute('aria-disabled')"), null);
+    assert.match(await evaluate<string>(ownLesson + ".textContent"), /Sua aula/);
+    await evaluate(ownLesson + ".dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
+    await waitFor("document.querySelector('[role=tooltip]')?.textContent.includes('Sala própria')");
+    await evaluate(ownLesson + ".click()");
+    await waitFor(ownLesson + ".getAttribute('aria-pressed')==='true'");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
   } finally { await close(); }
 });
 
-test("calendário acompanha o semestre da turma e mantém hoje quando está no período", options, async () => {
+test("Nova reserva filtra as turmas pelo semestre selecionado e ajusta o calendário", options, async () => {
   const { evaluate, waitFor, close } = await openAdminFixture('adminIntegrations');
   try {
     const today = await evaluate<string>("new Date().toLocaleDateString('sv-SE')");
     const year = Number(today.slice(0, 4));
     const links = [20, 21, 22].map(classGroupId => ({ classGroupId, className: `Turma ${classGroupId}`, students: 30,
-      curricularUnitId: 40, unitName: 'UC', weekday: null, preferredShiftId: 1, qualificationWarning: false, capabilities: [] }));
+      curricularUnitId: 40, unitName: 'UC', weekday: null, preferredShiftId: 1, qualificationWarning: false,
+      capabilities: [{ id: 50, description: 'Prática', requirements: { studentsPerComputer: 2, requiredComputers: null, resources: [], software: [] } }] }));
     await evaluate(setup('Professor', {
       '/api/semesters': [
         { id: 1, name: 'Atual', startDate: `${year}-01-01`, endDate: `${year}-12-31` },
@@ -169,18 +193,29 @@ test("calendário acompanha o semestre da turma e mantém hoje quando está no p
       '/api/bookings/pedagogical-options': links,
     }));
     await waitFor("document.body.innerText.includes('Atual:')");
-    await evaluate("adminTest.click('Nova reserva')");
-    await waitFor("[...document.querySelectorAll('label')].some(l => l.querySelector('span')?.textContent === 'Turma')");
-    await evaluate("adminTest.select('Turma','20')");
+    const turma = "[...document.querySelectorAll('[role=dialog] label')].find(l => l.querySelector('span')?.textContent === 'Turma')?.querySelector('select')";
+    const openSemester = async (semester: number, group: number) => {
+      if (semester !== 1) {
+        await evaluate("document.querySelector('button[aria-label=Fechar]').click()");
+        await waitFor("!document.querySelector('[role=dialog]')");
+        await evaluate(`adminTest.select('Semestre','${semester}')`);
+      }
+      await evaluate("adminTest.click('Nova reserva')");
+      await waitFor(`(${turma})?.value === '${group}'`);
+      assert.deepEqual(await evaluate(`[...(${turma}).options].map(option => option.value)`), ["", String(group)]);
+    };
+    await openSemester(1, 20);
     await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')?.textContent.includes('Hoje')");
-    await evaluate("adminTest.select('Turma','21')");
+    await openSemester(2, 21);
     await waitFor(`document.querySelector('[aria-label="Calendário semanal"] h3')?.textContent.includes('${year + 2}')`);
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
-    await evaluate("adminTest.select('Turma','22')");
+    await openSemester(3, 22);
     await waitFor(`document.querySelector('[aria-label="Calendário semanal"] h3')?.textContent.includes('${year - 2}')`);
     assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length"), 0);
-    await evaluate("adminTest.select('Turma','20')");
-    await waitFor("document.querySelector('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')?.textContent.includes('Hoje')");
+    await evaluate("adminTest.select('Capacidade (opcional)','50')");
+    await waitFor("document.querySelector('form input[max=\"20\"]')?.value === '2'");
+    await evaluate("adminTest.input('Alunos por computador (1, dupla ou grupo)', '3')");
+    assert.equal(await evaluate("document.querySelector('form input[max=\"20\"]').value"), "3");
   } finally { await close(); }
 });
 
@@ -358,13 +393,13 @@ test("criação e edição protegem rascunho ao fechar e durante envio", options
     await waitFor("document.querySelectorAll('#booking-resources [role=option]').length===1");
     await evaluate("document.querySelector('#booking-resources [role=combobox]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));document.querySelector('#booking-resources [role=combobox]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
     await waitFor("!!document.querySelector('button[aria-label=\"Remover Máquina reta\"]')");
-    assert.equal(await evaluate("document.querySelector('table caption')?.textContent"), 'Recursos adicionais da reserva');
+    assert.equal(await evaluate("document.querySelector('table caption')?.textContent"), 'Recursos da reserva');
     await captureViews(browser,'Admin-resource-table', 'form table');
-    await evaluate("const i=document.querySelector('input[type=url]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'https://example.test/plano');i.dispatchEvent(new Event('input',{bubbles:true}))");
+    await evaluate("adminTest.input('Quantidade de Máquina reta','3')");
     await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).parentElement.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))");
     await waitFor("document.querySelectorAll('[role=dialog]').length===3");
     await lastButton('Cancelar');
-    assert.equal(await evaluate("document.querySelector('input[type=url]').value"),'https://example.test/plano');
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Quantidade de Máquina reta')).querySelector('input').value"),'3');
     assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='PUT')"),false);
     await captureViews(browser,'Admin-edit');
     await evaluate(setup('Professor')); await waitFor("!document.querySelector('[role=dialog]') && !!document.getElementById('booking-7')");
@@ -388,20 +423,26 @@ test("escolha de sala preserva erros, confirma datas e não reutiliza sugestões
     await waitFor("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('3 datas solicitadas')");
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('Você pode confirmar a reserva com estes avisos.')"),true);
     await captureViews(browser,'Admin-room');
-    assert.equal(await evaluate("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('Substituir alocações de Docente 0 nesta mesma turma')"),true);
-    await evaluate("[...document.querySelectorAll('[role=dialog] label')].find(label=>label.textContent.includes('Substituir aloca'))?.querySelector('input').click()");
-    await lastButton('Reservar 2 datas'); await waitFor("document.querySelectorAll('[role=dialog]').length===3");
+    const details = await evaluate<string>("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText");
+    assert.match(details, /03\/03\/2027 • 08:00 — Docente 0 reservou Lab 01 para a turma Desenvolvimento de Sistemas/);
+    await lastButton('Reservar 1 data');
+    await waitFor("document.querySelectorAll('[role=dialog]').length===3");
+    assert.match(await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText"), /03\/03\/2027, 04\/03\/2027/);
+    await lastButton('Cancelar');
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    await lastButton('Reservar e trocar de sala'); await waitFor("document.querySelectorAll('[role=dialog]').length===3");
     const review=await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText");
     assert.match(review,/Avisos de recursos/);
     assert.match(review,/Máquina reta/);
-    assert.match(review,/Laboratório de Informática/); assert.match(review,/04\/03\/2027/); assert.match(review,/01\/03\/2027, 03\/03\/2027/);
+    assert.match(review,/03\/03\/2027 • 08:00 — Lab 01 → Laboratório de Informática/);
+    assert.match(review,/04\/03\/2027/); assert.match(review,/01\/03\/2027/);
     await captureViews(browser,'Admin-partial-confirm');
     assert.equal(await evaluate("adminTest.pending.length"),0);
-    await lastButton('Confirmar 2 datas');
+    await lastButton('Confirmar troca');
     await waitFor("adminTest.pending.some(r=>r.path==='/api/bookings/7/confirm')");
-    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/bookings/7/confirm').body"),{roomId:10,confirmPartial:true,replaceOwnClassBooking:true,expectedAvailableDates:['2027-03-01','2027-03-03']});
+    assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/bookings/7/confirm').body"),{roomId:10,confirmPartial:true,replaceOwnClassBooking:true,expectedReplacements:[{occupationId:100,roomId:11}],expectedAvailableDates:['2027-03-01','2027-03-03']});
     await evaluate("adminTest.reply('/api/bookings/7/confirm',{error:'A disponibilidade mudou. Consulte novamente.'},409)");
-    await waitFor("!!document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Reservar 2'))?.disabled===false");
+    await waitFor("!!document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Reservar e trocar'))?.disabled===false");
     assert.equal(await evaluate("document.querySelector('[role=alert]').textContent.includes('A disponibilidade mudou')"),true);
     for(const theme of ['light','dark']) for(const width of [375,1366]) {
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
@@ -426,6 +467,42 @@ test("escolha de sala preserva erros, confirma datas e não reutiliza sugestões
   } finally {await close();}
 });
 
+test("instrutor pode trocar sua sala, mas não a de outro instrutor nem para uma sala ocupada", options, async () => {
+  const {evaluate, waitFor, close} = await openAdminFixture('adminIntegrations');
+  const rooms = "document.querySelector('[aria-label=\"Ambientes sugeridos para a reserva\"]')";
+  const details = "document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')";
+  const start = "2027-03-01T08:00:00", end = "2027-03-01T12:00:00";
+  try {
+    for (const [teacherId, roomId] of [["t0", 11], ["t1", 11], ["t0", 10]] as const) {
+      const canReplace = teacherId === "t0" && roomId === 11;
+      const conflicts = [{id: 91, teacherId, roomId, classGroupId: 20, startsAt: start, endsAt: end}];
+      await evaluate(setup('Professor', {
+        '/api/bookings/7/suggestions': [{id:10, name:'Lab 02', seats:30, compatible:true, available:false,
+          availableOccurrences:0, roomFreeOccurrences:roomId === 10 ? 0 : 1, totalOccurrences:1, conflicts, computerGroups:[]}],
+        '/api/bookings/7/availability?roomId=10': {roomId:10, total:1, available:0, unavailable:1,
+          days:[{start, end, available:false, canReplace, conflicts}]},
+      }));
+      await waitFor("!!document.getElementById('booking-7') && !document.querySelector('[role=dialog]')");
+      await evaluate(`([...${row}.querySelectorAll('button')].find(b=>b.textContent==='Escolher sala')).click()`);
+      await waitFor(`!!${rooms}?.querySelector('button:not([disabled])')`);
+      assert.match(await evaluate<string>(`${rooms}.innerText`), roomId === 10 ? /Sala ocupada/ : /Sala livre. Sua turma já tem aula/);
+      await evaluate(`${rooms}.querySelector('button').click()`);
+      await waitFor(`${details}?.innerText.includes('1 data solicitada')`);
+      const text = await evaluate<string>(`${details}.innerText`);
+      assert.equal(text.includes('Trocar de sala'), canReplace);
+      if (canReplace) {
+        assert.match(text, /01\/03\/2027 • 08:00 — Você já reservou Lab 01 para a turma Desenvolvimento de Sistemas/);
+        await evaluate("adminTest.click('Trocar de sala')");
+        await waitFor("document.querySelectorAll('[role=dialog]').length===3");
+        assert.match(await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText"), /Lab 01 → Lab 02/);
+        await evaluate("adminTest.click('Cancelar')");
+        await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+      }
+      assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"),false);
+    }
+  } finally {await close();}
+});
+
 test("escolha de sala ordena opções, recolhe filtros e permite recuperar busca vazia", options, async () => {
   const {evaluate,waitFor,close} = await openAdminFixture('adminIntegrations');
   const rooms = "document.querySelector('[aria-label=\"Ambientes sugeridos para a reserva\"]')";
@@ -434,7 +511,8 @@ test("escolha de sala ordena opções, recolhe filtros e permite recuperar busca
     await evaluate(setup('Professor', {'/api/bookings/7/suggestions':[
       {...base,id:13,name:'Sala ocupada',compatible:true,available:false,availableOccurrences:0},
       {...base,id:12,name:'Sala parcial',compatible:true,available:false,availableOccurrences:2},
-      {...base,id:10,name:'Sala livre',compatible:true,available:true,availableOccurrences:3},
+      {...base,id:10,name:'Sala livre',compatible:true,available:true,availableOccurrences:3,
+        computerGroups:[{...base.computerGroups[0],software:[{name:'AutoCAD',installedQuantity:24}]}]},
       {...base,id:11,name:'Sala com aviso',compatible:false,available:true,availableOccurrences:3,
         technicalFindings:[{requirement:'computers',status:'Partial',detail:'Faltam 5 computadores'}]},
     ]}));
@@ -444,7 +522,7 @@ test("escolha de sala ordena opções, recolhe filtros e permite recuperar busca
     assert.deepEqual(await evaluate(`[...${rooms}.querySelectorAll('button')].map(b=>b.querySelector('p').textContent)`),
       ['Sala livre','Sala com aviso','Sala parcial','Sala ocupada']);
     assert.equal(await evaluate(`${rooms}.textContent.includes('Faltam 5 computadores')`),true);
-    assert.equal(await evaluate(`${rooms}.textContent.includes('24 PCs disponíveis')`),true);
+    assert.equal(await evaluate(`${rooms}.textContent.includes('24 PCs operacionais')`),true);
     assert.equal(await evaluate(`${rooms}.textContent.includes('35 lugares')`),true);
     assert.equal(await evaluate(`${rooms}.textContent.includes('Livre em 2 de 3 datas')`),true);
     assert.equal(await evaluate(`${rooms}.querySelector('button').textContent.includes('Recomendada')`),true);
@@ -459,6 +537,12 @@ test("escolha de sala ordena opções, recolhe filtros e permite recuperar busca
     await waitFor(`${rooms}.querySelectorAll('button').length===0`);
     await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Limpar filtros').click()");
     await waitFor(`${rooms}.querySelectorAll('button').length===4`);
+    await evaluate("adminTest.input('Buscar sala','autocad')");
+    await waitFor(`${rooms}.querySelectorAll('button').length===1 && ${rooms}.textContent.includes('24 instalações')`);
+    await evaluate("adminTest.input('Buscar sala',''); document.querySelector('[role=dialog] button[aria-expanded=false]').click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Filtros de salas\"]')");
+    await evaluate("[...document.querySelectorAll('[aria-label=\"Filtros de salas\"] input[type=checkbox]')][1].click()");
+    await waitFor(`${rooms}.querySelectorAll('button').length===3 && !${rooms}.textContent.includes('Sala com aviso')`);
     assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"),false);
   } finally {await close();}
 });
@@ -470,7 +554,8 @@ test("sala abre detalhes sem rodapé, preserva filtros e ignora disponibilidade 
   const details = "document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')";
   const path = '/api/bookings/7/availability?roomId=10';
   try {
-    await evaluate(setup()); await waitFor("!!document.getElementById('booking-7')");
+    await evaluate(setup('Admin', { '/api/rooms': [{ id: 10, name: 'Laboratório de Informática', code: 'LAB-10' }] }));
+    await waitFor("!!document.getElementById('booking-7')");
     await evaluate(`([...${row}.querySelectorAll('button')].find(b=>b.textContent==='Escolher sala')).click()`);
     await waitFor(`!!${rooms}?.querySelector('button:not([disabled])')`);
     await evaluate("adminTest.input('Buscar sala','Informática')");
@@ -481,6 +566,7 @@ test("sala abre detalhes sem rodapé, preserva filtros e ignora disponibilidade 
     await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});
     await command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
     await waitFor(`${details}?.textContent.includes('Verificando as datas')`);
+    assert.equal(await evaluate(`${details}.closest('[role=dialog]').querySelector('h2').textContent`), 'LAB-10 - Laboratório de Informática');
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"),2);
     assert.equal(await evaluate("document.activeElement === [...document.querySelectorAll('[role=dialog]')].at(-1)"),true);
     assert.equal(await evaluate(`${details}.closest('[role=dialog]').querySelector('.modal-scroll').scrollTop`),0);
@@ -504,6 +590,36 @@ test("sala abre detalhes sem rodapé, preserva filtros e ignora disponibilidade 
     await waitFor(`!${details}`);
     assert.equal(await evaluate("adminTest.calls.some(r=>r.method==='POST')"),false);
   } finally {await close();}
+});
+
+test("Minhas reservas seleciona o semestre atual entre as turmas do instrutor", options, async () => {
+  const {evaluate, waitFor, close} = await openAdminFixture("adminIntegrations");
+  const year = await evaluate<number>("new Date().getFullYear()");
+  const semesters = [-1, 0, 1, 2].map((offset, index) => ({
+    id: index + 1, name: String(year + offset), startDate: `${year + offset}-01-01`, endDate: `${year + offset}-12-31`,
+  }));
+  const classes = semesters.map(item => ({ id: item.id + 10, semesterId: item.id, name: item.name }));
+  const assignments = [
+    { classGroupId: 11, teacherId: "t0", endedAtUtc: "2025-01-01" },
+    { classGroupId: 12, teacherId: "t0", endedAtUtc: null },
+    { classGroupId: 14, teacherId: "t1", endedAtUtc: null },
+  ];
+  const select = "[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Semestre')?.querySelector('select')";
+  const reset = (links: unknown[]) => evaluate(setup("Professor", {
+    "/api/semesters": semesters, "/api/classes": classes, "/api/assignments": links,
+    "/api/bookings/pedagogical-options": [{ classGroupId: 13 }], "/api/bookings": [],
+  }));
+  try {
+    await reset(assignments);
+    await waitFor(`(${select})?.options.length === 2 && (${select}).options[1].value === '3'`);
+    assert.deepEqual(await evaluate(`[...(${select}).options].map(o=>o.value)`), ["2", "3"]);
+    assert.equal(await evaluate(`(${select}).value`), "2");
+    await evaluate("adminTest.select('Semestre','3')");
+    assert.equal(await evaluate(`(${select}).value`), "3");
+    await reset([]);
+    await waitFor(`(${select})?.options.length === 1 && (${select}).value === '3'`);
+    assert.equal(await evaluate(`(${select}).value`), "3");
+  } finally { await close(); }
 });
 
 test("reservas: lista somente o semestre selecionado pela data da reserva", options, async () => {

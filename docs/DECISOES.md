@@ -1,5 +1,10 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Compatibilidade de softwares na escolha da sala
+
+- A compatibilidade considera os computadores operacionais com os softwares solicitados instalados. Quando o inventário não identifica quais computadores têm todos os programas, o sistema informa a quantidade confirmada e o limite possível.
+- A quantidade e a validade das licenças permanecem no inventário administrativo e nas exportações. Esses dados deixam de gerar avisos de compatibilidade, inclusive para requisitos antigos de capacidade.
+
 ## Requisitos de informática por capacidade no planejamento
 
 - Em capacidades presenciais, o instrutor pode informar alunos por computador, potência mínima, RAM mínima e softwares. A proposta guarda esses dados e usa os requisitos na escolha da sala e na publicação.
@@ -88,7 +93,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 | --- | --- | --- |
 | D-01 | Capacidade semestral do ambiente | 400h por turno ou 400h por ambiente? |
 | D-02 | Conflito docente e CH inconsistente | Bloquear ou avisar? Bloquear publicação com UC incompleta? |
-| D-04 | Carga docente | 800h é limite geral ou varia por vínculo? |
+| D-04 | Carga docente | Padrão aprovado: 40 h semanais e 800 h semestrais, com limites ajustáveis por instrutor. A definição específica por vínculo continua pendente. |
 | D-05 | Calendário | Datas oficiais e calendários particulares por turma? |
 | D-06 | CPF e LGPD | A aplicação usa matrícula na importação de docentes. A exclusão de CPFs já gravados depende da aplicação autorizada da migration. |
 | D-07 | Abrangência | Uma ou várias unidades? Integração institucional futura? |
@@ -105,9 +110,11 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 ## DD-SG03 — Cadastro de professores por Admin (2026-11-01)
 
 - **Situação:** decisão de desenvolvimento aprovada pelo responsável pelo projeto nesta etapa da SG-03.
-- **Regra:** somente Admin autenticado cadastra professores. O backend atribui exclusivamente Professor; não há autocadastro público nem escolha de papel pelo cliente.
+- Somente um administrador autenticado pode cadastrar contas locais e escolher o perfil Instrutor ou Administrador.
 - **Consequência:** `/api/auth/register` exige Admin (401 sem autenticação; 403 sem permissão). Contas existentes e login preservados; formulário administrativo reutilizado.
 - **Complemento de desenvolvimento aprovado:** requisições protegidas revalidam conta, bloqueio, stamp e papéis. Troca de senha e alteração de papéis revogam tokens anteriores; bloqueio temporário somente suspende acesso. Após desbloqueio, token não expirado pode retomar se não houver outra revogação. Consultas com falha não autorizam operações.
+- Em Usuários, o cadastro administrativo gera uma senha temporária exclusiva e a exibe apenas na confirmação, com opção de copiar. O sistema exige a troca no primeiro acesso. Chamadas existentes à API que fornecem uma senha continuam aceitas.
+- O Admin pode redefinir a senha de outra conta na tela Usuários. A senha temporária exige troca no próximo acesso, antes de liberar as operações do sistema, e revoga as sessões anteriores. Para a própria conta, usa-se a troca de senha pelo perfil. A auditoria não registra o valor da senha.
 - **Pendências institucionais:** matriz futura Gestor/Coordenador (D-08), duração de sessões, procedimento do primeiro Admin em produção e entrega de credenciais iniciais. Ver `docs/tasks/SG-03.md`.
 
 ## DC-11 — Troca confirmada do turno oficial (2026-11-25)
@@ -162,6 +169,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 ## DC-17 — Planejamento Semestral do MVP (2026-11-29)
 
 - Complemento solicitado: no Planejamento, turno sem horas pedagógicas configuradas usa 4 h por encontro. Valores personalizados prevalecem; o padrão não altera registros existentes no banco.
+- A aba Preparação foi retirada do Planejamento. A edição das horas pedagógicas por encontro fica em Turmas e semestres → Turnos institucionais, com os demais cadastros em suas telas próprias.
 
 - Pedido explícito do responsável: instrutor distribui CH por capacidade, informa recursos adicionais, início e dias; Admin revisa, aprova, rejeita, retira rejeitadas e publica complementações.
 - A CH informada pertence à proposta; não altera o catálogo. O cálculo usa as horas pedagógicas configuradas do turno e o calendário da turma. O último encontro pode ter CH pedagógica parcial, mas a ocupação física continua sendo do turno inteiro.
@@ -198,6 +206,7 @@ Este documento separa **regras confirmadas**, **propostas do coordenador** e **d
 - **Situação:** confirmada por solicitação explícita do responsável pelo projeto; complemento da Etapa 3.
 - O instrutor pode acrescentar uma capacidade com descrição e CH somente ao planejamento, inclusive quando a UC não tem capacidades cadastradas. Dias, recursos, calendário, conflitos e aprovação/publicação seguem o fluxo existente.
 - Após salvar, o instrutor pode solicitar o cadastro da capacidade e sua CH na UC. Somente o Admin aprova ou recusa. O pedido fica pendente de análise, independentemente da aprovação e da publicação das aulas.
+- A solicitação gera uma notificação para os administradores, que abre o planejamento do semestre correspondente e direciona o foco para a ação de adicionar a capacidade à UC.
 - O Admin também pode adicionar diretamente ao catálogo uma capacidade local sem pedido pendente. O cadastro direto usa a mesma validação de descrição e CH e fica registrado no histórico. Pedidos pendentes continuam sujeitos à aprovação ou recusa.
 - Na aprovação, uma capacidade com a mesma descrição normalizada e CH é reutilizada. Se a CH cadastrada for diferente, a operação é recusada sem sobrescrever o catálogo. O vínculo de cadastro não muda requisitos ou encontros de propostas existentes.
 - Solicitações de propostas retiradas/substituídas não podem ser aprovadas. Auditoria e histórico são preservados. A migration aditiva `PlanningLocalCapabilities` foi gerada pelo EF; sua aplicação e a validação em SQL Server ficam pendentes do ambiente autorizado.

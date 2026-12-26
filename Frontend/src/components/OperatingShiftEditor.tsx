@@ -7,17 +7,24 @@ import { Busy, Checkbox, Field, Notice, SubmitButton, useConfirmation } from "./
 type OfferedShift = { shiftId: number; weekdaysMask: number };
 const days = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
-export function OperatingShiftEditor({ semesterId, roomId: initialRoom, onSaved }: {
-  semesterId: number; roomId: string; onSaved: () => void;
+export function OperatingShiftEditor({ semesterId: initialSemester, roomId: initialRoom = "", onSaved }: {
+  semesterId?: number; roomId?: string; onSaved: () => void;
 }) {
   const { data } = useData();
+  const latestSemester = [...data.semesters].sort((a, b) => b.startDate.localeCompare(a.startDate) || b.id - a.id)[0];
+  const [semesterChoice, setSemesterChoice] = useState<string | null>(initialSemester == null ? null : String(initialSemester));
+  const semesterId = semesterChoice ?? (latestSemester ? String(latestSemester.id) : "");
   const [roomId, setRoomId] = useState(initialRoom);
   return <div className="space-y-4">
-    <p>Semestre: <strong>{data.semesters.find((s) => s.id === semesterId)?.name}</strong></p>
-    <Field label="Ambiente a configurar"><select className="field" value={roomId} onChange={(e) => setRoomId(e.target.value)}>
-      <option value="">Selecione</option>{data.rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
+    <div className="grid gap-3 sm:grid-cols-2">
+    <Field label="Semestre"><select className="field" value={semesterId} onChange={(e) => setSemesterChoice(e.target.value)}>
+      <option value="">Selecione</option>{data.semesters.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
     </select></Field>
-    {roomId && <OperatingShiftForm key={`${semesterId}|${roomId}`} semesterId={semesterId} roomId={Number(roomId)} onSaved={onSaved} />}
+    <Field label="Ambiente a configurar"><select className="field" value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+      <option value="">Selecione</option>{data.rooms.map((room) => <option key={room.id} value={room.id}>{room.code ? `${room.code} · ` : ""}{room.name}</option>)}
+    </select></Field>
+    </div>
+    {semesterId && roomId && <OperatingShiftForm key={`${semesterId}|${roomId}`} semesterId={Number(semesterId)} roomId={Number(roomId)} onSaved={onSaved} />}
   </div>;
 }
 
@@ -52,12 +59,12 @@ function OperatingShiftForm({ semesterId, roomId, onSaved }: { semesterId: numbe
       if (!confirmed || !mounted.current) return;
       await put(path, draft.filter((row) => row.weekdaysMask > 0));
       onSaved();
-      if (mounted.current) setSuccess("Turnos oferecidos salvos. Indicadores em atualização.");
+      if (mounted.current) setSuccess("Turnos oferecidos salvos.");
     } catch (cause) { if (mounted.current) setError(resultMessage(cause)); }
     finally { if (mounted.current) setBusy(false); }
   }
   return <form onSubmit={(e) => void save(e)} className="space-y-4">
-    <p className="muted">Informe somente os dias e turnos efetivamente oferecidos. Esta configuração define a base do cálculo; não comprova que um horário está livre.</p>
+    <p className="muted">Selecione os dias em que cada turno é oferecido no ambiente.</p>
     {loading && <Busy />}{error && <Notice message={error} />}{success && <Notice type="success" message={success} />}
     {draft && <fieldset disabled={busy} className="space-y-4">
       {data.shifts.map((shift) => <fieldset key={shift.id} className="rounded-lg border border-line p-3">

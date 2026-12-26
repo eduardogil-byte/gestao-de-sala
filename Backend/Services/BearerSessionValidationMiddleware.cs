@@ -62,6 +62,13 @@ public sealed class BearerSessionValidationMiddleware(RequestDelegate next,
             await context.ChallengeAsync(IdentityConstants.BearerScheme);
             return;
         }
+        if (PasswordResetPolicy.RequiresChange(authentication.Principal) &&
+            context.Request.Path != "/api/me" && context.Request.Path != "/api/auth/change-password")
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new { error = "Altere a senha temporária antes de acessar o sistema." });
+            return;
+        }
         await next(context);
     }
 }

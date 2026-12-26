@@ -4,11 +4,15 @@ namespace SalaGest.Api.Models;
 
 public sealed class AppUser : IdentityUser
 {
+    public const decimal DefaultWeeklyWorkloadLimitHours = 40m;
+    public const decimal DefaultSemesterWorkloadLimitHours = 800m;
     public string? RegistrationNumber { get; set; }
     public string DisplayName { get; set; } = "";
     public string Education { get; set; } = "";
     public string TechnicalSkills { get; set; } = "";
     public string ProfessionalKnowledge { get; set; } = "";
+    public decimal? WeeklyWorkloadLimitHours { get; set; }
+    public decimal? SemesterWorkloadLimitHours { get; set; }
 }
 
 public enum RoomKind { Comum = 1, Laboratorio = 2, Hibrida = 3, Oficina = 4 }
@@ -264,10 +268,20 @@ public sealed class WeeklyClass
     public Room Room { get; set; } = null!;
 }
 
+// Nulo mantém a herança das atividades antigas. Um objeto vazio indica escolha explícita.
+public sealed record ActivityRequirements(
+    int? RequiredComputers = null, RoomKind? RoomKind = null,
+    bool NeedsProjector = false, bool NeedsTeacherComputer = false, bool NeedsDedicatedGpu = false,
+    List<ActivitySoftware>? Software = null, List<ActivityResource>? Resources = null);
+
+public sealed record ActivitySoftware(int SoftwareId, int? RequiredLicenses);
+public sealed record ActivityResource(string Name, string Category, int Quantity);
+
 public sealed class BookingRequest
 {
     public int Id { get; set; }
     public bool NoSpecialRequirements { get; set; }
+    public ActivityRequirements? RequirementOverrides { get; set; }
     public Guid Revision { get; set; } = Guid.NewGuid();
     public bool TurnExceptionConfirmed { get; set; }
     public string TeacherId { get; set; } = "";

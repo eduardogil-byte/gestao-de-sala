@@ -29,7 +29,8 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { Access } from "./pages/Access";
+import { Access, RequiredPasswordChange } from "./pages/Access";
+import { PasswordInput } from "./components/PasswordInput";
 import { Dashboard } from "./pages/Dashboard";
 import { RoomOpportunities } from "./pages/RoomOpportunities";
 import { InstitutionalImport } from "./pages/InstitutionalImport";
@@ -51,7 +52,7 @@ import { DataProvider, useData } from "./lib/data";
 import { post, read, tokenStore } from "./lib/api";
 import { localDate, nextDate, resultMessage } from "./lib/utils";
 import { getNavigationSections, getPageItem, loansEnabled, opportunitiesEnabled, type NavigationItem, type Page } from "./lib/navigation";
-import { Busy, Notice } from "./components/UI";
+import { Busy, Field, Modal, Notice } from "./components/UI";
 import { weekStart } from "./components/BookingCalendars";
 import type { User, AgendaOccupation } from "./types";
 
@@ -76,19 +77,34 @@ const navIcons = {
 } satisfies Record<NavigationItem["icon"], typeof LayoutDashboard>;
 
 function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: () => void; onPasswordChanged: () => void; institutionalNotice?: string; institutionalError?: string }) {
-  const { data, loading, error, reload } = useData();
+  const { data, loading, error, refresh, refreshRevision } = useData();
   const [page, setPage] = useState<Page>(() => new URLSearchParams(window.location.search).has("catalog") ? "pedagogical-catalog" : "dashboard");
+  const planningCloseGuard = useRef<(() => Promise<boolean>) | null>(null);
   useEffect(() => {
-    const restore = () => {
-      if (new URLSearchParams(window.location.search).has("catalog")) setPage("pedagogical-catalog");
+    const restore = async () => {
+      if (new URLSearchParams(window.location.search).has("catalog")) {
+        if (planningCloseGuard.current && !await planningCloseGuard.current()) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("catalog");
+          window.history.pushState({ catalogReturnPage: "semester-planning" }, "", url);
+          return;
+        }
+        setPage("pedagogical-catalog");
+      }
       else setPage((current) => current === "pedagogical-catalog" ? (window.history.state?.catalogReturnPage ?? "dashboard") : current);
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
-  const [related, setRelated] = useState<{ page: Page; id: number } | null>(null);
+  const [related, setRelated] = useState<{ page: Page; id: number; semesterId?: number | null } | null>(null);
+  const [reviewFocus, setReviewFocus] = useState<{ semesterId: number; teacherId: string } | null>(null);
+  const [instructorAgendaTeacher, setInstructorAgendaTeacher] = useState<string | null>(null);
+  const [bookingLaunch, setBookingLaunch] = useState<{ create: true } | { bookingId: number } | null>(null);
+  useEffect(() => {
+    if (page === "bookings" && bookingLaunch && !loading) setBookingLaunch(null);
+  }, [page, bookingLaunch, loading]);
   const [agendaFocus, setAgendaFocus] = useState<{ date: string; roomId: number; occupationId: number } | null>(null);
-  const [timelineFilter, setTimelineFilter] = useState<{ semesterId: number; roomId: number; anchor: string; shiftId?: number } | null>(null);
+  const [timelineFilter, setTimelineFilter] = useState<{ semesterId: number; roomId?: number; classGroupId?: number; anchor: string; shiftId?: number } | null>(null);
   const timelineContext = useRef<TimelineContext | null>(null);
   const [opportunityFilter, setOpportunityFilter] = useState<{ semesterId: number; roomId: number } | null>(null);
   const [exportFilter, setExportFilter] = useState<{ semesterId: number; secondSemesterId: number | null; roomId: number | null } | null>(null);
@@ -108,6 +124,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
   const [occupations, setOccupations] = useState<AgendaOccupation[]>([]);
   const [agendaLoading, setAgendaLoading] = useState(true);
   const [agendaError, setAgendaError] = useState("");
+  const agendaRequest = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [unread, setUnread] = useState<number | null>(null);
   const [ssoEnabled, setSsoEnabled] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
@@ -153,7 +171,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
       window.removeEventListener("salagest:notifications-changed", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [refreshRevision]);
   useEffect(() => {
     let active = true;
     void read<{ enabled: boolean }>("/auth/institutional/config")
@@ -218,7 +236,14 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     };
   }, [menu]);
   useEffect(() => {
-    if (!accountOpen) return;
+    if (!accountOpen) {
+      setChangingPassword(false);
+      setCurrentPassword("");
+      setNewPassword("");
+      setPasswordError("");
+      setLinkPassword("");
+      return;
+    }
     const onPointerDown = (event: PointerEvent) => {
       if (!accountAreaRef.current?.contains(event.target as Node)) setAccountOpen(false);
     };
@@ -236,30 +261,34 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     };
   }, [accountOpen]);
   const reloadAgenda = useCallback(async () => {
+    const request = ++agendaRequest.current;
     setAgendaLoading(true);
     try {
       const from = localDate(new Date());
       const rows = await read<AgendaOccupation[]>(
         `/agenda?from=${weekStart(from)}T00:00:00&to=${nextDate(from, 30)}T00:00:00`,
       );
-      setOccupations(rows);
-      setAgendaError("");
+      if (request === agendaRequest.current) {
+        setOccupations(rows);
+        setAgendaError("");
+      }
     } catch (e) {
-      setAgendaError(resultMessage(e));
+      if (request === agendaRequest.current) setAgendaError(resultMessage(e));
     } finally {
-      setAgendaLoading(false);
+      if (request === agendaRequest.current) setAgendaLoading(false);
     }
   }, []);
   useEffect(() => {
     void reloadAgenda();
   }, [reloadAgenda]);
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  const open = (p: string) => {
-    if (p === "opportunities" && !opportunitiesEnabled) return;
+  const open = async (p: string) => {
+    if (p === "opportunities" && !opportunitiesEnabled) return false;
     if (p === "notifications") {
       setNotificationsOpen(true); setAccountOpen(false); setMenu(false);
-      return;
+      return true;
     }
+    if (page === "semester-planning" && planningCloseGuard.current && !await planningCloseGuard.current()) return false;
     setNotificationsOpen(false);
     if (p === "pedagogical-catalog" && page !== p) {
       window.history.replaceState({ ...window.history.state, catalogReturnPage: page }, "");
@@ -283,6 +312,9 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     }
     setAccountOpen(false);
     setRelated(null);
+    setReviewFocus(null);
+    setInstructorAgendaTeacher(null);
+    setBookingLaunch(null);
     setAgendaFocus(null);
     setTimelineFilter(null);
     setOpportunityFilter(null);
@@ -291,6 +323,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     setPage(p as Page);
     setMenu(false);
     if (p !== "room-timeline" || !timelineContext.current?.scrollY) scrollToTop();
+    return true;
   };
   const openTimeline = (semesterId: number, roomId: number, anchor?: string, shiftId?: number) => {
     timelineContext.current = null;
@@ -310,6 +343,23 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
     setPage("exports");
     scrollToTop();
   };
+  async function openNotification(type: string, id: number, semesterId?: number | null, teacherId?: string) {
+    const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
+      SemesterPlan: "semester-planning", PlanProposal: "semester-planning", PlanReview: "semester-planning",
+      Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
+    if (!target) return;
+    if (!await open(target)) return;
+    if (type === "PlanReview" && semesterId != null && teacherId) { setReviewFocus({ semesterId, teacherId }); return; }
+    setRelated({ page: target, id, semesterId: type === "PlanProposal" ? semesterId : undefined });
+  }
+  async function openClassAgenda(classId: number, semesterId: number) {
+    if (!await open("room-timeline")) return;
+    timelineContext.current = null;
+    setTimelineFilter({ classGroupId: classId, semesterId, anchor: data.semesters.find(item => item.id === semesterId)?.startDate ?? localDate(new Date()) });
+  }
+  async function openInstructorAgenda(teacherId: string) {
+    if (await open("instructor-agenda")) setInstructorAgendaTeacher(teacherId);
+  }
   const navigation = getNavigationSections(admin);
   const current = navigation.flatMap((section) => section.items).find((item) => item.page === page)
     ?? (admin ? getPageItem(page) : undefined);
@@ -335,11 +385,9 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
         aria-label="Menu principal"
         className={`salagest-sidebar fixed top-0 bottom-0 left-0 z-40 w-[256px] ${collapsed ? "lg:w-[76px]" : "lg:w-[256px]"} bg-[#0e172a] text-white flex flex-col border-r border-[#2b3b57] transition-[width,transform] lg:translate-x-0 ${menu ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"}`}
       >
-        <div className={`h-[90px] shrink-0 flex items-center justify-between ${collapsed ? "px-4 lg:px-3 lg:justify-center" : "pl-6 pr-2"}`}>
-          <div className={collapsed ? "lg:hidden" : ""}>
-            <span className="block text-[35px] leading-none font-black italic tracking-[-.075em] text-white">SalaGest</span>
-            <span className="sr-only">Gestão de ambientes</span>
-          </div>
+        <div className={`h-[90px] shrink-0 flex items-center justify-between ${collapsed ? "px-4 lg:px-3 lg:flex-col lg:justify-center lg:gap-1" : "pl-6 pr-2"}`}>
+          <img src="/brand/logo-menu-dark.svg" alt="ConectaSENAI" className={`w-[176px] h-auto ${collapsed ? "lg:hidden" : ""}`} />
+          {collapsed && <img src="/brand/symbol-dark.svg" alt="ConectaSENAI" className="hidden lg:block w-8 h-8 object-contain" />}
           <button
             type="button"
             aria-label="Fechar menu"
@@ -420,7 +468,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             </button>
             <div>
               <p className="text-[10px] uppercase font-bold tracking-[.12em] text-slate-400">
-                SalaGest · Plataforma institucional
+                ConectaSENAI · Plataforma institucional
               </p>
               <p className="text-sm font-semibold text-white mt-1 truncate max-w-[28vw] sm:max-w-none">
                 {(current?.teacherLabel && !admin ? current.teacherLabel : current?.label) || "Painel"}
@@ -428,34 +476,23 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             </div>
           </div>
           <div className="flex items-center gap-3">
-            {page === "dashboard" && !accountOpen && <button
-              type="button"
-              aria-label={darkMode ? "Ativar modo claro" : "Ativar modo escuro"}
-              title={darkMode ? "Ativar modo claro" : "Ativar modo escuro"}
-              className="rounded-xl min-w-11 min-h-11 flex items-center justify-center text-slate-200 hover:bg-white/10"
-              onClick={() => setDarkMode((current) => !current)}
-            >
-              {darkMode ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}
-            </button>}
             <button
               aria-label="Atualizar dados"
               title="Atualizar"
-              className="hidden sm:flex rounded-xl min-w-11 min-h-11 items-center justify-center text-slate-200 hover:bg-white/10"
-              onClick={() => {
-                void reload();
-                void reloadAgenda();
+              disabled={refreshing}
+              aria-busy={refreshing}
+              className="hidden sm:flex rounded-xl min-w-11 min-h-11 items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-60"
+              onClick={async () => {
+                setRefreshing(true);
+                try { await Promise.all([refresh(), reloadAgenda()]); }
+                finally { setRefreshing(false); }
               }}
             >
               <RefreshCcw size={18} />
             </button>
             <NotificationPopover open={notificationsOpen} unread={unread}
               onOpenChange={value => { setNotificationsOpen(value); if (value) setAccountOpen(false); }}
-              openRelated={(type, id) => {
-                const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
-                  SemesterPlan: "semester-planning", PlanProposal: "semester-planning",
-                  Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
-                if (target) { setRelated({ page: target, id }); setPage(target); }
-              }} />
+              openRelated={openNotification} />
             <div className="hidden sm:block h-9 w-px bg-[#32435f]" />
             <div ref={accountAreaRef} className="relative">
               <button ref={accountHeaderRef} type="button" onClick={openAccount} aria-label="Opções da conta" aria-expanded={accountOpen} aria-controls="account-actions" className="flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[#17243a] text-sm font-bold text-white hover:bg-[#243754] focus-visible:outline-2 focus-visible:outline-sky-300">
@@ -472,14 +509,14 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                 <button ref={firstAccountActionRef} type="button" aria-pressed={darkMode} className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={() => setDarkMode(!darkMode)}>
                   {darkMode ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}Modo escuro<span className="ml-auto text-xs text-[#93a6c6]">{darkMode ? "Ativado" : "Desativado"}</span>
                 </button>
-                <button type="button" className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={() => { setChangingPassword(!changingPassword); setPasswordError(""); }}>
+                <button type="button" aria-expanded={changingPassword} className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={() => { setChangingPassword(!changingPassword); setPasswordError(""); setCurrentPassword(""); setNewPassword(""); }}>
                   <LockKeyhole size={18} aria-hidden="true" />Alterar senha
                 </button>
                 {changingPassword && <form className="space-y-2 border-b border-white/10 px-2 pb-3" onSubmit={(event) => void changePassword(event)}>
-                  <label className="block text-xs text-slate-300">Senha atual
-                    <input className="field mt-1" type="password" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
-                  <label className="block text-xs text-slate-300">Nova senha
-                    <input className="field mt-1" type="password" autoComplete="new-password" required minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
+                  <label htmlFor="account-current-password" className="block text-xs text-slate-300">Senha atual</label>
+                  <PasswordInput id="account-current-password" visibilityLabel="senha atual" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+                  <label htmlFor="account-new-password" className="block text-xs text-slate-300">Nova senha</label>
+                  <PasswordInput id="account-new-password" visibilityLabel="nova senha" autoComplete="new-password" required minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
                   <button type="submit" className="min-h-10 text-xs font-semibold text-white underline" disabled={passwordBusy}>Salvar senha</button>
                   {passwordError && <p role="alert" className="text-xs text-rose-200">{passwordError}</p>}
                 </form>}
@@ -488,14 +525,14 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
                 </button>}
                 {ssoEnabled && linking && <div className="space-y-2 px-2 pb-3">
                   <label className="block text-xs text-slate-300" htmlFor="institutional-link-password">Confirme sua senha local</label>
-                  <input id="institutional-link-password" type="password" autoComplete="current-password" className="field" value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} disabled={linkBusy} />
+                  <PasswordInput id="institutional-link-password" visibilityLabel="senha local" autoComplete="current-password" value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} disabled={linkBusy} />
                   <div className="flex gap-2">
                     <button type="button" className="min-h-10 text-xs underline text-slate-300" disabled={linkBusy} onClick={() => { setLinking(false); setLinkPassword(""); setLinkError(""); }}>Cancelar</button>
                     <button type="button" className="min-h-10 text-xs font-semibold text-white underline disabled:opacity-60" disabled={linkBusy || !linkPassword} onClick={() => void beginInstitutionalLink()}>{linkBusy ? "Abrindo provedor..." : "Continuar"}</button>
                   </div>
                 </div>}
                 {linkError && <p role="alert" className="px-2 text-xs text-rose-200">{linkError}</p>}
-                <button type="button" className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={onLogout}>
+                <button type="button" className="flex w-full min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-white/[.08] focus-visible:outline-2 focus-visible:outline-sky-300" onClick={async () => { if (!planningCloseGuard.current || await planningCloseGuard.current()) onLogout(); }}>
                   <LogOut size={18} aria-hidden="true" />Sair
                 </button>
               </div>}
@@ -519,6 +556,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
             <Busy />
           ) : page === "dashboard" ? (
             <Dashboard user={user} navigate={open} occupations={occupations} openTimeline={openTimeline} openOpportunity={openOpportunity} onExport={openDashboardExport} unread={unread}
+              onCreateBooking={async () => { if (await open("bookings")) setBookingLaunch({ create: true }); }}
+              onChooseBooking={async (bookingId) => { if (await open("bookings")) setBookingLaunch({ bookingId }); }}
               agendaLoading={agendaLoading} agendaError={agendaError}
               onOpenOccupation={(item) => { setAgendaFocus({ date: item.date, roomId: item.roomId, occupationId: item.id }); setPage("agenda"); }} />
           ) : page === "agenda" ? (
@@ -529,7 +568,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
               focus={agendaFocus}
             />
           ) : page === "room-timeline" ? (
-            <RoomTimeline user={user} initialFilter={timelineFilter} contextRef={timelineContext} />
+            <RoomTimeline key={timelineFilter?.classGroupId ?? "rooms"} user={user} initialFilter={timelineFilter} contextRef={timelineContext} />
           ) : page === "opportunities" && admin && opportunitiesEnabled ? (
             <RoomOpportunities initial={opportunityFilter} onTimeline={openTimeline} />
           ) : page === "imports" && admin ? (
@@ -537,37 +576,35 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
           ) : page === "exports" && admin ? (
             <ExportData initial={exportFilter} onInstructorAgenda={() => open("instructor-agenda")} />
           ) : page === "instructor-agenda" ? (
-            <InstructorAgenda user={user} onOpenRelated={(type, id) => { const target = type === "Booking" ? "bookings" : "loans"; setRelated({ page: target, id }); setPage(target); }} onChanged={reloadAgenda} />
+            <InstructorAgenda key={instructorAgendaTeacher ?? "instructors"} user={user} initialTeacherId={instructorAgendaTeacher} onOpenRelated={(type, id) => { const target = type === "Booking" ? "bookings" : "loans"; setRelated({ page: target, id }); setPage(target); }} onChanged={reloadAgenda} />
           ) : page === "rooms" ? (
             <Rooms user={user} onImport={admin ? (kind) => { setImportKind(kind); setPage("imports"); scrollToTop(); } : undefined} />
           ) : page === "academic" ? (
-            <Academic user={user} onPlanning={() => open("semester-planning")} />
+            <Academic user={user} onPlanning={() => void open("semester-planning")} onAgenda={openClassAgenda} />
           ) : page === "pedagogical-catalog" ? (
             <PedagogicalCatalog user={user} />
           ) : page === "teachers" ? (
-            <Teachers user={user} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
+            <Teachers user={user} onAgenda={openInstructorAgenda} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
           ) : page === "schedules" && admin ? (
             <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
-            <SemesterPlanning user={user} reloadAgenda={reloadAgenda} onOpen={(target) => open(target)} />
+            <SemesterPlanning user={user} reloadAgenda={reloadAgenda} closeGuard={planningCloseGuard} focusReview={reviewFocus ?? undefined} onReviewHandled={() => setReviewFocus(null)}
+              focusProposal={related?.page === "semester-planning" && related.semesterId != null ? related : undefined}
+              onFocusHandled={() => setRelated(current => current === related ? null : current)} onOpen={async (target, bookingId) => {
+              if (await open(target) && target === "bookings" && bookingId != null) setRelated({ page: "bookings", id: bookingId });
+            }} />
           ) : page === "bookings" ? (
             <Bookings user={user} reloadAgenda={reloadAgenda}
+              initialCreate={bookingLaunch !== null && "create" in bookingLaunch}
+              initialBookingId={bookingLaunch && "bookingId" in bookingLaunch ? bookingLaunch.bookingId : null}
               focusId={related?.page === "bookings" ? related.id : null} />
           ) : page === "loans" ? (
             loansEnabled ? <Loans user={user} reloadAgenda={reloadAgenda}
               focusId={related?.page === "loans" ? related.id : null} /> : <Notice type="info" message="Empréstimos estão temporariamente desativados." />
           ) : page === "notifications" ? (
-            <Notifications openRelated={(type, id) => {
-              const target = ({ Occupation: "room-timeline", Booking: "bookings", Loan: "loans",
-                SemesterPlan: "semester-planning", PlanProposal: "semester-planning",
-                Assignment: "instructor-agenda", Room: "rooms" } as Record<string, Page>)[type];
-              if (target) { setRelated({ page: target, id }); setPage(target); }
-            }} />
+            <Notifications openRelated={openNotification} />
           ) : null}
         </main>
-        <footer className="py-5 px-8 text-center text-xs text-slate-600">
-          SalaGest · Gestão institucional de ambientes
-        </footer>
       </div>
     </div>
   );
@@ -589,7 +626,7 @@ export default function App() {
     let active = true;
     const onInvalid = () => {
       logout();
-      setAuthMessage("Sua sessão expirou ou foi invalidada. Entre novamente. Formulários ainda não enviados podem precisar ser preenchidos de novo.");
+      setAuthMessage("Sua sessão expirou. Entre novamente para continuar. Alterações não salvas podem ser perdidas.");
     };
     window.addEventListener("salagest:unauthorized", onInvalid);
     const params = new URLSearchParams(window.location.search);
@@ -607,15 +644,15 @@ export default function App() {
     if (ssoError) {
       setAuthMessage(({ provider: "O provedor institucional não concluiu a autenticação.",
         identity: "O provedor não retornou uma identidade válida.",
-        unlinked: "A identidade foi autenticada, mas não está vinculada a uma conta autorizada do SalaGest. Procure a administração.",
+        unlinked: "A identidade foi autenticada, mas não está vinculada a uma conta autorizada do ConectaSENAI. Procure a administração.",
         link: "Não foi possível vincular a identidade. Ela pode já estar associada a outra conta; procure a administração." } as Record<string, string>)[ssoError] ?? "Não foi possível concluir a autenticação institucional.");
     }
-    if (linked) setInstitutionalNotice("Conta institucional vinculada a este usuário do SalaGest.");
+    if (linked) setInstitutionalNotice("Conta institucional vinculada a este usuário do ConectaSENAI.");
     const establishUser = async () => {
       try {
         if (code) {
           const result = await post<{ accessToken: string }>("/auth/institutional/exchange", { code });
-          if (!result?.accessToken) throw new Error("O SalaGest não retornou uma sessão válida.");
+          if (!result?.accessToken) throw new Error("O ConectaSENAI não retornou uma sessão válida.");
           tokenStore.set(result.accessToken);
         }
         const current = tokenStore.get();
@@ -639,6 +676,9 @@ export default function App() {
         <Busy />
       </div>
     );
+  if (user?.requiresPasswordChange) return <RequiredPasswordChange onLogout={logout} onChanged={() => {
+    logout(); setAuthMessage("Senha alterada. Entre novamente para continuar.");
+  }} />;
   return user ? (
     <DataProvider>
       <Workspace user={user} onLogout={logout} onPasswordChanged={() => {

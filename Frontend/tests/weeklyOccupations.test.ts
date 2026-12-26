@@ -46,13 +46,18 @@ test("início preserva navegação, tema e ocupações em ambos os perfis e tama
       assert.ok(role === "Admin" ? timeline < agenda : agenda < timeline);
       for (const width of [1366, 360]) {
         await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width === 360 });
+        if (width === 360) {
+          await waitFor("document.querySelector('[aria-label=\"Lista semanal por dia\"]')?.getClientRects().length > 0");
+          assert.equal(await evaluate("document.querySelector('[aria-label=\"Lista semanal por dia\"]').innerText.includes('Dev 1')"), true);
+          await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Grade').click()");
+        }
         for (const theme of ["light", "dark"]) {
           await evaluate(`document.documentElement.dataset.theme = '${theme}'; localStorage.setItem('salagest-theme', '${theme}')`);
           await waitFor(`document.documentElement.dataset.theme === '${theme}'`);
           assert.equal(await evaluate("localStorage.getItem('salagest-theme')"), theme);
           assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
           const text = await evaluate<string>("document.querySelector('section[aria-label^=\"Laborat\"]').innerText");
-          for (const value of ["Turma 001", "Dev 1", "Docente sintético", "Conflito"])
+          for (const value of ["Dev 1", "Docente sintético", "Conflito"])
             assert.ok(text.includes(value), `Faltou ${value}: ${role}, ${width}, ${theme}`);
           assert.equal(await evaluate("document.querySelector('table').querySelectorAll('thead th').length"), 8);
           assert.equal(await evaluate("!!document.querySelector('td span[aria-label=\"Sem ocupação registrada; disponibilidade desconhecida\"]')"), true);
@@ -64,8 +69,9 @@ test("início preserva navegação, tema e ocupações em ambos os perfis e tama
       await waitFor("!!document.querySelector('[role=dialog]')");
       assert.equal(await evaluate("document.documentElement.dataset.theme"), "dark");
     }
+    await evaluate("document.documentElement.dataset.beforeReload = 'true'");
     await command("Page.reload");
-    await waitFor("!!document.querySelector('main h1')");
+    await waitFor("!document.documentElement.dataset.beforeReload && !!document.querySelector('main h1') && document.documentElement.dataset.theme === 'dark'");
     assert.equal(await evaluate("document.documentElement.dataset.theme"), "dark");
   } finally { await close(); }
 });

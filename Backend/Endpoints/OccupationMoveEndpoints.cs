@@ -111,18 +111,13 @@ public static partial class ApiEndpoints
                 return Results.Ok(new { assessment.Plan.Id, assessment.Preview.AssignmentId,
                     MovedMeetings = changed.Length, assessment.Plan.Revision });
             }
-            catch (SqlException error) when (error.Number is 1205 or 3960 or 1222 or 2601 or 2627)
+            catch (Exception error) when (IsSqlWriteConflict(error))
             {
                 return Results.Conflict(new ApiError("Os dados mudaram durante a confirmação. Consulte a prévia novamente"));
             }
             catch (DbUpdateConcurrencyException)
             {
                 return Results.Conflict(new ApiError("O bloco foi alterado durante a confirmação. Consulte a prévia novamente"));
-            }
-            catch (DbUpdateException error) when (error.InnerException is SqlException sql &&
-                sql.Number is 1205 or 3960 or 1222 or 2601 or 2627)
-            {
-                return Results.Conflict(new ApiError("A disponibilidade ou os dados mudaram durante a confirmação. Consulte a prévia novamente"));
             }
         }).RequireAuthorization("Admin");
 
@@ -205,7 +200,7 @@ public static partial class ApiEndpoints
                 await transaction.CommitAsync();
                 return Results.Ok(new { occupation.Id, occupation.RoomId, occupation.StartsAt, occupation.EndsAt });
             }
-            catch (SqlException error) when (error.Number is 1205 or 3960 or 1222)
+            catch (Exception error) when (IsSqlWriteConflict(error))
             {
                 return Results.Conflict(new ApiError("A disponibilidade mudou durante a confirmação. Atualize o cronograma e tente novamente"));
             }
@@ -534,7 +529,7 @@ public static partial class ApiEndpoints
     private static async Task<List<(OccupationMovePreview Preview, bool Available)>> AssessMoves(AppDbContext db,
         RoomOccupation occupation, DateOnly date, int shiftId, IReadOnlyList<(int Id, Room? Room)> rooms,
         IReadOnlyCollection<int>? exceptOccupationIds = null, bool allowUnchanged = false, bool includeOccupantDetails = true,
-        bool allowTechnicalAcceptance = true)
+        bool allowTechnicalAcceptance = true, bool roomOnly = false)
     {
         var blocks = new List<string>();
         var warnings = new List<string>();
@@ -545,10 +540,10 @@ public static partial class ApiEndpoints
         var origin = new OccupationMoveSlot(occupation.RoomId, sourceRoom?.Name ?? "Ambiente não encontrado",
             DateOnly.FromDateTime(occupation.StartsAt), sourceShift?.Id, sourceShift?.Name,
             occupation.StartsAt, occupation.EndsAt);
-        var shift = await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
-        if (shift is null) blocks.Add("Turno de destino não encontrado");
+        var shift = roomOnly ? sourceShift : await db.Shifts.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shiftId);
+        if (!roomOnly && shift is null) blocks.Add("Turno de destino não encontrado");
         if (date == DateOnly.MinValue) blocks.Add("Data de destino inválida");
-        if (sourceShift is null) blocks.Add("A ocupação original não corresponde a um turno cadastrado");
+        if (!roomOnly && sourceShift is null) blocks.Add("A ocupação original não corresponde a um turno cadastrado");
         if (occupation.Kind == OccupationKind.Bloqueio) blocks.Add("Bloqueios não podem ser remanejados");
         var startsAt = shift is null ? occupation.StartsAt : date.ToDateTime(shift.StartsAt);
         var endsAt = shift is null ? occupation.EndsAt : date.ToDateTime(shift.EndsAt);
@@ -658,10 +653,10 @@ public static partial class ApiEndpoints
             ? await UnitResourcesQuery(db, unitId).ToListAsync() : [];
         var softwareNames = requestNeed is null ? [] : await BookingSoftwareNames(db, requestNeed);
         var need = booking is not null ? Need(booking) : weekly is not null ? Need(weekly.Assignment) :
-            planProposal is not null ? Need(planProposal.Assignment) :
+            planProposal is not null ? Need(planProposal.Assignment) with { Students = planProposal.PlannedStudents ?? planProposal.Assignment.ClassGroup.Students } :
             classGroup is not null ? new RoomNeed(Math.Max(1, classGroup.Students), false,
                 false, false, HardwareTier.Basico, Array.Empty<int>(), 0, false) : null;
-        var conflicts = shift is not null && date != DateOnly.MinValue
+        var conflicts = (roomOnly || shift is not null) && date != DateOnly.MinValue
             ? await ReservationRules.ConflictsAsync(db, rooms.Where(r => r.Room is not null).Select(r => r.Id).ToArray(),
                 startsAt, endsAt, occupation.TeacherId, occupation.ClassGroupId, occupation.Id, exceptOccupationIds)
             : new Dictionary<int, string>();
@@ -692,7 +687,7 @@ public static partial class ApiEndpoints
                     technical.AddRange(assessment.Findings);
                     if (allowTechnicalAcceptance)
                     {
-                        var reasons = BookingTechnicalException.Pedagogical(requirement, room, assessment, requestNeed);
+                        var reasons = BookingTechnicalException.Pedagogical(pedagogicalRequest.RequirementOverrides is null ? requirement : null, room, assessment, requestNeed);
                         if (classification != "Compatible" && reasons is null)
                             roomBlocks.Add("A sala não atende aos requisitos técnicos da atividade.");
                         else
@@ -706,7 +701,7 @@ public static partial class ApiEndpoints
                 else if (capabilityId is not null)
                 {
                     var assessment = EnvironmentCompatibility.Evaluate(requirement, room,
-                        booking?.Students ?? planProposal!.Assignment.ClassGroup.Students, date);
+                        need!.Students, date);
                     classification = assessment.Classification;
                     technical.AddRange(assessment.Findings);
                     if (classification != "Compatible")

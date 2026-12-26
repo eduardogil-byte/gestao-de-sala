@@ -99,28 +99,30 @@ export function Field({
     </label>
   );
 }
-export function SearchableSelect({ label, options, value, onChange, searchThreshold = 12, required = false, disabled = false }: {
+export function SearchableSelect({ label, options, value, onChange, searchThreshold = 12, required = false, disabled = false, ariaLabel }: {
   label: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; disabled?: boolean }[];
   value: string;
   onChange: (value: string) => void;
   searchThreshold?: number;
   required?: boolean;
   disabled?: boolean;
+  ariaLabel?: string;
 }) {
   const [search, setSearch] = useState("");
-  const query = search.trim().toLocaleLowerCase("pt-BR");
-  const visible = options.filter((option) => option.value === value || option.label.toLocaleLowerCase("pt-BR").includes(query));
+  const normalize = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+  const query = options.length > searchThreshold ? normalize(search.trim()) : "";
+  const visible = options.filter((option) => option.value === "" || option.value === value || normalize(option.label).includes(query));
   return <div className="space-y-2">
     {options.length > searchThreshold && <Field label={`Buscar ${label.toLocaleLowerCase("pt-BR")}`}>
       <input className="field" type="search" disabled={disabled} value={search} onChange={(event) => setSearch(event.target.value)} />
     </Field>}
     <Field label={label}>
-      <select className="field" value={value} required={required} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-        {visible.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      <select className="field" aria-label={ariaLabel} value={value} required={required} disabled={disabled} onChange={(event) => { onChange(event.target.value); setSearch(""); }}>
+        {visible.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
       </select>
     </Field>
-    {query && visible.length === 1 && visible[0].value === value && !visible[0].label.toLocaleLowerCase("pt-BR").includes(query) &&
+    {query && !visible.some(option => option.value !== "" && normalize(option.label).includes(query)) &&
       <p className="muted" role="status">Nenhum outro resultado para a busca.</p>}
   </div>;
 }
@@ -169,20 +171,24 @@ export function Notice({
   message,
   type = "error",
   onClose,
+  focusRef,
 }: {
-  message: string;
+  message: ReactNode;
+  focusRef?: React.Ref<HTMLDivElement>;
   type?: "error" | "success" | "info";
   onClose?: () => void;
 }) {
   const success = type === "success";
   return (
     <div
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
       role={type === "error" ? "alert" : "status"}
       aria-live={type === "error" ? "assertive" : "polite"}
       className={`flex items-start gap-3 p-3.5 rounded-xl border text-sm ${success ? "border-emerald-700 bg-emerald-950 text-emerald-100" : type === "info" ? "border-sky-700 bg-sky-950 text-sky-100" : "border-rose-700 bg-rose-950 text-rose-100"}`}
     >
-      {success ? <CheckCircle2 aria-hidden="true" size={18} /> : <AlertCircle aria-hidden="true" size={18} />}
-      <div className="flex-1">{message}</div>
+      {success ? <CheckCircle2 aria-hidden="true" size={18} /> : <AlertCircle aria-hidden="true" size={18} className="shrink-0" />}
+      <div className="min-w-0 flex-1 [&_p]:text-inherit">{message}</div>
       {onClose && (
         <button type="button" aria-label="Fechar aviso" className="-m-2 min-h-10 min-w-10 flex items-center justify-center rounded-lg hover:bg-black/5" onClick={onClose}>
           <X aria-hidden="true" size={17} />
@@ -221,6 +227,7 @@ export function Modal({
   children,
   onClose,
   width = "max-w-2xl",
+  height,
   descriptionId,
   titleAction,
   footer,
@@ -230,6 +237,7 @@ export function Modal({
   children: ReactNode;
   onClose: () => void;
   width?: string;
+  height?: string;
   descriptionId?: string;
   titleAction?: ReactNode;
   footer?: ReactNode;
@@ -302,7 +310,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className={`bg-surface text-ink rounded-panel shadow-xl w-full ${width} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col min-h-0`}
+        className={`bg-surface text-ink rounded-panel shadow-xl w-full ${width} ${height ?? ""} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col min-h-0`}
       >
         <div className="flex shrink-0 justify-between items-center border-b border-line px-4 sm:px-6 py-3 sm:py-4 gap-3">
           <div className="flex min-w-0 items-center gap-2"><h2 id={titleId} className="text-lg font-semibold">{title}</h2>{titleAction}</div>
@@ -315,7 +323,7 @@ export function Modal({
             <X aria-hidden="true" size={19} />
           </button>
         </div>
-        <div className="modal-scroll min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">{children}</div>
+        <div className={`modal-scroll min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 ${height ? "flex-1" : ""}`}>{children}</div>
         {footer && <div className="shrink-0 border-t border-line bg-surface rounded-b-panel p-4 sm:px-6 flex flex-wrap justify-end gap-2">{footer}</div>}
       </div>
     </div>

@@ -55,6 +55,7 @@ public static partial class ApiEndpoints
             item.RoomKind = input.RoomKind;
             item.RequiresProjector = input.RequiresProjector;
             item.RequiredComputers = input.RequiredComputers;
+            item.StudentsPerComputer = input.StudentsPerComputer;
             item.MinRamGb = input.MinRamGb;
             item.ComputersCritical = input.ComputersCritical;
             var replacement = NewRequirement(capabilityId, input);
@@ -118,8 +119,10 @@ public static partial class ApiEndpoints
         if (input is null || input.Resources is null || input.Software is null ||
             (input.RoomKind is not null && !Enum.IsDefined(input.RoomKind.Value)) ||
             input.RequiredComputers is < 1 or > 1000 || input.MinRamGb is < 1 or > 4096 ||
-            (input.MinRamGb is not null && input.RequiredComputers is null) ||
-            (input.Software.Count > 0 && input.RequiredComputers is null) ||
+            input.StudentsPerComputer is < 1 or > 20 ||
+            (input.StudentsPerComputer is not null && input.RequiredComputers is not null) ||
+            (input.RequiredComputers is null && input.StudentsPerComputer is null &&
+                (input.MinRamGb is not null || input.Software.Count > 0)) ||
             input.Resources.Count > 100 || input.Software.Count > 100)
             return "Requisitos de ambiente inválidos";
         var keys = new HashSet<(string, string)>();
@@ -152,6 +155,7 @@ public static partial class ApiEndpoints
         {
             CurricularCapabilityId = capabilityId, RoomKind = input.RoomKind,
             RequiresProjector = input.RequiresProjector, RequiredComputers = input.RequiredComputers,
+            StudentsPerComputer = input.StudentsPerComputer,
             MinRamGb = input.MinRamGb, ComputersCritical = input.ComputersCritical,
             Resources = input.Resources.Select(x => new CapabilityResourceRequirement
             {
@@ -171,7 +175,7 @@ public static partial class ApiEndpoints
         ? new { Registered = false } : new
         {
             Registered = true, item.CurricularCapabilityId, item.RoomKind, item.RequiresProjector,
-            item.RequiredComputers, item.MinRamGb, item.ComputersCritical,
+            item.RequiredComputers, item.StudentsPerComputer, item.MinRamGb, item.ComputersCritical,
             Resources = item.Resources.Select(x => new { x.ResourceCatalogItemId, x.Name, x.Type, x.Quantity, x.Critical }),
             Software = item.Software.Select(x => new { x.SoftwareId, x.RequiredLicenses, x.Critical })
         };

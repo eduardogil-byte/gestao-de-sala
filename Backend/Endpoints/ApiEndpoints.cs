@@ -50,6 +50,14 @@ public static partial class ApiEndpoints
 
     private static IResult Error(string message) => Results.BadRequest(new ApiError(message));
 
+    private static bool IsSqlWriteConflict(Exception error)
+    {
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+            if (cause is Microsoft.Data.SqlClient.SqlException { Number: 1205 or 3960 or 1222 or 2601 or 2627 })
+                return true;
+        return false;
+    }
+
     private static async Task<bool> SoftwareExists(AppDbContext db, IEnumerable<int> ids)
     {
         var unique = ids.Distinct().ToArray();
@@ -78,7 +86,8 @@ public static partial class ApiEndpoints
         r.HasTeacherComputer,
         r.HasInternet,
         r.Active,
-        ComputerGroups = r.ComputerGroups.Select(GroupView)
+        ComputerGroups = r.ComputerGroups.Select(GroupView),
+        Resources = r.Resources.Select(ResourceView)
     };
 
     private static async Task<List<Room>> AllRooms(AppDbContext db)
@@ -88,7 +97,7 @@ public static partial class ApiEndpoints
     private static void MapAccounts(IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/auth").WithTags("Autenticação");
-        api.MapPost("/register", async (RegisterTeacher input, UserManager<AppUser> manager, AppDbContext db) =>
+        api.MapPost("/register", async (RegisterTeacher input, UserManager<AppUser> manager, AppDbContext db, HttpContext context) =>
         {
             if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 120 ||
                 string.IsNullOrWhiteSpace(input.Email)) return Error("Nome e e-mail são obrigatórios");
@@ -100,10 +109,11 @@ public static partial class ApiEndpoints
                 return Results.Conflict(new ApiError("Já existe uma conta com essa matrícula."));
             var user = new AppUser { UserName = email, Email = email, DisplayName = input.Name.Trim(),
                 RegistrationNumber = registration };
+            var temporaryPassword = input.Password is null ? PasswordResetPolicy.CreateTemporaryPassword() : null;
             try
             {
                 await using var transaction = await db.Database.BeginTransactionAsync();
-                var result = await manager.CreateAsync(user, input.Password);
+                var result = await manager.CreateAsync(user, temporaryPassword ?? input.Password!);
                 if (!result.Succeeded)
                 {
                     if (result.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
@@ -113,8 +123,14 @@ public static partial class ApiEndpoints
                 var roleResult = await manager.AddToRoleAsync(user, input.Role);
                 if (!roleResult.Succeeded)
                     return Results.Problem("Não foi possível concluir o cadastro da conta.");
+                if (temporaryPassword is not null)
+                {
+                    var marked = await manager.AddClaimAsync(user, new Claim(PasswordResetPolicy.RequiredClaim, "true"));
+                    if (!marked.Succeeded) return Results.Problem("Não foi possível preparar a troca de senha inicial.");
+                }
                 await transaction.CommitAsync();
-                return Results.Created("/api/me", new { user.Id, user.DisplayName, user.Email, user.RegistrationNumber, input.Role });
+                if (temporaryPassword is not null) context.Response.Headers.CacheControl = "no-store";
+                return Results.Created("/api/me", new { user.Id, user.DisplayName, user.Email, user.RegistrationNumber, input.Role, temporaryPassword });
             }
             catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
             {
@@ -144,6 +160,7 @@ public static partial class ApiEndpoints
                 user.Id,
                 user.Email,
                 user.DisplayName,
+                RequiresPasswordChange = PasswordResetPolicy.RequiresChange(current),
                 Roles = await manager.GetRolesAsync(user)
             });
         }).RequireAuthorization().WithTags("Autenticação");
@@ -153,6 +170,8 @@ public static partial class ApiEndpoints
                     db.Roles.Any(r => r.Id == ur.RoleId && (r.Name == "Admin" || r.Name == "Professor"))))
                 .OrderBy(u => u.DisplayName)
                 .Select(u => new { u.Id, u.DisplayName, u.Email, u.RegistrationNumber,
+                    WeeklyWorkloadLimitHours = u.WeeklyWorkloadLimitHours ?? AppUser.DefaultWeeklyWorkloadLimitHours,
+                    SemesterWorkloadLimitHours = u.SemesterWorkloadLimitHours ?? AppUser.DefaultSemesterWorkloadLimitHours,
                     Role = db.UserRoles.Any(ur => ur.UserId == u.Id &&
                         db.Roles.Any(r => r.Id == ur.RoleId && r.Name == "Admin")) ? "Admin" : "Professor" })
                 .ToListAsync())).RequireAuthorization("Admin").WithTags("Instrutores");
@@ -165,7 +184,9 @@ public static partial class ApiEndpoints
                 u.Id,
                 u.DisplayName,
                 Email = isAdmin ? u.Email : null,
-                RegistrationNumber = isAdmin ? u.RegistrationNumber : null
+                RegistrationNumber = isAdmin ? u.RegistrationNumber : null,
+                WeeklyWorkloadLimitHours = isAdmin || u.Id == UserId(current) ? (u.WeeklyWorkloadLimitHours ?? AppUser.DefaultWeeklyWorkloadLimitHours) : (decimal?)null,
+                SemesterWorkloadLimitHours = isAdmin || u.Id == UserId(current) ? (u.SemesterWorkloadLimitHours ?? AppUser.DefaultSemesterWorkloadLimitHours) : (decimal?)null
             }));
         }).RequireAuthorization().WithTags("Instrutores");
         app.MapPut("/api/teachers/{teacherId}", (string teacherId, UpdateTeacher input,
@@ -178,11 +199,12 @@ public static partial class ApiEndpoints
             if (input.Role is not ("Professor" or "Admin"))
                 return Task.FromResult(Error("Selecione um perfil de acesso válido."));
             return SaveAccount(id, input.Name, input.Email, input.RegistrationNumber, input.Role, manager, db, current,
-                config["Seed:AdminEmail"]?.Trim());
+                config["Seed:AdminEmail"]?.Trim(), input.WorkloadLimits);
         }).RequireAuthorization("Admin").WithTags("Contas");
 
         static async Task<IResult> SaveAccount(string id, string? name, string? email, string? registration,
-            string? role, UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current, string? seedEmail = null)
+            string? role, UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current, string? seedEmail = null,
+            TeacherWorkloadLimitsInput? workloadLimits = null)
         {
             name = name?.Trim() ?? "";
             email = email?.Trim() ?? "";
@@ -190,6 +212,9 @@ public static partial class ApiEndpoints
             if (name.Length is 0 or > 120) return Error("Informe um nome com até 120 caracteres.");
             if (email.Length > 256 || !new EmailAddressAttribute().IsValid(email)) return Error("Informe um e-mail válido.");
             if (registration?.Length > 30) return Error("A matrícula deve ter até 30 caracteres.");
+            static bool ValidLimit(decimal? hours) => hours is null || hours is > 0 and <= 999999.99m && decimal.Round(hours.Value, 2) == hours.Value;
+            if (workloadLimits is not null && (role != "Professor" || !ValidLimit(workloadLimits.WeeklyHours) || !ValidLimit(workloadLimits.SemesterHours)))
+                return Error("Informe limites de carga positivos, com até duas casas decimais, ou deixe os campos vazios.");
             try
             {
                 await using var transaction = role is not null
@@ -229,9 +254,14 @@ public static partial class ApiEndpoints
                 if (registration is not null &&
                     await db.Users.AnyAsync(u => u.Id != user.Id && u.RegistrationNumber == registration))
                     return Results.Conflict(new ApiError("Já existe um docente com essa matrícula."));
-                var before = new { user.DisplayName, user.Email, user.RegistrationNumber, Role = previousRole };
+                var before = new { user.DisplayName, user.Email, user.RegistrationNumber, user.WeeklyWorkloadLimitHours, user.SemesterWorkloadLimitHours, Role = previousRole };
                 user.DisplayName = name;
                 user.RegistrationNumber = registration;
+                if (workloadLimits is not null)
+                {
+                    user.WeeklyWorkloadLimitHours = workloadLimits.WeeklyHours;
+                    user.SemesterWorkloadLimitHours = workloadLimits.SemesterHours;
+                }
                 if (emailChanged)
                 {
                     user.Email = email;
@@ -240,7 +270,7 @@ public static partial class ApiEndpoints
                 }
                 AuditTrail.Add(db, role is null ? "Teacher" : "Account", user.Id,
                     roleChanged ? "Perfil de acesso alterado" : "Dados cadastrais alterados", UserId(current), before,
-                    new { user.DisplayName, user.Email, user.RegistrationNumber, Role = role ?? previousRole });
+                    new { user.DisplayName, user.Email, user.RegistrationNumber, user.WeeklyWorkloadLimitHours, user.SemesterWorkloadLimitHours, Role = role ?? previousRole });
                 IdentityResult result;
                 if (roleChanged && role is not null)
                 {
@@ -548,6 +578,7 @@ public static partial class ApiEndpoints
             await using var shiftTx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var item = await db.Classes.FindAsync(id);
             if (item is null) return Results.NotFound();
+            if (input.Students is < 1 or > 500) return Error("Informe entre 1 e 500 alunos.");
             var oldShiftId = item.ShiftId;
             var oldCourseId = item.CourseId;
             var oldModuleId = item.CourseModuleId;
@@ -600,12 +631,13 @@ public static partial class ApiEndpoints
                 c.SemesterId == item.SemesterId && c.NormalizedCode == normalizedCode))
                 return Results.Conflict(new ApiError("Já existe uma turma com este código no semestre."));
             var before = new { item.Name, item.Code, ShiftId = oldShiftId,
-                CourseId = oldCourseId, CourseModuleId = oldModuleId };
+                CourseId = oldCourseId, CourseModuleId = oldModuleId, item.Students };
             item.Name = input.Name.Trim();
             item.Code = string.IsNullOrWhiteSpace(input.Code) ? null : input.Code.Trim();
             item.NormalizedCode = normalizedCode;
+            if (input.Students is int students) item.Students = students;
             AuditTrail.Add(db, "ClassGroup", id.ToString(), "Alterada", UserId(current), before,
-                new { item.Name, item.Code, item.ShiftId, item.CourseId, item.CourseModuleId });
+                new { item.Name, item.Code, item.ShiftId, item.CourseId, item.CourseModuleId, item.Students });
             if (shiftPreview is not null)
                 AuditTrail.Add(db, "ClassGroup", id.ToString(), "TurnoOficialAlterado", UserId(current),
                     new { ShiftId = oldShiftId }, new { item.ShiftId, Confirmed = true, shiftPreview.Links });

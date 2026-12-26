@@ -24,7 +24,7 @@ test("notificações mostram assunto, leitura, vínculo e histórico sem expor l
     assert.doesNotMatch(read, /Lida<\/button>/);
     const legacy = renderToStaticMarkup(createElement(NotificationItem,
       { ...options, row: { ...base, subject: null, relatedType: null, relatedId: null } }));
-    assert.match(legacy, /Aviso do SalaGest/);
+    assert.match(legacy, /Aviso do ConectaSENAI/);
     assert.doesNotMatch(legacy, /Abrir empréstimo|Abrir reserva/);
     const loan = renderToStaticMarkup(createElement(NotificationItem,
       { ...options, row: { ...base, relatedType: "Loan", relatedId: 3 } }));
@@ -32,6 +32,9 @@ test("notificações mostram assunto, leitura, vínculo e histórico sem expor l
     const booking = renderToStaticMarkup(createElement(NotificationItem,
       { ...options, row: { ...base, relatedType: "Booking", relatedId: 4 } }));
     assert.match(booking, /Abrir reserva/);
+    const planning = renderToStaticMarkup(createElement(NotificationItem,
+      { ...options, row: { ...base, subject: "Solicitação de cadastro na UC", relatedType: "PlanProposal", relatedId: 5, relatedSemesterId: 2 } }));
+    assert.match(planning, /Abrir planejamento/);
     const opened = renderToStaticMarkup(createElement(NotificationItem, { ...options, showHistory: true }));
     assert.match(opened, /Carregando dados/);
     const page = renderToStaticMarkup(createElement(Notifications, { openRelated: () => {} }));

@@ -6,6 +6,11 @@ namespace SalaGest.Api.Services;
 
 public static class ReservationRules
 {
+    public static bool CanReplaceClassOccupation(string? teacherId, int? classId, OccupationKind kind,
+        DateTime start, DateTime end, string requestedTeacher, int? requestedClass, DateTime requestedStart, DateTime requestedEnd) =>
+        requestedClass.HasValue && classId == requestedClass && teacherId == requestedTeacher &&
+        kind != OccupationKind.Bloqueio && start == requestedStart && end == requestedEnd;
+
     public static async Task<IReadOnlyDictionary<DateOnly, string>> AssignmentConflictsAsync(AppDbContext db,
         string teacherId, int classId, DateOnly from, DateOnly to, TimeOnly startsAt, TimeOnly endsAt)
     {

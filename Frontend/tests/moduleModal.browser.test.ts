@@ -40,6 +40,7 @@ test("módulo abre em modal, valida campos e preserva erros e salvamento no curs
     await waitFor(`adminTest.pending.some(p => p.path === '${path}')`);
     await evaluate(`adminTest.catalog['${path}'].push({id:3,courseId:1,name:'Módulo novo',order:3}); adminTest.reply('${path}', {}, 201)`);
     await waitFor("!document.querySelector('[role=dialog]') && document.body.innerText.includes('Cadastro realizado.')");
+    await waitFor("document.body.innerText.includes('Módulo novo') && [...document.querySelectorAll('button:not([disabled])')].some(b => b.textContent.trim() === 'Novo módulo')");
     await evaluate("adminTest.click('Novo módulo')");
     await waitFor("!!document.querySelector('[role=dialog]')");
     await command('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});

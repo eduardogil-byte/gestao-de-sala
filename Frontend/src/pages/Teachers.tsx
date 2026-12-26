@@ -1,9 +1,10 @@
 import { InfoTooltip } from "../components/InfoTooltip";
 import { useEffect, useState, type FormEvent } from "react";
-import { Plus, Search } from "lucide-react";
+import { Copy, KeyRound, Plus, Search } from "lucide-react";
 import { useData } from "../lib/data";
-import { put, read, register } from "../lib/api";
+import { post, put, read, register } from "../lib/api";
 import { resultMessage } from "../lib/utils";
+import { PasswordInput } from "../components/PasswordInput";
 import { TeacherProfile } from "../components/TeacherProfile";
 import { Busy, Card, Empty, Field, MetricCard, Modal, Notice, SectionHeading, SubmitButton, Title, useConfirmation } from "../components/UI";
 import type { Teacher, User } from "../types";
@@ -18,7 +19,23 @@ function AccessProfileField({ value, onChange, disabled }: { value: AccountRole;
   </select></Field>;
 }
 
-export function Teachers({ user, onImport }: { user: User; onImport?: () => void }) {
+function TemporaryPasswordDelivery({ password, onClose }: { password: string; onClose: () => void }) {
+  const [copyMessage, setCopyMessage] = useState("");
+  async function copyPassword() {
+    try { await navigator.clipboard.writeText(password); setCopyMessage("Senha copiada."); }
+    catch { setCopyMessage("Mostre a senha e copie manualmente."); }
+  }
+  return <>
+    <Field label="Senha temporária"><PasswordInput className="font-mono" autoComplete="off" readOnly value={password} /></Field>
+    {copyMessage && <p role="status" className="text-sm text-muted-ink">{copyMessage}</p>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className="btn-secondary" onClick={() => void copyPassword()}><Copy size={16} aria-hidden="true" />Copiar senha</button>
+      <button type="button" className="btn-primary" onClick={onClose}>Concluir</button>
+    </div>
+  </>;
+}
+
+export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: () => void; onAgenda?: (teacherId: string) => void }) {
   const admin = user.roles.includes("Admin");
   const { data, reload, loading, revision } = useData();
   const [accounts, setAccounts] = useState<Teacher[]>([]);
@@ -28,33 +45,58 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileState, setProfileState] = useState({ busy: false, dirty: false });
   const confirm = useConfirmation();
-  const [account, setAccount] = useState<{ name: string; email: string; registrationNumber: string; role: AccountRole } | null>(null);
+  const [account, setAccount] = useState<{ name: string; email: string; registrationNumber: string; role: AccountRole; weeklyHours: string; semesterHours: string } | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState("");
+  const [temporaryPassword, setTemporaryPassword] = useState("");
   const accountDirty = () => {
     const current = directory.find((item) => item.id === teacherId);
     return !!account && !!current && (account.name !== current.displayName || account.email !== (current.email ?? "") ||
-      account.registrationNumber !== (current.registrationNumber ?? "") || account.role !== (current.role ?? "Professor"));
+      account.registrationNumber !== (current.registrationNumber ?? "") || account.role !== (current.role ?? "Professor") ||
+      account.weeklyHours !== String(current.weeklyWorkloadLimitHours ?? "") || account.semesterHours !== String(current.semesterWorkloadLimitHours ?? ""));
   };
   const discard = (message: string) => confirm({ title: "Descartar alterações?", message, confirmLabel: "Descartar alterações", danger: true });
   async function closeProfile() {
-    if (profileState.busy || accountBusy) return;
-    if (accountDirty() && !await discard("As alterações da conta ainda não foram salvas.")) return;
-    if (profileState.dirty && !await discard("As alterações das informações profissionais ainda não foram salvas.")) return;
+    if (profileState.busy || accountBusy || resetBusy) return false;
+    if (accountDirty() && !await discard("As alterações da conta ainda não foram salvas.")) return false;
+    if (profileState.dirty && !await discard("As alterações das informações profissionais ainda não foram salvas.")) return false;
     setProfileOpen(false);
     setAccount(null);
+    closeReset();
     setProfileState({ busy: false, dirty: false });
+    return true;
   }
   async function cancelAccount() {
     if (accountBusy) return;
     if (accountDirty() && !await discard("As alterações da conta ainda não foram salvas.")) return;
     setAccount(null); setError("");
   }
+  function closeReset() {
+    if (resetBusy) return;
+    setResetOpen(false); setResetError(""); setTemporaryPassword("");
+  }
+  async function resetPassword() {
+    if (!admin || !teacherId || teacherId === user.id || resetBusy || temporaryPassword) return;
+    setResetBusy(true); setResetError("");
+    try {
+      const route = directory.find(item => item.id === teacherId)?.role === "Admin" ? "accounts" : "teachers";
+      const result = await post<{ temporaryPassword: string }>(`/${route}/${encodeURIComponent(teacherId)}/reset-password`);
+      setTemporaryPassword(result.temporaryPassword);
+    } catch (cause) { setResetError(resultMessage(cause)); }
+    finally { setResetBusy(false); }
+  }
   async function saveAccount(event: FormEvent) {
     event.preventDefault();
     if (!admin || accountBusy || !account) return;
     setAccountBusy(true); setError(""); setSuccess("");
     try {
-      await put(`/accounts/${encodeURIComponent(teacherId)}`, account);
+      await put(`/accounts/${encodeURIComponent(teacherId)}`, {
+        name: account.name, email: account.email, registrationNumber: account.registrationNumber, role: account.role,
+        ...(account.role === "Professor" ? { workloadLimits: { weeklyHours: account.weeklyHours === "" ? null : Number(account.weeklyHours),
+          semesterHours: account.semesterHours === "" ? null : Number(account.semesterHours) } } : {}),
+      });
       if (account.role === "Admin") setProfileState({ busy: false, dirty: false });
       await reload();
       setAccount(null);
@@ -63,13 +105,13 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
     finally { setAccountBusy(false); }
   }
   const [createOpen, setCreateOpen] = useState(false);
+  const [createdAccount, setCreatedAccount] = useState<{ name: string; password: string } | null>(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [registrationNumber, setRegistrationNumber] = useState("");
   const [role, setRole] = useState<AccountRole>("Professor");
   useEffect(() => {
@@ -86,11 +128,12 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
     if (!admin || busy) return;
     setBusy(true); setError(""); setSuccess("");
     try {
-      await register(name, email, password, registrationNumber, role);
-      await reload();
-      setName(""); setEmail(""); setPassword(""); setRegistrationNumber(""); setRole("Professor");
+      const result = await register(name, email, registrationNumber, role);
+      if (result.temporaryPassword) setCreatedAccount({ name: name.trim(), password: result.temporaryPassword });
+      setName(""); setEmail(""); setRegistrationNumber(""); setRole("Professor");
       setCreateOpen(false);
-      setSuccess(`${roleLabel(role)} cadastrado.`);
+      setSuccess(result.temporaryPassword ? `${roleLabel(role)} cadastrado.` : `${roleLabel(role)} cadastrado. Redefina a senha para entregar o acesso.`);
+      await reload();
     } catch (cause) { setError(resultMessage(cause)); }
     finally { setBusy(false); }
   }
@@ -141,6 +184,7 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
         {selected.email && <p>{selected.email}</p>}
         <p>Matrícula: {selected.registrationNumber || "Não informada"}</p>
         <p>Perfil de acesso: {roleLabel(selected.role)}</p>
+        {selected.role !== "Admin" && <p>Limites de carga: {selected.weeklyWorkloadLimitHours == null ? "—" : `${selected.weeklyWorkloadLimitHours} h/semana`} · {selected.semesterWorkloadLimitHours == null ? "—" : `${selected.semesterWorkloadLimitHours} h/semestre`}</p>}
       </div>}
       {error && !account && <Notice message={error} />}
       {success && <Notice type="success" message={success} />}
@@ -153,16 +197,35 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
         <AccessProfileField value={account.role} disabled={teacherId === user.id}
           onChange={(role) => setAccount({ ...account, role })} />
         {teacherId === user.id && <p className="self-center text-sm text-muted-ink">Outro administrador pode alterar seu perfil de acesso.</p>}
+        {account.role === "Professor" && <>
+          <Field label="Limite semanal (h)"><input className="field" type="number" min={0.01} max={999999.99} step={0.01} placeholder="Padrão institucional" value={account.weeklyHours} onChange={event => setAccount({ ...account, weeklyHours: event.target.value })} /></Field>
+          <Field label="Limite semestral (h)"><input className="field" type="number" min={0.01} max={999999.99} step={0.01} placeholder="Padrão institucional" value={account.semesterHours} onChange={event => setAccount({ ...account, semesterHours: event.target.value })} /></Field>
+        </>}
         <div className="flex flex-wrap justify-end gap-2 sm:col-span-2"><button type="button" className="btn-secondary" onClick={() => void cancelAccount()}>Cancelar</button><SubmitButton busy={accountBusy}>Salvar dados</SubmitButton></div>
       </fieldset></form></Modal>}
       {selected?.role !== "Admin" && <TeacherProfile key={`${teacherId}|${selected?.displayName ?? ""}`} teacherId={teacherId} admin={admin} onStateChange={setProfileState} />}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+        {admin && selected?.role !== "Admin" && onAgenda && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={async () => { if (await closeProfile()) onAgenda(teacherId); }}>Ver agenda</button>}
+        {admin && selected && teacherId !== user.id && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} aria-haspopup="dialog" onClick={() => setResetOpen(true)}><KeyRound size={16} aria-hidden="true" />Redefinir senha</button>}
         {admin && selected && <button type="button" className="btn-secondary" disabled={profileState.busy} aria-haspopup="dialog"
-          onClick={() => { setError(""); setSuccess(""); setAccount({ name: selected.displayName, email: selected.email ?? "", registrationNumber: selected.registrationNumber ?? "", role: selected.role ?? "Professor" }); }}>Editar</button>}
+          onClick={() => { setError(""); setSuccess(""); setAccount({ name: selected.displayName, email: selected.email ?? "", registrationNumber: selected.registrationNumber ?? "", role: selected.role ?? "Professor", weeklyHours: String(selected.weeklyWorkloadLimitHours ?? ""), semesterHours: String(selected.semesterWorkloadLimitHours ?? "") }); }}>Editar</button>}
         <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={() => void closeProfile()}>Fechar</button>
       </div>
     </div></Modal>}
-    {admin && createOpen && <Modal title="Cadastrar usuário" width="max-w-xl" onClose={() => { if (!busy) { setCreateOpen(false); setPassword(""); setError(""); } }}>
+    {resetOpen && selected && teacherId !== user.id && <Modal title="Redefinir senha" width="max-w-md" onClose={closeReset}>
+      <div className="space-y-4">
+        <p className="font-semibold text-ink break-words">{selected.displayName}</p>
+        {resetError && <Notice message={resetError} />}
+        {temporaryPassword ? <>
+          <Notice type="success" message="Senha redefinida. Entregue a senha temporária ao usuário." />
+          <TemporaryPasswordDelivery password={temporaryPassword} onClose={closeReset} />
+        </> : <>
+          <p className="text-sm text-muted-ink">As sessões anteriores serão encerradas. O usuário deverá trocar a senha no próximo acesso.</p>
+          <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={resetBusy} onClick={closeReset}>Cancelar</button><button type="button" className="btn-primary" disabled={resetBusy} onClick={() => void resetPassword()}>{resetBusy ? "Redefinindo…" : "Redefinir senha"}</button></div>
+        </>}
+      </div>
+    </Modal>}
+    {admin && createOpen && <Modal title="Cadastrar usuário" width="max-w-xl" onClose={() => { if (!busy) { setCreateOpen(false); setError(""); } }}>
       {error && <div className="mb-3"><Notice message={error} /></div>}
       <form onSubmit={(event) => void create(event)}><fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
         <Field label="Nome"><input className="field" required maxLength={120} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></Field>
@@ -170,9 +233,15 @@ export function Teachers({ user, onImport }: { user: User; onImport?: () => void
         <Field label="Matrícula (opcional)"><input className="field" maxLength={30} autoComplete="off" value={registrationNumber} onChange={(event) => setRegistrationNumber(event.target.value)} /></Field>
         <AccessProfileField value={role} onChange={setRole} />
         {role === "Admin" && <p className="text-sm text-muted-ink sm:col-span-2">Administradores podem gerenciar cadastros e criar outras contas.</p>}
-        <Field label="Senha inicial" className="sm:col-span-2"><input type="password" minLength={8} required autoComplete="new-password" className="field" value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
-        <div className="sm:col-span-2 flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setCreateOpen(false); setPassword(""); setError(""); }}>Cancelar</button><SubmitButton busy={busy}>Criar {roleLabel(role).toLocaleLowerCase("pt-BR")}</SubmitButton></div>
+        <div className="sm:col-span-2 flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setCreateOpen(false); setError(""); }}>Cancelar</button><SubmitButton busy={busy}>Criar {roleLabel(role).toLocaleLowerCase("pt-BR")}</SubmitButton></div>
       </fieldset></form>
+    </Modal>}
+    {createdAccount && <Modal title="Usuário cadastrado" width="max-w-md" onClose={() => setCreatedAccount(null)}>
+      <div className="space-y-4">
+        <p className="break-words font-semibold text-ink">{createdAccount.name}</p>
+        <p className="text-sm text-muted-ink">Entregue a senha ao usuário. A troca é obrigatória no primeiro acesso.</p>
+        <TemporaryPasswordDelivery password={createdAccount.password} onClose={() => setCreatedAccount(null)} />
+      </div>
     </Modal>}
   </div>;
 }

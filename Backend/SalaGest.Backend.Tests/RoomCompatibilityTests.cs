@@ -7,7 +7,7 @@ namespace SalaGest.Backend.Tests;
 public class RoomCompatibilityTests
 {
     [Fact]
-    public void OperationalComputersAndValidLicensesLimitOrdinaryBookings()
+    public void OperationalComputersAndInstallationsLimitOrdinaryBookings()
     {
         var date = new DateOnly(2027, 3, 1);
         var group = new ComputerGroup { Quantity = 25, OperationalQuantity = 10,
@@ -22,16 +22,12 @@ public class RoomCompatibilityTests
         Assert.NotNull(RoomCompatibility.Incompatibility(room, need, date));
         group.OperationalQuantity = 20;
         group.Software[0].LicenseQuantity = null;
-        Assert.NotNull(RoomCompatibility.Incompatibility(room, need, date));
-        group.Software[0].LicenseQuantity = 25;
         Assert.Null(RoomCompatibility.Incompatibility(room, need, date));
         group.Software[0].LicenseQuantity = 19;
-        Assert.NotNull(RoomCompatibility.Incompatibility(room, need, date));
-        group.Software[0].LicenseQuantity = 20;
         group.Software[0].LicenseExpiresOn = new DateOnly(2027, 2, 28);
-        Assert.NotNull(RoomCompatibility.Incompatibility(room, need, date));
-        group.Software[0].LicenseExpiresOn = date;
         Assert.Null(RoomCompatibility.Incompatibility(room, need, date));
+        group.Software[0].InstalledQuantity = 20;
+        Assert.NotNull(RoomCompatibility.Incompatibility(room, need, date));
         room.Seats = 19;
         Assert.Equal("Capacidade de alunos insuficiente", RoomCompatibility.Incompatibility(room, need, date));
     }

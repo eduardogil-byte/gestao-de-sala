@@ -125,7 +125,7 @@ test("mudar módulo limpa instrutores e Professor apenas consulta histórico", {
     assert.deepEqual(await evaluate("adminTest.pending.find(r=>r.path==='/api/classes/7/continue').body.teachers"), []);
     await evaluate("adminTest.reply('/api/classes/7/continue',{error:'Falha controlada'},409)");
     await waitFor("document.body.innerText.includes('Falha controlada')");
-    await evaluate("adminTest.reset('academic','Professor',{'/api/classes':[{id:7,name:'Turma antiga',semesterId:1,students:25}],'/api/classes/7/history':[{id:7,semesterId:1,semesterName:'Semestre A'}],'/api/classes/7/units':{legacyWithoutModule:true,presentialHours:0,eadHours:0,unitsWithoutHours:0,units:[]}})");
+    await evaluate("adminTest.reset('academic','Professor',{'/api/assignments':[{classGroupId:7,teacherId:'t0',endedAtUtc:null}],'/api/classes':[{id:7,name:'Turma antiga',semesterId:1,students:25}],'/api/classes/7/history':[{id:7,semesterId:1,semesterName:'Semestre A'}],'/api/classes/7/units':{legacyWithoutModule:true,presentialHours:0,eadHours:0,unitsWithoutHours:0,units:[]}})");
     await waitFor("document.body.innerText.includes('Turma antiga')");
     await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Turma antiga').click()");
     await waitFor("document.body.innerText.includes('Histórico de semestres')");

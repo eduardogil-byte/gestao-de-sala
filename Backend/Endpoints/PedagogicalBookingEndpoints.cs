@@ -27,6 +27,7 @@ public static partial class ApiEndpoints
 
     private static async Task ApplyAssignmentNeeds(AppDbContext db, BookingRequest booking)
     {
+        if (booking.RequirementOverrides is not null) return;
         var assignments = await db.Assignments.AsNoTracking().Include(a => a.Software)
             .Where(a => a.TeacherId == booking.TeacherId && a.ClassGroupId == booking.ClassGroupId &&
                 a.CurricularUnitId == booking.CurricularUnitId && a.EndedAtUtc == null).ToListAsync();
@@ -45,10 +46,51 @@ public static partial class ApiEndpoints
         CapabilityEnvironmentRequirement? requirement, Room room, DateOnly date, RoomNeed need,
         IReadOnlyList<CurricularUnitResourceRequirement> resources, IReadOnlyDictionary<int, string> softwareNames)
     {
+        if (booking.RequirementOverrides is { } selected)
+        {
+            var effective = new CapabilityEnvironmentRequirement
+            {
+                RoomKind = selected.RoomKind,
+                RequiredComputers = selected.RequiredComputers,
+                Resources = (selected.Resources ?? []).Select(r => new CapabilityResourceRequirement
+                {
+                    Name = r.Name, Type = r.Category, Quantity = r.Quantity, Critical = true,
+                    NormalizedName = NormalizeResource(r.Name), NormalizedType = NormalizeResource(r.Category)
+                }).ToList(),
+                Software = (selected.Software ?? []).Where(s => need.SoftwareIds.Contains(s.SoftwareId))
+                    .Select(s => new CapabilitySoftwareRequirement
+                    {
+                        SoftwareId = s.SoftwareId, RequiredLicenses = s.RequiredLicenses,
+                        Software = new Software { Id = s.SoftwareId, Name = softwareNames.GetValueOrDefault(s.SoftwareId) ?? "" }
+                    }).ToList()
+            };
+            if (selected.RequiredComputers is int count)
+                need = need with { Students = count, StudentsPerComputer = 1 };
+            var requested = booking.Resources.Select(r => new CurricularUnitResourceRequirement
+            {
+                ResourceCatalogItemId = r.ResourceCatalogItemId, ResourceCatalogItem = r.ResourceCatalogItem,
+                Quantity = r.Quantity
+            }).ToList();
+            return EnvironmentCompatibility.Evaluate(effective, room, booking.Students, date,
+                unitResources: requested, additional: need, additionalSoftwareNames: softwareNames,
+                requireConfiguredCriteria: false);
+        }
         return EnvironmentCompatibility.Evaluate(requirement, room, booking.Students, date,
             unitResources: resources, additional: need, additionalSoftwareNames: softwareNames,
             requireConfiguredCriteria: false, bookingResources: booking.Resources);
     }
+
+    private static string NormalizeResource(string value) =>
+        string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+
+    private static bool InvalidOverrides(ActivityRequirements? selected, List<int>? softwareIds) =>
+        selected is not null && (selected.RequiredComputers is < 1 or > 100000 ||
+            selected.RoomKind is { } kind && !Enum.IsDefined(kind) ||
+            selected.Resources?.Any(r => r is null || string.IsNullOrWhiteSpace(r.Name) ||
+                r.Name.Length > 250 || r.Category is null || r.Category.Length > 250 ||
+                r.Quantity is < 1 or > 100000) == true ||
+            selected.Software?.Any(s => s is null || softwareIds?.Contains(s.SoftwareId) != true ||
+                s.RequiredLicenses is < 1 or > 100000) == true);
 
     private static async Task<Dictionary<int, string>> BookingSoftwareNames(AppDbContext db, RoomNeed need) =>
         need.SoftwareIds.Count == 0 ? [] : await db.SoftwareCatalog.AsNoTracking()
@@ -110,11 +152,14 @@ public static partial class ApiEndpoints
                 return new { Date = date, o.StartsAt, o.EndsAt, o.RoomName,
                     CurricularUnitName = loan is null ? o.CurricularUnitName : loan.CurricularUnitName,
                     TeacherName = actualTeacher is null ? "Instrutor não identificado" : teachers.GetValueOrDefault(actualTeacher),
-                    CanReplace = o.TeacherId == teacherId && o.ClassGroupId == classGroupId &&
-                        o.Kind != OccupationKind.Bloqueio && !loans.Any(l => l.RoomOccupationId == o.Id),
+                    CanReplace = ReservationRules.CanReplaceClassOccupation(o.TeacherId, o.ClassGroupId, o.Kind,
+                        o.StartsAt, o.EndsAt, teacherId, classGroupId, date.ToDateTime(shift.StartsAt), date.ToDateTime(shift.EndsAt))
+                        && !loans.Any(l => l.RoomOccupationId == o.Id),
                     Matches = actualClass == classGroupId && overlaps };
             }).Where(o => o.Matches).OrderBy(o => o.StartsAt).ToList();
-            return Results.Ok(conflicts);
+            var singleDates = conflicts.GroupBy(o => o.Date).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
+            return Results.Ok(conflicts.Select(o => new { o.Date, o.StartsAt, o.EndsAt, o.RoomName, o.CurricularUnitName,
+                o.TeacherName, CanReplace = o.CanReplace && singleDates.Contains(o.Date) }));
         }).RequireAuthorization(policy => policy.RequireRole("Admin", "Professor")).WithTags("Reservas por turno");
 
         app.MapGet("/api/bookings/pedagogical-options", async (string? teacherId, ClaimsPrincipal current, AppDbContext db) =>
@@ -148,7 +193,7 @@ public static partial class ApiEndpoints
                 .ToDictionary(x => x.CurricularCapabilityId);
             var resources = (await db.CurricularUnitResourceRequirements.AsNoTracking()
                 .Where(x => unitIds.Contains(x.CurricularUnitId))
-                .Select(x => new { x.CurricularUnitId, x.ResourceCatalogItem.Name, x.Quantity }).ToListAsync())
+                .Select(x => new { x.CurricularUnitId, x.ResourceCatalogItemId, x.ResourceCatalogItem.Name, x.ResourceCatalogItem.Category, x.Quantity }).ToListAsync())
                 .ToLookup(x => x.CurricularUnitId);
             var qualifications = await db.TeacherUnitQualifications.AsNoTracking()
                 .Where(x => x.TeacherId == teacherId && unitIds.Contains(x.CurricularUnitId))
@@ -160,7 +205,7 @@ public static partial class ApiEndpoints
                 x.CurricularUnitId, x.UnitName,
                 x.Weekday, x.PreferredShiftId,
                 QualificationWarning = !qualified.Contains((teacherId, x.CurricularUnitId!.Value)),
-                Resources = resources[x.CurricularUnitId!.Value].Select(r => new { r.Name, r.Quantity }),
+                Resources = resources[x.CurricularUnitId!.Value].Select(r => new { r.ResourceCatalogItemId, r.Name, r.Category, r.Quantity }),
                 Capabilities = capabilities.Where(c => c.CurricularUnitId == x.CurricularUnitId)
                     .Select(c => new { c.Id, c.Description, Requirements = BookingRequirementView(requirements.GetValueOrDefault(c.Id)) })
             }));
@@ -170,9 +215,9 @@ public static partial class ApiEndpoints
     private static object? BookingRequirementView(CapabilityEnvironmentRequirement? requirement) =>
         !EnvironmentCompatibility.HasCriteria(requirement) || requirement is null ? null : new
         {
-            requirement.RoomKind, requirement.RequiresProjector, requirement.RequiredComputers, requirement.MinRamGb,
-            Resources = requirement.Resources.Select(r => new { r.Name, r.Quantity }),
-            Software = requirement.Software.Select(s => new { s.Software.Name, s.RequiredLicenses })
+            requirement.RoomKind, requirement.RequiresProjector, requirement.RequiredComputers, requirement.StudentsPerComputer, requirement.MinRamGb,
+            Resources = requirement.Resources.Select(r => new { r.ResourceCatalogItemId, r.Name, Category = r.Type, r.Quantity }),
+            Software = requirement.Software.Select(s => new { s.SoftwareId, s.Software.Name, s.RequiredLicenses })
         };
 
     private static async Task<Dictionary<DateOnly, CalendarDateResult>> CalendarForBooking(

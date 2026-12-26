@@ -11,6 +11,7 @@ import { RoomTimeline } from "../../src/pages/RoomTimeline";
 import { RoomOpportunities } from "../../src/pages/RoomOpportunities";
 import { InstructorAgenda } from "../../src/pages/InstructorAgenda";
 import { Teachers } from "../../src/pages/Teachers";
+import { Rooms } from "../../src/pages/Rooms";
 import { InstitutionalImport } from "../../src/pages/InstitutionalImport";
 import { ExportData } from "../../src/pages/ExportData";
 import { Academic } from "../../src/pages/Academic";
@@ -32,14 +33,20 @@ const occupation = { id: 5, roomId: 10, roomName: room.name, date: "2027-03-01",
   bookingStatus: null, status: "Confirmed", dayStatus: "Letivo", calendarKind: "Presential", curricularUnitName: "UC sintética" };
 
 function Content({ mode, role }: { mode: string; role: string }) {
-  const { reload } = useData();
+  const { refresh } = useData();
+  const [requirementsOpen, setRequirementsOpen] = React.useState(true);
   const user = { id: role === "Admin" ? "admin" : "t0", displayName: role, email: "", roles: [role] };
-  return <main className="app-workspace p-4 max-w-5xl mx-auto"><button className="btn-secondary" aria-label="Atualizar dados" onClick={() => void reload()}>Atualizar dados</button>
+  return <main className="app-workspace p-4 max-w-5xl mx-auto"><button className="btn-secondary" aria-label="Atualizar dados" onClick={() => void refresh()}>Atualizar dados</button>
     {mode === "dashboard" ? <ManagerDashboard admin={role === "Admin"} onTimeline={() => {}} onOpportunity={() => {}} onExport={() => {}} /> :
       mode === "dashboard-full" ? <Dashboard user={user} occupations={[occupation]} navigate={() => {}} openTimeline={() => {}} openOpportunity={() => {}} onExport={() => {}} unread={0} /> :
       mode === "bookings" ? <Bookings user={user} reloadAgenda={async () => {}} /> :
       mode === "requirements" ? <CapabilityRequirements path="/courses/1/modules/2/curricular-units/3/capabilities/4" admin={role === "Admin"} /> :
+      mode === "requirements-dialog" ? <>
+        <button type="button" onClick={() => setRequirementsOpen(true)}>Requisitos da capacidade</button>
+        {requirementsOpen && <CapabilityRequirements path="/courses/1/modules/2/curricular-units/3/capabilities/4" admin={role === "Admin"} onClose={() => setRequirementsOpen(false)} />}
+      </> :
       mode === "catalog" ? <PedagogicalCatalog user={user} /> :
+      mode === "rooms" ? <Rooms user={user} /> :
       mode === "academic" ? <Academic user={user} /> :
       mode === "schedules" ? <Schedules user={user} reloadAgenda={async () => {}} /> :
       mode === "teachers" ? <Teachers user={user} /> :
@@ -160,7 +167,8 @@ window.fetch = async (input, init) => {
   if (path.startsWith("/api/opportunities/") && path.includes("/capabilities?"))
     return new Response(JSON.stringify([{ capabilityId: 4, courseId: 1, courseName: "Curso sintético", unitName: "UC sintética",
       description: "Capacidade sintética", requiredHours: 8, classification: "Partial", findings: [] }]));
-  return new Response(JSON.stringify(api.catalog[path] ?? []));
+  const catalogPath = path.replace(/\?includeArchived=true$/, "");
+  return new Response(JSON.stringify(api.catalog[path] ?? api.catalog[catalogPath] ?? []));
 };
 (window as unknown as { adminTest: typeof api }).adminTest = api;
 api.reset();

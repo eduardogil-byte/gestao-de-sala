@@ -3,8 +3,10 @@ export type User = {
   displayName: string;
   email: string;
   roles: string[];
+  requiresPasswordChange?: boolean;
 };
-export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null; role?: "Professor" | "Admin" };
+export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null; role?: "Professor" | "Admin";
+  weeklyWorkloadLimitHours?: number | null; semesterWorkloadLimitHours?: number | null };
 export type Shift = {
   id: number;
   name: string;
@@ -90,6 +92,7 @@ export type Room = {
   hasInternet: boolean;
   active: boolean;
   computerGroups: ComputerGroup[];
+  resources?: RoomResource[];
 };
 export type Semester = {
   id: number;
@@ -232,7 +235,16 @@ export type OccupationMovePreview = {
   technicalFindings: { requirement: string; status: string; detail: string }[];
   affectedOccupationIds: number[];
 };
+export type ActivityRequirements = {
+  requiredComputers: number | null;
+  needsProjector: boolean;
+  needsTeacherComputer: boolean;
+  needsDedicatedGpu: boolean;
+  software: { softwareId: number; requiredLicenses: number | null }[];
+  resources: { name: string; category: string; quantity: number }[];
+};
 export type Booking = {
+  requirementOverrides?: ActivityRequirements | null;
   id: number;
   version: string;
   turnExceptionConfirmed: boolean;
@@ -290,12 +302,13 @@ export type Suggestion = {
   kind?: Room["kind"];
   hasProjector?: boolean;
   hasTeacherComputer?: boolean;
-  resources?: { name: string; quantity: number; operationalQuantity: number | null }[];
+  resources?: { name: string; type?: string; quantity: number; operationalQuantity: number | null }[];
   technicalFindings?: { requirement: string; status: string; detail: string }[];
   calendarBlockedCount?: number;
   availabilityReason?: string | null;
   available: boolean;
   availableOccurrences: number;
+  roomFreeOccurrences?: number;
   totalOccurrences: number;
   conflicts: ConflictInfo[];
   computerGroups: {
@@ -310,6 +323,7 @@ export type AvailabilityDay = {
   start: string;
   end: string;
   available: boolean;
+  canReplace?: boolean;
   calendarStatus?: string | null;
   calendarReason?: string | null;
   availabilityReason?: string | null;
@@ -349,11 +363,13 @@ export type Need = {
 };
 export type Notification = {
   id: number;
+  actorId?: string;
   actorName: string;
   subject: string | null;
   message: string;
   relatedType: string | null;
   relatedId: number | null;
+  relatedSemesterId?: number | null;
   createdAtUtc: string;
   readAtUtc: string | null;
 };
@@ -366,6 +382,10 @@ export type Usage = {
   rooms: { roomId: number; occurrences: number; hours: number }[];
 };
 export type RoomOption = {
+  kind?: string;
+  blocks?: string[];
+  technicalClassification?: string;
+  technicalFindings?: OccupationMovePreview["technicalFindings"];
   technicalExceptionAvailable?: boolean;
   technicalReasons?: string[];
   unavailableDates?: string[];

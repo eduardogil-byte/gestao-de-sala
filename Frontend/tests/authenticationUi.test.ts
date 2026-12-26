@@ -49,9 +49,11 @@ test("envio usado pelo cadastro administrativo preserva Bearer sem substituir se
       assert.equal(url, "/api/auth/register");
       assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer admin-session");
       assert.equal(init?.method, "POST");
-      return new Response(JSON.stringify({ role: "Professor" }), { status: 201 });
+      assert.deepEqual(JSON.parse(String(init?.body)), { name: "Professor", email: "professor@example.test", role: "Professor" });
+      return new Response(JSON.stringify({ role: "Professor", temporaryPassword: "InitialExample123!" }), { status: 201 });
     };
-    await register("Professor", "professor@example.test", "Example123!");
+    const account = await register("Professor", "professor@example.test", undefined, "Professor");
+    assert.equal(account.temporaryPassword, "InitialExample123!");
     assert.equal(tokenStore.get(), "admin-session");
   } finally {
     globalThis.fetch = originalFetch;

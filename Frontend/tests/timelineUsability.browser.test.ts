@@ -5,6 +5,44 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+test("instrutor consulta os detalhes de colegas e o histórico das próprias ocupações", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, close } = await openAdminFixture("adminIntegrations");
+  const dialog = "document.querySelector('[role=dialog]')";
+  try {
+    await evaluate(`adminTest.reset('timeline', 'Professor', { '/api/agenda': [{
+      id: 5, roomId: 10, roomName: 'Laboratório sintético', date: '2027-03-01',
+      startsAt: '2027-03-01T08:00:00', endsAt: '2027-03-01T12:00:00',
+      shiftId: 1, shiftName: 'Manhã', kind: 'Aula', conflicts: [], status: 'Confirmed',
+      originalTeacherId: 't1', actualTeacherId: 't1', actualTeacherName: 'Docente 1',
+      actualClassGroupName: 'Turma 1', courseName: 'Curso 1', curricularUnitName: 'UC 1',
+      curricularCapabilityDescription: 'Capacidade 1', dayStatus: 'Letivo'
+    }, {
+      id: 6, roomId: 10, roomName: 'Laboratório sintético', date: '2027-03-02',
+      startsAt: '2027-03-02T08:00:00', endsAt: '2027-03-02T12:00:00',
+      shiftId: 1, shiftName: 'Manhã', kind: 'Aula', conflicts: [], status: 'Confirmed',
+      originalTeacherId: 't0', actualTeacherId: 't0', actualTeacherName: 'Docente 0'
+    }] })`);
+    const card = "document.querySelector('table button[aria-label^=\"Detalhes:\"]')";
+    await waitFor("document.body.innerText.includes('Meses do semestre')");
+    await evaluate("adminTest.click('Mês')");
+    await waitFor(`!!${card}`);
+    await evaluate(`${card}.click()`);
+    await waitFor(`${dialog}?.innerText.includes('Detalhes da ocupação')`);
+    await evaluate(`${dialog}.querySelector('details summary').click()`);
+    const content = await evaluate<string>(`${dialog}.innerText`);
+    for (const value of ["Docente 1", "Turma 1", "Curso 1", "UC 1", "Capacidade 1"])
+      assert.ok(content.includes(value), value);
+    assert.doesNotMatch(content, /Histórico de alterações|Gerenciar alocação|Conflitos|não autorizado/i);
+    await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await waitFor(`!${dialog}`);
+    await evaluate(`[...document.querySelectorAll('table button')].find(button => button.innerText.includes('Docente 0')).click()`);
+    await waitFor(`${dialog}?.innerText.includes('Histórico de alterações')`);
+    assert.doesNotMatch(await evaluate<string>(`${dialog}.innerText`), /Gerenciar alocação/);
+  } finally {
+    await close();
+  }
+});
+
 test("indicadores acompanham semana e turno, mantêm capacidade desconhecida e calendário acessível", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   const picker = "document.querySelector('[aria-label^=\"Selecionar período:\"]')";
@@ -122,11 +160,12 @@ test("faixa contínua mantém detalhes e remanejamento individuais nos dois tema
     await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('02/03/2027')");
     await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await waitFor("!document.querySelector('[role=dialog]')");
-    await evaluate(`(() => {
-      const strip=${strip}, cell=strip.closest('td'), rect=cell.getBoundingClientRect(), transfer=new DataTransfer();
-      strip.querySelector('button').dispatchEvent(new DragEvent('dragstart', { bubbles:true, dataTransfer:transfer }));
-      cell.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:transfer, clientX:rect.left + rect.width * .5 }));
-    })()`);
+    await evaluate(`${strip}.querySelector('button').click()`);
+    await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('01/03/2027')");
+    await evaluate("adminTest.click('Gerenciar alocação')");
+    await waitFor("!!document.querySelector('[role=dialog] input[type=date]')");
+    await evaluate("adminTest.input('Data', '2027-03-02')");
+    await evaluate("adminTest.click('Consultar prévia')");
     await waitFor("adminTest.calls.some(c => c.path === '/api/occupations/5/move-preview')");
     assert.deepEqual(await evaluate("adminTest.calls.find(c => c.path === '/api/occupations/5/move-preview').body"), { roomId: 10, date: "2027-03-02", shiftId: 1 });
     assert.equal(await evaluate("adminTest.calls.some(c => c.path.endsWith('/move'))"), false);
@@ -142,7 +181,8 @@ test("seletor de semestre usa o mesmo campo dos filtros e cards pequenos omitem 
     await waitFor("!!document.querySelector('select[aria-label=\"Selecionar semestre\"]')");
     await waitFor("document.body.innerText.includes('Meses do semestre')");
     await evaluate("adminTest.select('Tipo de ambiente', 'Laboratorio')");
-    await waitFor("document.querySelector('[aria-label=\"Filtros selecionados\"]')?.children.length === 2");
+    await waitFor("document.querySelector('[aria-label=\"Filtros selecionados\"]')?.children.length === 1");
+    assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === 'Ambiente').querySelector('select').value"), '10');
     assert.equal(await evaluate(`(() => {
       const chips=[...document.querySelector('[aria-label="Filtros selecionados"]').children];
       return chips.every(chip => chip.getBoundingClientRect().height === chips[0].getBoundingClientRect().height && chip.getBoundingClientRect().height >= 44);
@@ -261,12 +301,12 @@ test("mês usa grade de ambientes com dias numéricos e finais de semana distint
     assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('08:00–12:00')"), true);
     await command("Input.dispatchKeyEvent", {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await waitFor("!document.querySelector('[role=dialog]')");
-    await evaluate(`(() => {
-      const table=${grid}.querySelector('table'), transfer=new DataTransfer(), cell=table.querySelectorAll('tbody td')[1];
-      table.querySelector('button[aria-label^="Detalhes:"]').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:transfer}));
-      const rect=cell.getBoundingClientRect();
-      cell.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer,clientX:rect.left+rect.width/2}));
-    })()`);
+    await evaluate(`${grid}.querySelector('button[aria-label^="Detalhes:"]').click()`);
+    await waitFor("document.querySelector('[role=dialog]')?.textContent.includes('01/03/2027')");
+    await evaluate("adminTest.click('Gerenciar alocação')");
+    await waitFor("!!document.querySelector('[role=dialog] input[type=date]')");
+    await evaluate("adminTest.input('Data', '2027-03-02')");
+    await evaluate("adminTest.click('Consultar prévia')");
     await waitFor("adminTest.calls.some(c => c.path === '/api/occupations/5/move-preview')");
     assert.deepEqual(await evaluate("adminTest.calls.find(c => c.path === '/api/occupations/5/move-preview').body"), {roomId:10,date:'2027-03-02',shiftId:1});
     console.log(`Capturas da grade mensal: ${screenshots}`);
@@ -299,7 +339,7 @@ test("indicadores não exibem resposta de outro período e recuperam falha sem i
   } finally { await close(); }
 });
 
-test("retornar ao cronograma restaura data, modo, filtros, dia selecionado e rolagem", { skip: !chromePath, timeout: 60000 }, async () => {
+test("retornar ao cronograma mantém modo e turno e volta à data atual", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("appShell");
   try {
     await command("Emulation.setDeviceMetricsOverride", { width: 1366, height: 600, deviceScaleFactor: 1, mobile: false });
@@ -315,7 +355,6 @@ test("retornar ao cronograma restaura data, modo, filtros, dia selecionado e rol
     await waitFor("!!document.querySelector('#timeline-day-details')");
     await evaluate("document.querySelectorAll('[aria-label=\"Calendário mensal\"] button:not(:disabled)')[3].click(); window.scrollTo(0, 260)");
     const date = await evaluate<string>("document.querySelector('[aria-label^=\"Selecionar período:\"]').textContent");
-    const day = await evaluate<string>("document.querySelector('[aria-label=\"Calendário mensal\"] [aria-pressed=true]').getAttribute('aria-label')");
     const scroll = await evaluate<number>("window.scrollY");
     assert.ok(scroll > 0);
     await evaluate("document.querySelector('nav section[aria-label=Reservas] button[aria-expanded=false]')?.click()");
@@ -323,9 +362,9 @@ test("retornar ao cronograma restaura data, modo, filtros, dia selecionado e rol
     await waitFor("!document.querySelector('[aria-label=\"Calendário mensal\"]')");
     await evaluate(navigate("Agenda dos ambientes"));
     await waitFor("!!document.querySelector('[aria-label=\"Calendário mensal\"]')");
-    await waitFor(`Math.abs(window.scrollY - ${scroll}) < 2`);
+    await waitFor("window.scrollY < 2");
     assert.equal(await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').textContent"), date);
-    assert.equal(await evaluate("document.querySelector('[aria-label=\"Calendário mensal\"] [aria-pressed=true]').getAttribute('aria-label')"), day);
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Calendário mensal\"] [aria-current=date] button').getAttribute('aria-pressed')"), 'true');
     assert.equal(await evaluate("[...document.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === 'Turno').querySelector('select').value"), "1");
   } finally { await close(); }
 });

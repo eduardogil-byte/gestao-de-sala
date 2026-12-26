@@ -22,6 +22,9 @@ public static partial class ApiEndpoints
         public bool Compatible { get; init; }
         public bool TechnicalExceptionAvailable { get; init; }
         public string[] TechnicalReasons { get; init; } = [];
+        public string[] Blocks { get; init; } = [];
+        public string? TechnicalClassification { get; init; }
+        public IReadOnlyList<RequirementFinding> TechnicalFindings { get; init; } = [];
         public string? Incompatibility { get; init; }
         public bool Available { get; init; }
         public List<TransferRoomOccupant> OccupiedBy { get; init; } = new();
@@ -60,6 +63,8 @@ public static partial class ApiEndpoints
                     Available = alternatives.All(day => day.Room.Available),
                     Compatible = alternatives.All(day => day.Room.Compatible),
                     TechnicalExceptionAvailable = alternatives.All(day => day.Room.Compatible || day.Room.TechnicalExceptionAvailable) && alternatives.Any(day => day.Room.TechnicalExceptionAvailable),
+                    Blocks = alternatives.SelectMany(day => day.Room.Blocks).Distinct().ToArray(),
+                    TechnicalFindings = alternatives.SelectMany(day => day.Room.TechnicalFindings).Distinct().ToArray(),
                     TechnicalReasons = alternatives.SelectMany(day => day.Room.TechnicalReasons).Distinct().OrderBy(reason => reason, StringComparer.Ordinal).ToArray(),
                     Incompatibility = string.Join("; ", alternatives.Where(day => !day.Room.Compatible)
                         .Select(day => $"{day.Date:dd/MM/yyyy}: {day.Room.Incompatibility}")),

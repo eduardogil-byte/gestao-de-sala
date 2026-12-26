@@ -14,7 +14,7 @@ test("listas de instrutores e turmas rolam sem ampliar a página", { skip: !chro
           for(let i=1;i<=40;i++) adminTest.catalog['/api/classes/'+i+'/units']={legacyWithoutModule:false,presentialHours:0,eadHours:0,unitsWithoutHours:0,units:[]}; adminTest.click('Atualizar dados')`);
         await waitFor("document.querySelectorAll('[aria-label=\"Lista de turmas cadastradas\"] tbody tr').length === 40");
       }
-      const label = mode === 'academic' ? 'Lista de turmas cadastradas' : 'Lista de instrutores cadastrados';
+      const label = mode === 'academic' ? 'Lista de turmas cadastradas' : 'Lista de contas cadastradas';
       const region = `[...document.querySelectorAll('[aria-label="${label}"]')].find(item=>item.getClientRects().length)`;
       for (const theme of ['light','dark']) for (const width of [360,1366]) {
         await evaluate(`document.documentElement.dataset.theme='${theme}'`);
@@ -43,11 +43,11 @@ test("ambientes têm rolagem vertical própria e cabeçalho fixo na tabela", { s
       ?new Response(JSON.stringify(Array.from({length:40},(_,i)=>({...adminTest.catalog['/api/rooms'][0],id:i+10,name:'Ambiente '+(i+1),code:'AMB-'+(i+1)})))):originalFetch(input,init)`);
     for(const role of ['Admin','Professor']) {
       await evaluate(`adminTest.reset('rooms','${role}')`);
-      await waitFor(`${region}?.querySelectorAll('tbody tr').length===40`);
+      await waitFor(`adminTest.calls.some(call => call.path === '/api/software') && ${region}?.querySelectorAll('tbody tr').length===40`);
       for(const theme of ['light','dark']) for(const width of [375,1366]) {
         await evaluate(`document.documentElement.dataset.theme='${theme}'`);
         await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width===375});
-        await waitFor(`${region}.scrollHeight>${region}.clientHeight`);
+        await waitFor(`${region}?.scrollHeight>${region}?.clientHeight`);
         assert.equal(await evaluate(`${region}.clientHeight<=Math.min(innerHeight*.6,448)+1`),true);
         assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),true);
         await evaluate(`${region}.scrollIntoView({block:'center'});${region}.scrollTop=0;${region}.focus()`);

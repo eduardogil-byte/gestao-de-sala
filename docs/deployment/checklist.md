@@ -5,7 +5,7 @@ Use primeiro no banco sintético isolado descrito em [Etapa 13](etapa13.md) e [S
 ## Antes da implantação
 
 - [ ] Host, sistema operacional, domínio, DNS, TLS e proxy aprovados.
-- [ ] Runtime ASP.NET Core 8 (ou artefato self-contained aprovado) e Node/npm de build disponíveis.
+- [ ] Runtime ASP.NET Core 10 (ou artefato self-contained aprovado) e Node/npm de build disponíveis.
 - [ ] Banco de destino confirmado e isolado do desenvolvimento.
 - [ ] Connection string fornecida por canal de segredo; identidade da aplicação com privilégio mínimo.
 - [ ] Origem do frontend definida e CORS configurado com origens exatas.

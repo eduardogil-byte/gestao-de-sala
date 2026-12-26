@@ -1,25 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { post } from "../lib/api";
 import { useData } from "../lib/data";
-import { dateBR, resultMessage, roomKind as roomKindName } from "../lib/utils";
+import { dateBR, resultMessage } from "../lib/utils";
 import type { AgendaOccupation, OccupationMovePreview } from "../types";
 import { OccupationManager, RoomTransferSummary } from "./OccupationManager";
-import { matchesRoomSearch, RoomPickerCard, RoomPickerSearch } from "./RoomPickerControls";
-import { RoomChoiceFacts } from "./RoomChoiceFacts";
-import { Checkbox, ConfirmationDialog, Field, Modal, Notice } from "./UI";
+import { AllocationPreviewCard, AllocationRoomPicker, moveTechnicalMessage, type MoveRoomOption } from "./AllocationRoomPicker";
+import { ConfirmationDialog, Field, Notice } from "./UI";
 
-type MoveRoomOption = {
-  id: number; name: string; location: string; kind: string; seats: number; code?: string | null;
-  computers: number | null; available: boolean; preview: OccupationMovePreview;
-};
-
-function moveTechnicalMessage(message: string) {
-  const seats = /^Lugares: (\d+); alunos: (\d+)$/.exec(message);
-  if (seats) return "A sala tem " + seats[1] + " lugares para " + seats[2] + " alunos.";
-  const computers = /^Computadores adequados comprovados: (\d+); possíveis: \d+; necessários: (\d+);/.exec(message);
-  if (computers) return "Computadores que atendem aos requisitos: " + computers[1] + " de " + computers[2] + " necessários.";
-  return message;
-}
+type AdminRoomOption = MoveRoomOption & { preview: OccupationMovePreview };
 
 export function AdminAllocationManager({ item, busy: moveBusy, onBusyChange: setMoveBusy, onBack, onSaved, actions }: {
   item: AgendaOccupation;
@@ -35,10 +23,7 @@ export function AdminAllocationManager({ item, busy: moveBusy, onBusyChange: set
   useEffect(() => { dateInputRef.current?.focus(); }, []);
   const [moveRoomId, setMoveRoomId] = useState(String(item.roomId));
   const [choosingMoveRoom, setChoosingMoveRoom] = useState(false);
-  const [moveRoomSearch, setMoveRoomSearch] = useState("");
-  const [moveRoomType, setMoveRoomType] = useState("");
-  const [onlyAvailableMoveRooms, setOnlyAvailableMoveRooms] = useState(false);
-  const [moveRoomOptions, setMoveRoomOptions] = useState<MoveRoomOption[] | null>(null);
+  const [moveRoomOptions, setMoveRoomOptions] = useState<AdminRoomOption[] | null>(null);
   const [moveRoomsError, setMoveRoomsError] = useState("");
   const [moveRoomsRetry, setMoveRoomsRetry] = useState(0);
   const [moveDate, setMoveDate] = useState(item.date);
@@ -101,12 +86,6 @@ export function AdminAllocationManager({ item, busy: moveBusy, onBusyChange: set
     movePreview.destination.date === moveDate && movePreview.destination.shiftId === Number(moveShiftId);
   function allocationEditor(item: AgendaOccupation) {
     const preview = previewMatches ? movePreview : null;
-    const findings = preview?.technicalFindings.filter(finding => finding.status !== "Met") ?? [];
-    const hasSeatFinding = findings.some(finding => finding.requirement === "seats");
-    const technicalNotes = [...new Set([
-      ...findings.map(finding => finding.detail),
-      ...(preview?.technicalReasons ?? []).filter(reason => !hasSeatFinding || reason !== "Capacidade de alunos insuficiente"),
-    ].map(moveTechnicalMessage))];
     const requiresAcceptance = !!preview?.allowed && !!preview.technicalReasons?.length;
     const destinationRoom = data.rooms.find(room => room.id === Number(moveRoomId));
     const destinationShift = data.shifts.find(shift => shift.id === Number(moveShiftId));
@@ -136,23 +115,14 @@ export function AdminAllocationManager({ item, busy: moveBusy, onBusyChange: set
         </div>}
       </div>
       <div className="space-y-2">
-        <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={moveBusy || !moveDate || !moveShiftId} onClick={() => { setMoveRoomSearch(""); setMoveRoomType(""); setOnlyAvailableMoveRooms(false); setMoveRoomOptions(null); setMoveRoomsError(""); setChoosingMoveRoom(true); }}>{preview && !preview.allowed ? "Escolher outra sala" : "Escolher sala"}</button>
+        <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={moveBusy || !moveDate || !moveShiftId} onClick={() => { setMoveRoomOptions(null); setMoveRoomsError(""); setChoosingMoveRoom(true); }}>{preview && !preview.allowed ? "Escolher outra sala" : "Escolher sala"}</button>
         {destinationRoom && destinationRoom.id !== item.roomId && <RoomTransferSummary from={item.roomName} to={destinationRoom.name} />}
       </div>
       <Field label="Motivo (opcional)"><input className="field" maxLength={500} value={moveReason} disabled={moveBusy} onChange={(event) => setMoveReason(event.target.value)} /></Field>
       {moveError && <Notice message={moveError} />}
       {moveBusy && <p role="status">Processando...</p>}
-      {preview && <div role="status" className="space-y-2 rounded-control border border-line bg-canvas p-4">
-        <p className="font-semibold text-ink">{!preview.allowed ? "Não é possível usar este destino" : requiresAcceptance ? "A sala tem avisos técnicos" : "Destino disponível"}</p>
-        <p>{preview.destination.roomName} · {dateBR(preview.destination.date)} · {preview.destination.shiftName}</p>
-        {(preview.blocks.length > 0 || technicalNotes.length > 0) && <ul className="list-disc space-y-1 pl-5">
-          {preview.blocks.filter(block => !technicalNotes.length || block !== "A sala não atende aos requisitos técnicos da atividade.")
-            .map(block => <li key={block}>{block}</li>)}
-          {technicalNotes.map(note => <li key={note}>{note}</li>)}
-        </ul>}
-        {preview.allowed && preview.technicalClassification === "Unknown" &&
-          <p className="text-muted-ink">A compatibilidade técnica detalhada não pôde ser verificada.</p>}
-      </div>}
+      {preview && <AllocationPreviewCard preview={preview}
+        destination={`${preview.destination.roomName} · ${dateBR(preview.destination.date)} · ${preview.destination.shiftName}`} />}
       <div className="flex flex-wrap gap-2 justify-end">
         <button type="button" className="btn-secondary" disabled={moveBusy || !moveRoomId || !moveDate || !moveShiftId || !changed} onClick={() => void requestMovePreview(item, Number(moveRoomId), moveDate, Number(moveShiftId))}>Consultar prévia</button>
         <button type="button" className="btn-primary" disabled={moveBusy || !preview?.allowed} onClick={() => {
@@ -167,7 +137,7 @@ export function AdminAllocationManager({ item, busy: moveBusy, onBusyChange: set
   useEffect(() => {
     if (!choosingMoveRoom || !moveDate || !moveShiftId) return;
     let active = true;
-    post<MoveRoomOption[]>("/occupations/" + roomPickerOccupationId + "/move-room-options", {
+    post<AdminRoomOption[]>("/occupations/" + roomPickerOccupationId + "/move-room-options", {
       date: moveDate, shiftId: Number(moveShiftId),
     }).then(options => {
       if (active) setMoveRoomOptions(options);
@@ -176,16 +146,6 @@ export function AdminAllocationManager({ item, busy: moveBusy, onBusyChange: set
     });
     return () => { active = false; };
   }, [choosingMoveRoom, roomPickerOccupationId, moveDate, moveShiftId, moveRoomsRetry]);
-  const moveRooms = moveRoomOptions ?? [];
-  const recommendedRoom = moveRooms.find(room => room.preview.allowed && !room.preview.technicalReasons?.length && room.preview.technicalClassification === "Compatible")
-    ?? moveRooms.find(room => room.preview.allowed && !room.preview.technicalReasons?.length);
-  const moveRoomKinds = [...new Set(moveRooms.map(room => room.kind).filter(Boolean))];
-  const filteredMoveRooms = moveRooms.filter(room => (!moveRoomType || room.kind === moveRoomType) &&
-    (!onlyAvailableMoveRooms || room.available) &&
-    matchesRoomSearch([room.code, room.name, room.location].filter(Boolean).join(" "), moveRoomSearch))
-    .sort((a, b) => Number(b.preview.allowed) - Number(a.preview.allowed) ||
-      Number(b.id === recommendedRoom?.id) - Number(a.id === recommendedRoom?.id) || Number(b.available) - Number(a.available));
-
   return <>
     <dl className="grid gap-3 text-sm sm:grid-cols-2">
       {[
@@ -216,41 +176,16 @@ export function AdminAllocationManager({ item, busy: moveBusy, onBusyChange: set
       setConfirmingMove(false);
       if (accepted) void confirmMove(item, movePreview.technicalReasons);
     }} /> : null}
-    {choosingMoveRoom && <Modal title="Escolher sala" width="max-w-4xl" onClose={() => setChoosingMoveRoom(false)}>
-      <div className="space-y-5">
-        <div className="space-y-1 rounded-panel border border-line bg-canvas p-4 text-sm">
-          <h3 className="break-words font-semibold text-ink">{item.actualClassGroupName || item.description}</h3>
-          <p className="text-muted-ink">{moveDate ? dateBR(moveDate) : "Data não selecionada"} · {data.shifts.find(shift => String(shift.id) === moveShiftId)?.name ?? "Turno não selecionado"}</p>
-        </div>
-        {moveRooms.length > 0 && <RoomPickerSearch search={moveRoomSearch} onSearch={setMoveRoomSearch}
-          type={moveRoomType} onType={setMoveRoomType} kinds={moveRoomKinds} extraFilterCount={Number(onlyAvailableMoveRooms)}
-          extraFilters={<Checkbox label="Com disponibilidade neste horário" checked={onlyAvailableMoveRooms} onChange={setOnlyAvailableMoveRooms} />} />}
-        {moveRoomsError ? <div className="space-y-2">
-          <Notice message={moveRoomsError} />
-          <button type="button" className="btn-secondary" onClick={() => { setMoveRoomsError(""); setMoveRoomsRetry(value => value + 1); }}>Tentar novamente</button>
-        </div> : moveRoomOptions === null && <p role="status" className="text-sm text-muted-ink">Consultando disponibilidade…</p>}
-        <div className="grid gap-3 sm:grid-cols-2" aria-label="Ambientes para remanejamento">
-          {filteredMoveRooms.map(room => <RoomPickerCard key={room.id} name={room.name} code={room.code}
-            selected={room.id === Number(moveRoomId)} recommended={room.id === recommendedRoom?.id} onSelect={() => {
-              setChoosingMoveRoom(false);
-              updateMove(setMoveRoomId, String(room.id));
-              if (room.id !== item.roomId || moveDate !== item.date || Number(moveShiftId) !== item.shiftId)
-                void requestMovePreview(item, room.id, moveDate, Number(moveShiftId));
-              else setMovePreview(room.preview);
-            }}>
-            <RoomChoiceFacts location={[roomKindName(room.kind), room.location].filter(Boolean).join(" · ")} seats={room.seats}
-              computers={room.computers} free={room.available}
-              availability={room.available ? "Livre na data e no turno" : "Indisponível para este remanejamento"}
-              warning={moveTechnicalMessage(room.preview.blocks[0] ?? room.preview.technicalFindings.find(finding => finding.status !== "Met")?.detail
-                ?? room.preview.technicalReasons?.[0] ?? (room.preview.technicalClassification === "Unknown" ? "Compatibilidade técnica detalhada não comprovada" : "")) || undefined} />
-          </RoomPickerCard>)}
-        </div>
-        {moveRoomOptions?.length === 0 && <p role="status" className="text-sm text-muted-ink">Nenhuma sala cadastrada.</p>}
-        {moveRooms.length > 0 && !filteredMoveRooms.length && <div className="space-y-2">
-          <p role="status" className="text-sm text-muted-ink">Nenhum ambiente corresponde aos filtros.</p>
-          <button type="button" className="btn-secondary min-h-11" onClick={() => { setMoveRoomSearch(""); setMoveRoomType(""); setOnlyAvailableMoveRooms(false); }}>Limpar filtros</button>
-        </div>}
-      </div>
-    </Modal>}
+    {choosingMoveRoom && <AllocationRoomPicker rooms={moveRoomOptions} selectedId={Number(moveRoomId)}
+      title={item.actualClassGroupName || item.description || "Sala de aula"}
+      context={`${moveDate ? dateBR(moveDate) : "Data não selecionada"} · ${data.shifts.find(shift => String(shift.id) === moveShiftId)?.name ?? "Turno não selecionado"}`}
+      error={moveRoomsError} onRetry={() => { setMoveRoomsError(""); setMoveRoomsRetry(value => value + 1); }}
+      onClose={() => setChoosingMoveRoom(false)} onSelect={id => {
+        setChoosingMoveRoom(false);
+        updateMove(setMoveRoomId, String(id));
+        if (id !== item.roomId || moveDate !== item.date || Number(moveShiftId) !== item.shiftId)
+          void requestMovePreview(item, id, moveDate, Number(moveShiftId));
+        else setMovePreview(moveRoomOptions?.find(room => room.id === id)?.preview ?? null);
+      }} />}
   </>;
 }

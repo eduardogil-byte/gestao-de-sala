@@ -22,7 +22,8 @@ test("períodos e filtros preservam navegação, seleção e temas em desktop e 
       assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`), false);
 
     await evaluate("document.querySelector('[aria-controls=timeline-filters]').click()");
-    await evaluate("document.querySelector('[placeholder=\"Buscar instrutor\"]').focus()");
+    await waitFor("document.querySelector('#timeline-filters').contains(document.activeElement)");
+    await evaluate("document.querySelector('[placeholder=\"Buscar instrutor\"]').focus(); adminTest.input('Instrutor', 'Docente 0')");
     await waitFor("!!document.querySelector('[aria-label=\"Instrutores encontrados\"] [role=option]')");
     await evaluate("[...document.querySelectorAll('[aria-label=\"Instrutores encontrados\"] [role=option]')].find(option => option.textContent === 'Docente 0').click()");
     await evaluate("adminTest.select('Tipo de ambiente', 'Laboratorio'); adminTest.select('Ambiente', '10'); adminTest.select('Turno', '1'); adminTest.select('Tipo de ocupação', 'Aula')");
@@ -140,7 +141,7 @@ test("cronograma simplificado preserva período, recupera falhas e oferece lista
     await waitFor("document.body.innerText.includes('Tentar novamente')");
     await evaluate("adminTest.deferred = []; adminTest.click('Tentar novamente')");
     await waitFor("!document.body.innerText.includes('Tentar novamente') && !!document.querySelector('table')");
-    assert.equal(await evaluate(`${selected}[0]`), "1");
+    assert.equal(await evaluate("[...document.querySelectorAll('#timeline-filters label')].find(l => l.querySelector('span')?.textContent === 'Semestre').querySelector('select').value"), "1");
     await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').click()");
     await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Selecionar semana')");
     await evaluate("document.querySelector('[role=dialog] button[aria-label^=\"15/03/2027,\"]').click()");

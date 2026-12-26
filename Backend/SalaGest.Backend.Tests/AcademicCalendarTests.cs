@@ -53,7 +53,7 @@ public sealed class AcademicCalendarTests
         foreach (var input in new[] {
             valid with { Dates = null }, valid with { Dates = [] },
             valid with { Dates = [new(2027, 3, 10), new(2027, 3, 10)] },
-            valid with { Dates = [new(2027, 4, 1)] }, valid with { Description = " " },
+            valid with { Dates = [new(2027, 4, 1)] }, valid with { Description = new string('A', 251) },
             valid with { Kind = (AcademicDayKind)999 },
             valid with { Dates = Enumerable.Repeat(new DateOnly(2027, 3, 1), 371).ToList() }
         }) Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync(path, input)).StatusCode);

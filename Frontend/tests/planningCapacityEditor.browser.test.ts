@@ -7,9 +7,10 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
   const checkComposerHeight = async () => {
     assert.equal(await evaluate(`(() => {
       const card = document.querySelector('.planning-composer');
-      return Math.abs(card.getBoundingClientRect().height - Math.max(320, innerHeight - 410)) < 2
-        && card.scrollWidth <= card.clientWidth;
-    })()`), true, 'As etapas mantêm a mesma altura sem transbordamento horizontal');
+      const height = card.getBoundingClientRect().height;
+      return (innerWidth < 640 || innerHeight <= 700 ? height >= 320 : Math.abs(height - Math.max(320, innerHeight - 410)) < 2)
+        && card.scrollWidth <= card.clientWidth + 1;
+    })()`), true, 'As etapas se adaptam à tela sem transbordamento horizontal');
   };
   const reply = async (path: string, body: unknown) => {
     await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
@@ -21,6 +22,9 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   try {
+    await evaluate(`adminTest.reset(); adminTest.catalog['/api/rooms'] = [{id: 2, name: 'Sala B', kind: 'Laboratorio', location: 'Bloco B', seats: 25,
+      resources: [{name: 'Projetor', quantity: 1, operationalQuantity: 1}],
+      computerGroups: [{quantity: 20, operationalQuantity: 18, ramGb: 16, software: [{name: 'CAD', installedQuantity: 18}]}]}]`);
     await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
     await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 1, proposals: [] });
     await reply('/api/semester-plans/1/history', []);
@@ -60,6 +64,8 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return input.value;
     })()`), '8');
+    assert.equal(await evaluate("document.querySelector('.planning-capability-resources').open"), true);
+    await evaluate("document.querySelector('.planning-capability-resources > summary').click()");
     assert.equal(await evaluate("document.querySelector('.planning-capability-resources').open"), false);
     await evaluate("document.querySelector('.planning-capability-resources > summary').click()");
     assert.equal(await evaluate("document.querySelector('.planning-capability-resources').open"), true);
@@ -107,7 +113,10 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
       warnings: ['Distribuição da UC: 24 de 40 h; confira a diferença antes de publicar.', 'Confira os recursos necessários.'], blocks: [],
       lines: [{ capabilityId: 40, capabilityName: 'Capacidade existente', hours: 8, meetings: 2, isEad: false, flexibleEad: false,
         startDate: '2027-01-04', endDate: '2027-01-11', dates: [{ date: '2027-01-04', hours: 4 }, { date: '2027-01-11', hours: 4 }],
-        rooms: [{ id: 1, name: 'Sala A', available: true, classification: 'Compatible', reasons: [] }, { id: 2, name: 'Sala B', available: true, classification: 'Compatible', reasons: [] }] }] });
+        rooms: [{ id: 1, name: 'Sala A', available: true, classification: 'Compatible', reasons: [] },
+          { id: 3, name: 'Sala C', available: false, classification: 'Compatible', reasons: ['04/01: Sala ocupada'] },
+          { id: 2, name: 'Sala B', available: true, classification: 'Compatible', reasons: [],
+            technicalFindings: [{requirement: 'resource:Projetor', status: 'Met', detail: 'Projetor disponível'}] }] }] });
     await waitFor("!!document.querySelector('.planning-step-title-row button')");
     assert.equal(await evaluate("document.querySelector('.planning-conference').textContent.includes('Distribuição da UC')"), false);
     assert.equal(await evaluate("document.querySelector('.planning-step-context').textContent.includes('Turma') && document.querySelector('.planning-step-context').textContent.includes('UC')"), true);
@@ -120,8 +129,7 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
         await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
         await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
         assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('2 encontros · Seg')"), true);
-        assert.deepEqual(await evaluate("[...document.querySelectorAll('.planning-review-capability-dates time')].map(day => [day.dateTime, day.textContent])"),
-          [['2027-01-04', '04/01/2027'], ['2027-01-11', '11/01/2027']]);
+        assert.equal(await evaluate("document.querySelector('.planning-review-capability-dates').textContent.trim()"), '04/01/2027 a 11/01/2027');
         assert.equal(await evaluate(`(() => {
           const card = document.querySelector('.planning-review-capability');
           const meta = card.querySelector('.planning-review-capability-meta').getBoundingClientRect();
@@ -132,12 +140,39 @@ test("capacidade no modal salva, valida duplicidade e descarta alterações", { 
         await checkComposerHeight();
         await evaluate("document.querySelector('.planning-review-capability-summary').click()");
         assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth"), true);
+        await evaluate("document.querySelector('.planning-capability-dates summary').click()");
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.planning-capability-dates li')].map(day => day.textContent)"),
+          ['04/01/2027 · 4 h', '11/01/2027 · 4 h']);
         await evaluate("adminTest.click('Fechar')");
       }
     }
     await evaluate("document.querySelector('.planning-review-capability > .course-secondary').click()");
     await waitFor("!!document.querySelector('[role=dialog]')");
     await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent.includes('Sala B')).click()");
+    await waitFor("!!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+    assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('Sala B')"), false);
+    const details = "document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')";
+    assert.match(await evaluate<string>(details + ".innerText"), /Livre em todas as datas/);
+    assert.match(await evaluate<string>(details + ".innerText"), /Projetor disponível/);
+    await evaluate(details + ".querySelector('details.group summary').click()");
+    assert.match(await evaluate<string>(details + ".innerText"), /CAD \(18\)/);
+    assert.match(await evaluate<string>(details + ".innerText"), /18 operacionais/);
+    for (const theme of ["light", "dark"]) for (const width of [375, 1280]) {
+      await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      assert.equal(await evaluate(`(() => {
+        const modal = ${details}.closest('[role=dialog]');
+        return modal.scrollWidth <= modal.clientWidth + 1 && modal.querySelector('details.group').open;
+      })()`), true, `Detalhes em ${theme}/${width}`);
+    }
+    await evaluate("adminTest.click('Escolher outra sala')");
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent.includes('Sala C')).click()");
+    await waitFor(details + "?.innerText.includes('04/01 · Sala ocupada')");
+    assert.equal(await evaluate(details + ".querySelector('.btn-primary').disabled"), true);
+    await evaluate("adminTest.click('Escolher outra sala')");
+    await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent.includes('Sala B')).click()");
+    await waitFor("!!" + details);
+    await evaluate("adminTest.click('Usar esta sala')");
     await waitFor("!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("document.querySelector('.planning-review-capability').textContent.includes('Sala B')"), true);
     await evaluate("document.querySelector('.planning-review-capability-summary').click()");

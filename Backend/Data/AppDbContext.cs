@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using SalaGest.Api.Models;
+using System.Text.Json;
 
 namespace SalaGest.Api.Data;
 
@@ -32,6 +33,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<OccupationChange> OccupationChanges => Set<OccupationChange>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<SemesterPlan> SemesterPlans => Set<SemesterPlan>();
+    public DbSet<PlanningDraft> PlanningDrafts => Set<PlanningDraft>();
     public DbSet<PlanProposal> PlanProposals => Set<PlanProposal>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseModule> CourseModules => Set<CourseModule>();
@@ -57,6 +59,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<AppUser>().Property(x => x.Education).IsRequired().HasMaxLength(2000);
         b.Entity<AppUser>().Property(x => x.TechnicalSkills).IsRequired().HasMaxLength(2000);
         b.Entity<AppUser>().Property(x => x.ProfessionalKnowledge).IsRequired().HasMaxLength(2000);
+        b.Entity<AppUser>().Property(x => x.WeeklyWorkloadLimitHours).HasPrecision(8, 2);
+        b.Entity<AppUser>().Property(x => x.SemesterWorkloadLimitHours).HasPrecision(8, 2);
         b.Entity<Room>().Property(x => x.Name).HasMaxLength(120);
         b.Entity<Room>().Property(x => x.Code).HasMaxLength(30);
         b.Entity<Room>().Property(x => x.NormalizedCode).HasMaxLength(30);
@@ -177,6 +181,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<BookingRequest>().HasOne(x => x.CurricularUnit).WithMany()
             .HasForeignKey(x => x.CurricularUnitId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<BookingRequest>().Property(x => x.Revision).IsConcurrencyToken();
+        b.Entity<BookingRequest>().Property(x => x.RequirementOverrides).HasConversion(
+            value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<ActivityRequirements>(json, (JsonSerializerOptions?)null));
+        b.Entity<PlanProposal>().Property(x => x.RequirementOverrides).HasConversion(
+            value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<ActivityRequirements>(json, (JsonSerializerOptions?)null));
         b.Entity<BookingRequest>().HasOne(x => x.CurricularCapability).WithMany()
             .HasForeignKey(x => x.CurricularCapabilityId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<AssignmentSoftware>().HasKey(x => new { x.TeachingAssignmentId, x.SoftwareId });
@@ -201,6 +211,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         b.Entity<SemesterPlan>().HasOne(x => x.Semester).WithMany().HasForeignKey(x => x.SemesterId)
             .OnDelete(DeleteBehavior.Restrict);
         b.Entity<SemesterPlan>().HasIndex(x => x.SemesterId).IsUnique();
+        b.Entity<PlanningDraft>().HasOne<SemesterPlan>().WithMany().HasForeignKey(x => x.SemesterPlanId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanningDraft>().HasOne(x => x.Assignment).WithMany().HasForeignKey(x => x.AssignmentId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.Entity<PlanningDraft>().Property(x => x.OwnerId).HasMaxLength(450);
+        b.Entity<PlanningDraft>().HasIndex(x => new { x.SemesterPlanId, x.OwnerId });
         b.Entity<PlanProposal>().HasOne(x => x.SemesterPlan).WithMany(x => x.Proposals)
             .HasForeignKey(x => x.SemesterPlanId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<PlanProposal>().HasOne(x => x.Assignment).WithMany().HasForeignKey(x => x.AssignmentId)

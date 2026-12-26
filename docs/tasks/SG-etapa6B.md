@@ -12,7 +12,7 @@ Scripts preparados e validados offline; **não executados contra SQL Server**. N
 - Administrador SQL instalador: identidade terceira, aprovada por SID, utilizada somente na configuração inicial. É exigido sysadmin nessa fase; não executar API, provisionador ou migrations com ela.
 - Manutenção: login individual, CONNECT SQL e VIEW ANY DATABASE; no destino, CONNECT, DML, VIEW DEFINITION, CREATE TABLE e ALTER/REFERENCES no schema dbo. Sem sysadmin, db_owner ou db_ddladmin. Esses privilégios permitem alterar dados/schema do destino: não são apropriados à aplicação.
 - Aplicação: CONNECT SQL e VIEW ANY DATABASE; CONNECT/VIEW DEFINITION no destino; DML por tabela aplicativa após migrations; somente SELECT no histórico de migrations, com DENY de escrita. Não recebe permissões de backup/restore.
-- .NET 8 e dependências já restauradas. Nenhuma instalação automática de ferramentas. Os scripts usam Windows PowerShell e System.Data.SqlClient; o executor usa o Microsoft.Data.SqlClient existente no projeto.
+- .NET 10 e dependências já restauradas. Nenhuma instalação automática de ferramentas. Os scripts usam Windows PowerShell e System.Data.SqlClient; o executor usa o Microsoft.Data.SqlClient existente no projeto.
 - Diretório externo com ACL restrita: apenas aprovador/instalador alteram o manifesto; aplicação/manutenção somente leem. Verificar ACL também dos diretórios pais. Não usar diretório compartilhado gravável nem links/reparse points controlados pela aplicação. Não há assinatura digital ou configuração automática de ACL.
 - Certificado confiável e resolução do endpoint, verificados com as identidades reais. Sem aceitar certificado inválido, sem autenticação SQL por senha.
 

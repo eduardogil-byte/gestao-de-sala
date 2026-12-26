@@ -262,6 +262,10 @@ namespace SalaGest.Api.Migrations
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<decimal?>("SemesterWorkloadLimitHours")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
                     b.Property<string>("TechnicalSkills")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -273,6 +277,10 @@ namespace SalaGest.Api.Migrations
                     b.Property<string>("UserName")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<decimal?>("WeeklyWorkloadLimitHours")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
 
                     b.HasKey("Id");
 
@@ -414,6 +422,9 @@ namespace SalaGest.Api.Migrations
                     b.Property<DateOnly?>("RepeatUntil")
                         .HasColumnType("date");
 
+                    b.Property<string>("RequirementOverrides")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
@@ -507,6 +518,9 @@ namespace SalaGest.Api.Migrations
                         .HasColumnType("bit");
 
                     b.Property<int?>("RoomKind")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("StudentsPerComputer")
                         .HasColumnType("int");
 
                     b.HasKey("CurricularCapabilityId");
@@ -1148,12 +1162,18 @@ namespace SalaGest.Api.Migrations
                     b.Property<bool>("NeedsStudentComputers")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("PlannedStudents")
+                        .HasColumnType("int");
+
                     b.Property<int?>("RegisteredCapabilityId")
                         .HasColumnType("int");
 
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RequirementOverrides")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int?>("RoomId")
                         .HasColumnType("int");
@@ -1260,6 +1280,44 @@ namespace SalaGest.Api.Migrations
                     b.HasIndex("SoftwareId");
 
                     b.ToTable("PlanProposalSoftware", (string)null);
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanningDraft", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AssignmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FormJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("SemesterPlanId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId");
+
+                    b.HasIndex("SemesterPlanId", "OwnerId");
+
+                    b.ToTable("PlanningDrafts");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.ResourceCatalogItem", b =>
@@ -2469,6 +2527,23 @@ namespace SalaGest.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Software");
+                });
+
+            modelBuilder.Entity("SalaGest.Api.Models.PlanningDraft", b =>
+                {
+                    b.HasOne("SalaGest.Api.Models.TeachingAssignment", "Assignment")
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SalaGest.Api.Models.SemesterPlan", null)
+                        .WithMany()
+                        .HasForeignKey("SemesterPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Assignment");
                 });
 
             modelBuilder.Entity("SalaGest.Api.Models.RoomLoan", b =>

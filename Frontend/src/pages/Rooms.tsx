@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  DoorOpen,
+  Copy,
   HardDrive,
   AppWindow,
   Plus,
@@ -14,11 +14,13 @@ import { SoftwareEditor } from "../components/SoftwareEditor";
 import { useData } from "../lib/data";
 import { post, put, read } from "../lib/api";
 import { RoomInventoryFields } from "../components/RoomInventoryFields";
+import { matchingRoomResources, matchesRoomInventory, operationalRoomComputers } from "../components/RoomPickerControls";
 import { InfoTooltip } from "../components/InfoTooltip";
+import { OperatingShiftEditor } from "../components/OperatingShiftEditor";
 import { ResourceCatalogManager } from "../components/ResourceCatalogManager";
 import { defaultOperatingShifts, type OfferedShift } from "../lib/operatingShifts";
 import { indicatorPath, isBottleneck, isSemesterIndicators, type SemesterIndicators } from "../lib/occupancyIndicators";
-import { resultMessage, roomKind } from "../lib/utils";
+import { resultMessage, roomDetailsTitle, roomKind } from "../lib/utils";
 import {
   Busy,
   Card,
@@ -59,7 +61,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   const [removedGroupIds, setRemovedGroupIds] = useState<number[]>([]);
   const [removedSoftwareIds, setRemovedSoftwareIds] = useState<Record<number, number[]>>({});
   const admin = user.roles.includes("Admin");
-  const { data, reload, loading: catalogLoading, error: catalogError } = useData();
+  const { data, reload, loading: catalogLoading, error: catalogError, refreshRevision } = useData();
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
@@ -80,6 +82,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
   }, [filtersOpen]);
   const [semesterId, setSemesterId] = useState("");
+  const [operatingShiftsOpen, setOperatingShiftsOpen] = useState(false);
   const [editSemesterId, setEditSemesterId] = useState("");
   const [editShifts, setEditShifts] = useState<OfferedShift[] | null>(null);
   const [editShiftsError, setEditShiftsError] = useState("");
@@ -90,6 +93,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   const [detail, setDetail] = useState<{ room: Room; inventory: RoomInventory } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
+  const [duplicateSource, setDuplicateSource] = useState("");
   const [form, setForm] = useState<RoomInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -107,10 +111,10 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
   }
   useEffect(() => {
     let active = true;
-    read<ResourceCatalogItem[]>("/resource-catalog").then((items) => { if (active) setResourceCatalog(items); })
+    read<ResourceCatalogItem[]>("/resource-catalog").then((items) => { if (active) { setResourceCatalog(items); setResourceCatalogError(""); } })
       .catch((cause) => { if (active) setResourceCatalogError(resultMessage(cause)); });
     return () => { active = false; };
-  }, []);
+  }, [refreshRevision]);
   const set = <K extends keyof RoomInput>(k: K, v: RoomInput[K]) =>
     setForm((prev) => (prev ? { ...prev, [k]: v } : prev));
   const groups = form?.computerGroups || [];
@@ -137,7 +141,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       if (active) { setIndicators(value); setIndicatorState("idle"); }
     }).catch(() => { if (active) setIndicatorState("error"); });
     return () => { active = false; };
-  }, [admin, semesterId, indicatorRefresh]);
+  }, [admin, semesterId, indicatorRefresh, refreshRevision]);
   useEffect(() => {
     if (!admin || !semesterId) { setOfferedShifts({}); return; }
     let active = true;
@@ -158,7 +162,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       }
     })();
     return () => { active = false; };
-  }, [admin, semesterId, data.rooms, indicatorRefresh]);
+  }, [admin, semesterId, data.rooms, indicatorRefresh, refreshRevision]);
   async function showDetail(room: Room) {
     const request = ++openingRequest.current;
     setDetail(null); setDetailLoading(true); setError("");
@@ -168,18 +172,24 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     } catch (cause) { if (request === openingRequest.current) setError(resultMessage(cause)); }
     finally { if (request === openingRequest.current) setDetailLoading(false); }
   }
-  async function open(room?: Room) {
+  async function open(room?: Room, duplicate = false) {
     const request = ++openingRequest.current;
     setError(""); setForm(null); setOpening(true);
     setRemovedGroupIds([]); setRemovedSoftwareIds({});
     try {
       const inventory = room ? await read<RoomInventory>(`/rooms/${room.id}/inventory`) : { computerGroups: [], resources: [] };
       if (request !== openingRequest.current) return;
-      persistedSoftware.current = Object.fromEntries(inventory.computerGroups.filter((g) => g.id != null)
+      persistedSoftware.current = duplicate ? {} : Object.fromEntries(inventory.computerGroups.filter((g) => g.id != null)
         .map((g) => [g.id!, g.software.map((s) => s.softwareId)]));
-      setEditing(room?.id ?? null);
+      setEditing(duplicate ? null : room?.id ?? null);
+      setDuplicateSource(duplicate ? room?.name ?? "" : "");
       setEditSemesterId(semesterId || [...data.semesters].sort((a, b) => b.startDate.localeCompare(a.startDate))[0]?.id.toString() || "");
-      setForm(room ? { ...room, ...inventory } : { ...emptyRoom, computerGroups: [], resources: [] });
+      if (room && duplicate) {
+        const { id, desks, computerGroups, resources, ...general } = room;
+        setForm({ ...general, code: "", name: "", computerGroups: inventory.computerGroups.map(({ id, software, ...group }) => ({
+          ...group, software: software.map(item => ({ ...item, licenseQuantity: null, licenseExpiresOn: null })),
+        })), resources: inventory.resources.map(({ id, ...resource }) => ({ ...resource, licenseExpiresOn: null, warrantyExpiresOn: null })) });
+      } else setForm(room ? { ...room, ...inventory } : { ...emptyRoom, computerGroups: [], resources: [] });
     } catch (cause) { if (request === openingRequest.current) setError(resultMessage(cause)); }
     finally { if (request === openingRequest.current) setOpening(false); }
   }
@@ -252,8 +262,10 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
     (r) =>
       (!kind || r.kind === kind) &&
       (!status || (status === "active") === r.active) &&
-      `${r.name} ${r.location} ${r.code ?? ""}`.toLowerCase().includes(search.toLowerCase()),
+      matchesRoomInventory(r, search),
   );
+  const matchedResources = (room: Room) => matchingRoomResources(room, search).slice(0, 3).join(" · ");
+  const roomComputers = (room: Room) => room.computerGroups?.length ? <span className="block text-xs text-muted-ink">{operationalRoomComputers(room) == null ? "PCs: quantidade operacional não informada" : `${operationalRoomComputers(room)} PCs operacionais`}</span> : null;
   const shiftLabel = (room: Room) => {
     if (!admin) return "Consulta restrita ao Admin";
     if (!semesterId) return "Selecione um semestre";
@@ -294,15 +306,21 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       <Title
         title="Ambientes"
         action={admin ? <>
+            <button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setOperatingShiftsOpen(true)}>
+              Turnos oferecidos
+            </button>
             <button className="btn-primary" disabled={opening} onClick={() => void open()}>
               <Plus size={17} /> Novo ambiente
             </button>
           </> : undefined}
       />
+      {admin && operatingShiftsOpen && <Modal title="Turnos oferecidos" onClose={() => setOperatingShiftsOpen(false)}>
+        <OperatingShiftEditor semesterId={semesterId ? Number(semesterId) : undefined} onSaved={() => setIndicatorRefresh(value => value + 1)} />
+      </Modal>}
       <div className="grid gap-3 sm:grid-cols-3 mb-5">
-        <MetricCard label="Ambientes cadastrados" value={data.rooms.length} detail="Todos os tipos retornados pela API" icon={DoorOpen} />
-        <MetricCard label="Ativos" value={data.rooms.filter((room) => room.active).length} detail="Situação cadastral" tone="emerald" />
-        <MetricCard label="Inativos" value={data.rooms.filter((room) => !room.active).length} detail="Situação cadastral" tone="slate" />
+        <MetricCard label="Ambientes cadastrados" value={data.rooms.length} detail="Inclui ativos e inativos" />
+        <MetricCard label="Ativos" value={data.rooms.filter((room) => room.active).length} detail="Habilitados para reservas" />
+        <MetricCard label="Inativos" value={data.rooms.filter((room) => !room.active).length} detail="Desativados para novas reservas" />
       </div>
       <div className="mb-5">
         <section aria-label="Filtros de ambientes" className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4 sm:flex-row sm:items-end">
@@ -317,7 +335,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
               className="field !pl-10"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome, código ou localização"
+              placeholder="Nome, código, recurso ou software"
             />
           </label>
           <div ref={filtersRef} className="relative sm:shrink-0" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFiltersOpen(false); }}>
@@ -371,8 +389,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ambiente</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Tipo e localização</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Alunos</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Situação</th><th scope="col" className="sticky top-0 z-10 bg-surface p-3">Ações</th>
           </tr></thead><tbody>{list.map((room) => <tr key={room.id} onClick={(event) => openRoomInformation(event, room)} className="cursor-pointer border-b border-line last:border-0 align-top transition-colors hover:bg-canvas focus-within:bg-canvas">
             <td className="p-3"><strong className="text-ink">{room.code || `#${room.id}`}</strong><span className="block">{roomInformation(room)}</span>{bottleneckLabel(room)}</td>
-            <td className="p-3">{roomKind(room.kind)}<span className="block text-muted-ink">{room.location || "Localização não informada"}</span></td>
-            <td className="p-3 tabular-nums">{room.seats}</td>
+            <td className="p-3">{roomKind(room.kind)}<span className="block text-muted-ink">{room.location || "Localização não informada"}</span>
+              {matchedResources(room) && <span className="block text-xs mt-1 break-words text-ink">{matchedResources(room)}</span>}</td>
+            <td className="p-3 tabular-nums">{room.seats}{roomComputers(room)}</td>
             <td className="p-3"><span className={`pill ${room.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{room.active ? "Ativa" : "Inativa"}</span></td>
             <td className="p-3">{roomAction(room)}</td>
           </tr>)}</tbody></table></div>
@@ -380,7 +399,8 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-ink">{room.code || `#${room.id}`}</p><h3 className="font-bold text-ink">{roomInformation(room)}</h3></div><span className={`pill ${room.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{room.active ? "Ativa" : "Inativa"}</span></div>
             <p className="muted">{roomKind(room.kind)} · {room.location || "Localização não informada"}</p>
             {bottleneckLabel(room)}
-            <p className="text-sm text-ink">{room.seats} alunos</p>
+            <p className="text-sm text-ink">{room.seats} alunos{roomComputers(room)}</p>
+            {matchedResources(room) && <p className="text-xs break-words text-ink">{matchedResources(room)}</p>}
             {roomAction(room)}
           </article>)}</div>
           </div>
@@ -395,7 +415,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           {softwareSuccess && <div className="mt-3"><Notice type="success" message={softwareSuccess} onClose={() => setSoftwareSuccess("")} /></div>}
           <p className="muted mt-3 mb-3" role="status">{data.software.length} software(s) cadastrado(s)</p>
           {data.software.length > 8 && <Field label="Buscar software"><input className="field" type="search" value={softwareSearch} onChange={(event) => setSoftwareSearch(event.target.value)} placeholder="Nome do software…" /></Field>}
-          {data.software.length ? <ul aria-label="Softwares do catálogo" tabIndex={0} className="grid max-h-80 overflow-y-auto gap-2 sm:grid-cols-2 mt-3 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
+          {data.software.length ? <ul aria-label="Softwares do catálogo" tabIndex={0} className="grid max-h-[min(50dvh,20rem)] auto-rows-max overflow-y-auto overscroll-contain gap-2 sm:grid-cols-2 mt-3 pr-2 [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
             {data.software.filter((item) => item.name.toLocaleLowerCase("pt-BR").includes(softwareSearch.toLocaleLowerCase("pt-BR"))).map((item) =>
               <li key={item.id} className="flex min-w-0 items-center gap-3 rounded-panel border border-line bg-surface px-3 py-3">
                 <AppWindow size={18} className="shrink-0 text-skybrand-500" aria-hidden="true" />
@@ -426,8 +446,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
           <Notice message={error} onClose={() => setError("")} />
         </div>
       )}
-      {detail && <Modal width="max-w-3xl" title={detail.room.name} initialFocus="dialog" onClose={() => setDetail(null)} footer={<>
+      {detail && <Modal width="max-w-3xl" title={roomDetailsTitle(detail.room)} initialFocus="dialog" onClose={() => setDetail(null)} footer={<>
         <button type="button" className="btn-secondary" onClick={() => setDetail(null)}>Fechar</button>
+        {admin && <button type="button" className="btn-secondary" onClick={() => { const room = detail.room; setDetail(null); void open(room, true); }}><Copy size={16} aria-hidden="true" />Duplicar ambiente</button>}
         {admin && <button type="button" className="btn-primary" onClick={() => { const room = detail.room; setDetail(null); void open(room); }}>Editar ambiente</button>}
       </>}>
         <div className="space-y-5">
@@ -502,17 +523,20 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
       </Modal>}
       {form && (
         <Modal
-          width="max-w-3xl"
-          title={editing ? "Editar ambiente" : "Cadastrar ambiente"}
+          width="max-w-4xl"
+          title={editing ? "Editar ambiente" : duplicateSource ? "Duplicar ambiente" : "Cadastrar ambiente"}
           onClose={() => { if (!busy) setForm(null); }}
         >
           <form className="space-y-5" onSubmit={submit}>
             <fieldset disabled={busy} className="space-y-5">
             {error && <Notice message={error} />}
+            {duplicateSource && <Notice type="info" message={`Cópia de ${duplicateSource}. Informe o novo nome e código, confira as quantidades e preencha as licenças e validades da nova sala.`} />}
+            {duplicateSource && form.resources.some(resource => resourceCatalog.some(item => item.id === resource.resourceCatalogItemId && !item.active)) &&
+              <Notice message="A cópia contém recursos inativos no catálogo. Remova esses recursos antes de cadastrar." />}
             <SectionHeading title="Dados gerais" subtitle="Código, capacidade e recursos físicos do ambiente." />
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Código do ambiente">
-                <input className="field" maxLength={30} value={form.code || ""}
+                <input className="field" required={!!duplicateSource} maxLength={30} value={form.code || ""}
                   onChange={(e) => set("code", e.target.value)} placeholder="Ex.: LAB-01" />
               </Field>
               <Field label="Nome da sala">
@@ -559,8 +583,9 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
                     type="number"
                     min="1"
                     max="1000"
+                    required
                     className="field"
-                    value={form.seats}
+                    value={form.seats || ""}
                     onChange={(e) => set("seats", Number(e.target.value))}
                   />
                 </Field>
@@ -597,7 +622,7 @@ export function Rooms({ user, onImport }: { user: User; onImport?: (kind: "Ambie
             <div className="flex flex-wrap gap-4">
               <Checkbox label="Ambiente ativo" checked={form.active} onChange={(v) => set("active", v)} />
             </div>
-            <RoomInventoryFields groups={groups} studentCapacity={form.seats} resources={form.resources} software={data.software} catalog={resourceCatalog} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
+            <RoomInventoryFields groups={groups} studentCapacity={form.seats} resources={form.resources} software={data.software} catalog={resourceCatalog} reviewLicenses={!!duplicateSource} onCatalogCreated={(item) => setResourceCatalog((items) => [...items.filter((row) => row.id !== item.id), item])}
               onGroups={(next) => set("computerGroups", next)} onResources={(next) => set("resources", next)}
               onRemoveGroup={(index) => void removeGroup(index)} onRemoveSoftware={(index, id) => void removeSoftware(index, id)} />
             <div className="flex justify-end gap-2 pt-1">

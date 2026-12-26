@@ -9,12 +9,12 @@ import "../../src/index.css";
 
 const root = createRoot(document.getElementById("root")!);
 const api = {
-  pending: [] as { path: string; body: unknown; resolve: (response: Response) => void }[],
+  pending: [] as { path: string; method: string; body: unknown; resolve: (response: Response) => void }[],
   calls: [] as { path: string; body: unknown }[],
   generation: 0,
   importedKind: "" as string,
   catalog: {} as Record<string, unknown>,
-  reset(mode = "planning", role = "Admin") {
+  reset(mode = "planning", role = "Admin", focusProposal?: { id: number; semesterId: number }) {
     api.pending = []; api.calls = [];
     api.importedKind = "";
     const user = { id: role === "Admin" ? "admin" : "teacher", displayName: `${role} sintético`, email: "", roles: [role] };
@@ -23,7 +23,7 @@ const api = {
       "/api/software": [{ id: 1, name: "CAD" }],
       "/api/teachers": [{ id: "t0", displayName: "Docente sintético", email: "" }],
       "/api/classes": [{ id: 20, semesterId: 1, name: "Turma sintética", students: 20 }],
-      "/api/assignments": [{ id: 30, semesterId: 1, classGroupId: 20, teacherId: "t0", curricularUnitId: 40,
+      "/api/assignments": [{ id: 30, semesterId: 1, classGroupId: 20, teacherId: role === "Admin" ? "t0" : user.id, curricularUnitId: 40,
         disciplineName: "UC sintética", endedAtUtc: null }],
       "/api/shifts": [{ id: 1, name: "Manhã", startsAt: "08:00:00", endsAt: "12:00:00" }],
       "/api/rooms": [{ id: 10, code: "LAB-10", name: "Laboratório sintético", location: "Bloco A", kind: "Laboratorio", seats: 30, desks: 30,
@@ -32,7 +32,7 @@ const api = {
           hasProjector: false, hasTeacherComputer: false, hasInternet: false, active: false, computerGroups: [] }] : [])] };
     const show = (importKind?: "Ambientes" | "Recursos") => root.render(<DataProvider key={++api.generation}><ConfirmationProvider>{importKind
       ? <InstitutionalImport initialKind={importKind} /> : mode === "planning"
-        ? <SemesterPlanning user={user} reloadAgenda={async () => {}} />
+        ? <SemesterPlanning user={user} reloadAgenda={async () => {}} focusProposal={focusProposal} />
         : <Rooms user={user} onImport={role === "Admin" ? (kind) => { api.importedKind = kind; show(kind); } : undefined} />}</ConfirmationProvider></DataProvider>);
     show();
   },
@@ -65,7 +65,7 @@ window.fetch = async (input, init) => {
   api.calls.push({ path, body });
   if ((!init?.method || init.method === "GET") && !path.startsWith("/api/semester-plans") && !path.endsWith("/inventory"))
     return new Response(JSON.stringify(Object.hasOwn(api.catalog, path) ? api.catalog[path] : []));
-  return new Promise<Response>((resolve) => api.pending.push({ path, body, resolve }));
+  return new Promise<Response>((resolve) => api.pending.push({ path, method: init?.method ?? "GET", body, resolve }));
 };
 (window as unknown as { adminTest: typeof api }).adminTest = api;
 api.reset();

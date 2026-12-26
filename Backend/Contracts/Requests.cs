@@ -2,10 +2,12 @@ using SalaGest.Api.Models;
 
 namespace SalaGest.Api.Contracts;
 
-public record RegisterTeacher(string Name, string Email, string Password,
+public record RegisterTeacher(string Name, string Email, string? Password = null,
     string? RegistrationNumber = null, string Role = "Professor");
 public record UpdateTeacher(string Name, string Email, string? RegistrationNumber);
-public record UpdateAccount(string Name, string Email, string? RegistrationNumber, string Role);
+public record TeacherWorkloadLimitsInput(decimal? WeeklyHours, decimal? SemesterHours);
+public record UpdateAccount(string Name, string Email, string? RegistrationNumber, string Role,
+    TeacherWorkloadLimitsInput? WorkloadLimits = null);
 public record LoginRequest(string Email, string Password);
 public record SoftwareCreate(string Name);
 public record GroupSoftwareInput(int SoftwareId, int InstalledQuantity);
@@ -25,9 +27,10 @@ public record ClassCreate(int SemesterId, string Name, int Students, int? Course
 public record ClassUnitOfferingInput(int CurricularUnitId, UnitDeliveryMode DeliveryMode,
     EadScheduleMode? EadScheduleMode = null);
 public record ClassUnitTeacherInput(string TeacherId);
+public record ClassUnitTeachersInput(string TeacherId, int[] UnitIds);
 public record ClassUpdate(string Name, string? Code, int? ShiftId = null,
     int? CourseId = null, int? CourseModuleId = null, bool CurriculumChangeConfirmed = false,
-    bool ShiftChangeConfirmed = false, string? ShiftPreviewToken = null);
+    bool ShiftChangeConfirmed = false, string? ShiftPreviewToken = null, int? Students = null);
 public record ClassCourseInput(int CourseId);
 public record ClassContinuationTeacher(int CurricularUnitId, string TeacherId);
 public record ClassContinuationCreate(int SemesterId, int CourseModuleId, int ShiftId,
@@ -47,11 +50,13 @@ public record BookingCreate(int? ClassGroupId, DateTime StartsAt, DateTime EndsA
     int StudentsPerComputer = 1, int? RecurringEadWeekday = null,
     int? CurricularUnitId = null, int? CurricularCapabilityId = null, string? TeacherId = null,
     bool TurnExceptionConfirmed = false, bool? NoSpecialRequirements = null,
-    List<BookingResourceInput>? Resources = null);
+    List<BookingResourceInput>? Resources = null, ActivityRequirements? RequirementOverrides = null);
 public record BookingResourceInput(int ResourceCatalogItemId, int Quantity);
 public record BookingUpdate(BookingCreate Booking, string Version);
+public record BookingReplacement(int OccupationId, int RoomId);
 public record ConfirmBooking(int RoomId, bool ConfirmPartial = false, bool ReplaceOwnClassBooking = false,
-    List<DateOnly>? ExpectedAvailableDates = null, List<string>? AcceptedTechnicalReasons = null);
+    List<DateOnly>? ExpectedAvailableDates = null, List<string>? AcceptedTechnicalReasons = null,
+    List<BookingReplacement>? ExpectedReplacements = null);
 public record DayStatusChange(ClassDayStatus Status);
 public record MoveOccupation(int RoomId, bool NotifyTeachers = true, List<int>? ConsecutiveOccupationIds = null,
     List<string>? AcceptedTechnicalReasons = null);

@@ -10,11 +10,11 @@ Esses fluxos têm testes automatizados, mas **não houve homologação integrada
 
 ## Arquitetura e leitura inicial
 
-`Frontend/` contém React 18, TypeScript, Vite e Tailwind CSS; `Backend/` contém ASP.NET Core 8 Minimal APIs, Identity, serviços, EF Core e migrations para SQL Server. O frontend chama caminhos relativos `/api`; a API valida autenticação, autorização e regras antes de persistir. Leia [arquitetura](docs/ARQUITETURA.md), [fluxo do sistema](docs/FLUXO_DO_SISTEMA.md), [regras de negócio](docs/REGRAS_NEGOCIO.md) e [decisões em aberto](docs/DECISOES.md).
+`Frontend/` contém React 18, TypeScript, Vite e Tailwind CSS; `Backend/` contém ASP.NET Core 10 Minimal APIs, Identity, serviços, EF Core e migrations para SQL Server. O frontend chama caminhos relativos `/api`; a API valida autenticação, autorização e regras antes de persistir. Leia [arquitetura](docs/ARQUITETURA.md), [fluxo do sistema](docs/FLUXO_DO_SISTEMA.md), [regras de negócio](docs/REGRAS_NEGOCIO.md) e [decisões em aberto](docs/DECISOES.md).
 
 ## Validar sem acessar o banco
 
-Pré-requisitos: .NET SDK 8, Node.js 20+ e npm. Com dependências já instaladas/restauradas, na raiz:
+Pré-requisitos: .NET SDK 10, Node.js 20+ e npm. Com dependências já instaladas/restauradas, na raiz:
 
 ```powershell
 dotnet build Backend/SalaGest.Api.csproj --no-restore

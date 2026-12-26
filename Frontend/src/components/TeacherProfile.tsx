@@ -2,8 +2,9 @@ import { InfoTooltip } from "./InfoTooltip";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Check } from "lucide-react";
 import { post, put, read, remove } from "../lib/api";
+import { useData } from "../lib/data";
 import { resultMessage } from "../lib/utils";
-import { Busy, Field, Modal, Notice, SubmitButton, useConfirmation } from "./UI";
+import { Busy, Field, Modal, Notice, SearchableSelect, SubmitButton, useConfirmation } from "./UI";
 import type { Course, CourseModule, CurricularUnit } from "../types";
 
 type Profile = {
@@ -32,8 +33,10 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
   teacherId: string; admin: boolean; onStateChange?: (state: { busy: boolean; dirty: boolean }) => void;
 }) {
   const confirm = useConfirmation();
+  const { refreshRevision } = useData();
   const managerId = useId();
   const editButton = useRef<HTMLButtonElement>(null);
+  const loadedProfile = useRef<{ teacherId: string; revision: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [managing, setManaging] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -69,6 +72,7 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
     setError(""); finishEditing();
   }
   useEffect(() => {
+    if (editing || busy || (loadedProfile.current?.teacherId === teacherId && loadedProfile.current.revision === refreshRevision)) return;
     let current = true;
     setLoading(true); setProfile(null); setError(""); setSuccess("");
     read<Profile>(path(teacherId)).then((value) => {
@@ -81,25 +85,28 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
           professionalKnowledge: value.professionalKnowledge ?? "" });
       }
     }).catch((cause) => { if (current) setError(resultMessage(cause)); })
-      .finally(() => { if (current) setLoading(false); });
+      .finally(() => { if (current) { loadedProfile.current = { teacherId, revision: refreshRevision }; setLoading(false); } });
     return () => { current = false; };
-  }, [teacherId]);
+  }, [teacherId, refreshRevision, editing, busy]);
   useEffect(() => {
     if (!admin || !managing) return;
     let active = true;
     read<Course[]>("/courses").then((rows) => { if (active) setCourses(rows); })
       .catch((cause) => { if (active) setError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [admin, managing]);
+  }, [admin, managing, refreshRevision]);
   useEffect(() => {
-    setModules([]); setModuleId(""); setUnits([]);
+    setModuleId("");
+  }, [courseId]);
+  useEffect(() => {
+    setModules([]);
     if (!courseId) return;
     let active = true;
     read<CourseModule[]>(`/courses/${courseId}/modules`)
       .then((rows) => { if (active) setModules(rows); })
       .catch((cause) => { if (active) setError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [courseId]);
+  }, [courseId, refreshRevision]);
   useEffect(() => {
     setUnits([]);
     if (!courseId || !moduleId) return;
@@ -108,7 +115,7 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
       .then((rows) => { if (active) setUnits(rows); })
       .catch((cause) => { if (active) setError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [courseId, moduleId]);
+  }, [courseId, moduleId, refreshRevision]);
   async function changeQualification(kind: "course" | "unit", id: number, enabled: boolean) {
     if (!admin || !profile || busy || !courseId) return;
     setBusy(true); setError(""); setSuccess("");
@@ -196,12 +203,10 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
         <p className="font-medium text-ink">{profile.displayName}</p>
         {error && <Notice message={error} />}{success && <Notice type="success" message={success} />}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Curso para habilitação"><select className="field" value={courseId} disabled={busy} onChange={(event) => setCourseId(event.target.value)}>
-            <option value="">Selecione um curso</option>{courses.map((course) =>
-              <option key={course.id} value={course.id}>{course.code} · {course.name}</option>)}</select></Field>
-          <Field label="Módulo para habilitação"><select className="field" value={moduleId} disabled={busy || !courseId}
-            onChange={(event) => setModuleId(event.target.value)}><option value="">Selecione um módulo</option>
-            {modules.map((module) => <option key={module.id} value={module.id}>{module.name}</option>)}</select></Field>
+          <SearchableSelect label="Curso para habilitação" value={courseId} disabled={busy} onChange={setCourseId}
+            options={[{ value: "", label: "Selecione um curso" }, ...courses.map(course => ({ value: String(course.id), label: `${course.code} · ${course.name}` }))]} />
+          <SearchableSelect label="Módulo para habilitação" value={moduleId} disabled={busy || !courseId} onChange={setModuleId}
+            options={[{ value: "", label: "Selecione um módulo" }, ...modules.map(module => ({ value: String(module.id), label: module.name }))]} />
         </div>
         {courseId && <QualificationOption label="Habilitado para o curso" checked={courseQualified}
           disabled={busy || (courseQualified && hasQualifiedUnits)}

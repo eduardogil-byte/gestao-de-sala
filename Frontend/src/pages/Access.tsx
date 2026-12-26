@@ -6,12 +6,42 @@ import {
   DoorOpen,
   LockKeyhole,
   UserRound,
-  Layers3,
 } from "lucide-react";
 import type { User } from "../types";
-import { read, signIn } from "../lib/api";
+import { post, read, signIn } from "../lib/api";
 import { resultMessage } from "../lib/utils";
-import { Field, Notice } from "../components/UI";
+import { Field, Notice, SubmitButton } from "../components/UI";
+
+export function RequiredPasswordChange({ onChanged, onLogout }: { onChanged: () => void; onLogout: () => void }) {
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (busy) return;
+    if (password !== confirmation) { setError("As senhas não coincidem."); return; }
+    setBusy(true);
+    try {
+      await post("/auth/change-password", { currentPassword: "", newPassword: password });
+      setPassword(""); setConfirmation(""); onChanged();
+    } catch (cause) { setError(resultMessage(cause)); }
+    finally { setBusy(false); }
+  }
+  return <main className="min-h-screen flex items-center justify-center bg-canvas text-ink px-4 py-8">
+    <div className="card w-full max-w-md p-6 sm:p-8 space-y-5">
+      <div className="flex items-center gap-3"><LockKeyhole size={24} aria-hidden="true" /><h1 className="text-xl font-bold text-ink">Alterar senha temporária</h1></div>
+      <p className="muted">Defina uma nova senha para continuar.</p>
+      {error && <Notice message={error} />}
+      <form onSubmit={event => void submit(event)}><fieldset disabled={busy} className="space-y-4">
+        <Field label="Nova senha"><PasswordInput required minLength={8} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></Field>
+        <Field label="Confirmar nova senha"><PasswordInput required minLength={8} autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} /></Field>
+        <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={busy} onClick={onLogout}>Sair</button><SubmitButton busy={busy}>Salvar senha</SubmitButton></div>
+      </fieldset></form>
+    </div>
+  </main>;
+}
 
 export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User) => void; initialMessage?: string }) {
   const [email, setEmail] = useState("");
@@ -43,12 +73,8 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
       <div className="hidden lg:flex bg-navy-900 p-14 flex-col justify-between relative overflow-hidden text-white">
         <div className="absolute -right-24 top-1/4 rounded-full w-96 h-96 border-[70px] border-white/5" />
         <div className="absolute -left-40 bottom-2 rounded-full w-96 h-96 border-[90px] border-blue-300/5" />
-        <div className="flex items-center gap-3 relative z-10">
-          <div className="w-11 h-11 rounded-xl bg-skybrand-500 flex items-center justify-center">
-            <Layers3 size={25} />
-          </div>
-          <span className="font-bold text-2xl tracking-tight">SalaGest</span>
-        </div>
+        <img src="/brand/logo-full-dark.svg" alt="ConectaSENAI — Gestão de ambientes educacionais"
+          className="relative z-10 w-full max-w-[460px] h-auto" />
         <div className="relative z-10 max-w-lg">
           <div className="text-sky-300 text-sm font-semibold tracking-wide mb-5">
             GESTÃO DE AMBIENTES DE ENSINO
@@ -57,8 +83,8 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
             Cada aula no <span className="text-sky-300">lugar certo.</span>
           </h1>
           <p className="text-slate-300 text-lg leading-relaxed mt-5">
-            Organize a grade da instituição, aloque laboratórios com
-            inteligência e facilite reservas e empréstimos entre instrutores.
+            Planeje as aulas do semestre, consulte a disponibilidade dos
+            ambientes e reserve salas e laboratórios.
           </p>
           <div className="mt-12 grid grid-cols-3 gap-3">
             {[
@@ -78,14 +104,14 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
           </div>
         </div>
         <p className="text-sm text-slate-400 relative z-10">
-          SalaGest • Plataforma institucional
+          ConectaSENAI • Plataforma institucional
         </p>
       </div>
       <div className="flex items-center justify-center px-5 py-10 md:px-16">
         <div className="w-full max-w-[440px] rounded-panel border border-line bg-surface p-6 sm:p-8 shadow-soft">
-          <div className="lg:hidden flex items-center gap-2 mb-10 text-ink">
-            <Layers3 className="text-skybrand-600" />{" "}
-            <span className="text-xl font-bold">SalaGest</span>
+          <div className="lg:hidden mb-10">
+            <img src="/brand/logo-full-dark.svg" alt="ConectaSENAI" className="w-full h-auto [html[data-theme=light]_&]:hidden" />
+            <img src="/brand/logo-full-light.svg" alt="ConectaSENAI" className="hidden w-full h-auto [html[data-theme=light]_&]:block" />
           </div>
           <div className="w-12 h-12 rounded-2xl bg-navy-800 flex items-center justify-center text-sky-300 mb-6">
             <LockKeyhole size={23} />
@@ -132,11 +158,7 @@ export function Access({ onLogin, initialMessage = "" }: { onLogin: (user: User)
             </button>
           </div>}
           <p className="mt-6 text-center text-sm text-muted-ink">
-            Precisa de uma conta? Procure a administração da instituição.
-          </p>
-          <p className="text-center text-xs text-muted-ink mt-10">
-            A conta de administrador é criada no backend, por configuração
-            segura.
+            Esqueceu a senha ou precisa de uma conta? Procure a administração.
           </p>
         </div>
       </div>

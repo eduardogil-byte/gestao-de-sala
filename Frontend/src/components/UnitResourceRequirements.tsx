@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Trash2 } from "lucide-react";
 import { put, read } from "../lib/api";
 import { resultMessage } from "../lib/utils";
-import { Busy, Field, Modal, Notice, SubmitButton, useUnsavedChanges } from "./UI";
+import { Busy, Field, Modal, Notice, SearchableSelect, SubmitButton, useUnsavedChanges } from "./UI";
 import { InfoTooltip } from "./InfoTooltip";
 import type { ResourceCatalogItem } from "../types";
 
@@ -62,18 +62,18 @@ export function UnitResourceRequirements({ path, admin, title = "Recursos da UC"
           </tr></thead>
           <tbody className="divide-y divide-line bg-surface">{rows.map((row) => <tr key={row.resourceCatalogItemId}>
             <th scope="row" className="break-words p-3 font-medium"><span>{row.name}</span><span className="mt-1 block text-xs font-normal text-muted-ink">{row.category}</span></th>
-            <td className="px-2 py-3">{admin ? <input aria-label={`Quantidade necessária de ${row.name}`} className="field min-h-11 w-full" type="number" min={1} max={100000} step={1} required value={row.quantity}
+            <td className="px-2 py-3">{admin ? <input aria-label={`Quantidade necessária de ${row.name}`} className="field min-h-11 w-full" type="number" min={1} max={100000} step={1} required value={row.quantity || ""}
           onChange={(event) => setRows((current) => current.map((item) => item.resourceCatalogItemId === row.resourceCatalogItemId
             ? { ...item, quantity: Number(event.target.value) } : item))} /> : row.quantity}</td>
             {admin && <td className="px-1 py-3"><button type="button" className="btn-quiet inline-flex min-h-11 min-w-11 items-center justify-center p-2 text-[var(--color-remove-ink)]" aria-label={`Remover ${row.name}`} onClick={() => setRows((current) => current.filter((item) => item.resourceCatalogItemId !== row.resourceCatalogItemId))}><Trash2 size={18} aria-hidden="true" /></button></td>}
           </tr>)}</tbody>
         </table>
       </div>}
-      {admin && <Field label="Adicionar recurso do catálogo"><select className="field" value="" onChange={(event) => {
-        const item = catalog.find((candidate) => candidate.id === Number(event.target.value));
+      {admin && <SearchableSelect label="Adicionar recurso do catálogo" value="" onChange={value => {
+        const item = catalog.find((candidate) => candidate.id === Number(value));
         if (item) setRows((current) => [...current, { resourceCatalogItemId: item.id, name: item.name, category: item.category, quantity: 1 }]);
-      }}><option value="">Selecione</option>{catalog.filter((item) => item.active && !rows.some((row) => row.resourceCatalogItemId === item.id))
-        .map((item) => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}</select></Field>}
+      }} options={[{ value: "", label: "Selecione" }, ...catalog.filter(item => item.active && !rows.some(row => row.resourceCatalogItemId === item.id))
+        .map(item => ({ value: String(item.id), label: `${item.name} · ${item.category}` }))]} />}
     </fieldset>}
     {!onClose && actions}
   </form>;

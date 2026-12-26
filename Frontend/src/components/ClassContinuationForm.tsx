@@ -50,7 +50,7 @@ export function ClassContinuationForm({ source, semesters, shifts, history, cour
   }, [source.id, moduleId, retry]);
   const sourceSemester = semesters.find((item) => item.id === source.semesterId);
   const availableSemesters = semesters.filter((item) => item.startDate > (sourceSemester?.startDate ?? "") &&
-    !history.some((record) => record.semesterId === item.id)).sort((a, b) => a.startDate.localeCompare(b.startDate));
+    !history.some((record) => record.semesterId === item.id));
   async function close() {
     if (busy) return;
     const dirty = semesterId !== "" || moduleId !== String(source.courseModuleId ?? "") ||

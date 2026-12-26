@@ -10,18 +10,20 @@ import {
   ChevronDown,
   CalendarDays,
 } from "lucide-react";
-import { useData } from "../lib/data";
+import { useAccessibleClasses, useData } from "../lib/data";
 import { post, put, read, remove } from "../lib/api";
 import { dateBR, resultMessage } from "../lib/utils";
 import { semesterDates } from "../lib/semesterDates";
 import { nextCatalogCode } from "../lib/pedagogicalCatalog";
 import { AcademicCalendarEditor } from "../components/AcademicCalendarEditor";
 import { ClassContinuationForm } from "../components/ClassContinuationForm";
+import { InstructorSearch } from "../components/InstructorSearch";
 import {
   Card,
   Empty,
   Field,
   Notice,
+  SearchableSelect,
   SubmitButton,
   Title,
   Modal,
@@ -42,21 +44,11 @@ type EligibleTeacher = { teacherId: string; displayName: string; qualificationWa
 type ShiftPreview = { classId: number; currentShiftId: number | null; currentShiftName: string | null;
   shiftId: number; shiftName: string; links: { label: string; count: number }[]; previewToken: string };
 
-export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => void }) {
+export function Academic({ user, onPlanning, onAgenda }: { user: User; onPlanning?: () => void; onAgenda?: (classId: number, semesterId: number) => void }) {
   const admin = user.roles.includes("Admin");
   const confirm = useConfirmation();
   const createBaseline = useRef("");
-  const { data, reload } = useData();
-  const [myClassIds, setMyClassIds] = useState<number[]>([]);
-  useEffect(() => {
-    if (admin) return;
-    let active = true;
-    setMyClassIds([]);
-    read<{ classGroupId: number }[]>("/bookings/pedagogical-options")
-      .then(rows => { if (active) setMyClassIds(rows.map(row => row.classGroupId)); })
-      .catch(cause => { if (active) setError(resultMessage(cause)); });
-    return () => { active = false; };
-  }, [admin, user.id, data.assignments]);
+  const { data, reload, refreshRevision } = useData();
   const [tab, setTab] = useState<"classes" | "semesters">("classes");
   const [query, setQuery] = useState("");
   const [semesterFilter, setSemesterFilter] = useState("");
@@ -93,6 +85,10 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const [unitOfferings, setUnitOfferings] = useState<UnitOffer[]>([]);
   const [expandedClassId, setExpandedClassId] = useState<number | null>(null);
   const [classUnits, setClassUnits] = useState<ClassUnits | null>(null);
+  const [unitSelection, setUnitSelection] = useState<number[] | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkTeacherId, setBulkTeacherId] = useState("");
+  const [bulkError, setBulkError] = useState("");
   const [classUnitsError, setClassUnitsError] = useState("");
   const [continuingClass, setContinuingClass] = useState<ClassGroup | null>(null);
   const [classHistory, setClassHistory] = useState<ClassSemesterHistory[]>([]);
@@ -109,7 +105,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .catch((reason) => { if (active) setHistoryError(resultMessage(reason)); })
       .finally(() => { if (active) setHistoryBusy(false); });
     return () => { active = false; };
-  }, [expandedClassId, historyRetry]);
+  }, [expandedClassId, historyRetry, refreshRevision]);
   const [classModuleName, setClassModuleName] = useState("");
   const [assignmentClassId, setAssignmentClassId] = useState("");
   const [assignmentUnitId, setAssignmentUnitId] = useState("");
@@ -120,7 +116,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const [offeringError, setOfferingError] = useState("");
   const [academicLoading, setAcademicLoading] = useState(false);
   const [academicError, setAcademicError] = useState("");
-  const [editingClass, setEditingClass] = useState<{ id: number; code: string; name: string; shiftId: string; courseId: string; courseModuleId: string } | null>(null);
+  const [editingClass, setEditingClass] = useState<{ id: number; code: string; name: string; students: number; shiftId: string; courseId: string; courseModuleId: string } | null>(null);
   const editingOriginal = data.classes.find((item) => item.id === editingClass?.id);
   const editingCurriculumChanged = !!editingClass && (
     editingClass.courseId !== String(editingOriginal?.courseId ?? "") ||
@@ -138,7 +134,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .catch((reason) => { if (active) setEditModulesError(resultMessage(reason)); })
       .finally(() => { if (active) setEditModulesBusy(false); });
     return () => { active = false; };
-  }, [editingClass?.id, editingClass?.courseId]);
+  }, [editingClass?.id, editingClass?.courseId, refreshRevision]);
   const [action, setAction] = useState("");
   const [error, setError] = useState("");
   const [shiftPreview, setShiftPreview] = useState<ShiftPreview | null>(null);
@@ -146,10 +142,10 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const [success, setSuccess] = useState("");
   useEffect(() => {
     let active = true;
-    read<Course[]>("/courses").then((items) => { if (active) setCourses(items); })
+    read<Course[]>("/courses").then((items) => { if (active) { setCourses(items); setAcademicError(""); } })
       .catch((cause) => { if (active) setAcademicError(resultMessage(cause)); });
     return () => { active = false; };
-  }, []);
+  }, [refreshRevision]);
   useEffect(() => {
     setClassUnits(null); setClassUnitsError("");
     setClassModuleName("");
@@ -166,18 +162,24 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .then((value) => { if (active) setClassUnits(value); })
       .catch((cause) => { if (active) setClassUnitsError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [expandedClassId]);
+  }, [expandedClassId, refreshRevision]);
   useEffect(() => {
-    setOfferedUnits(null); setAssignmentUnitId(""); setAssignmentTeacherId(""); setEligibleTeachers([]);
+    setAssignmentUnitId(""); setAssignmentTeacherId(""); setEligibleTeachers([]);
+  }, [assignmentClassId]);
+  useEffect(() => {
+    setOfferedUnits(null);
     if (!assignmentClassId) return;
     let active = true;
     read<ClassUnits>(`/classes/${assignmentClassId}/units`)
       .then((value) => { if (active) setOfferedUnits(value); })
       .catch((cause) => { if (active) setOfferingError(resultMessage(cause)); });
     return () => { active = false; };
-  }, [assignmentClassId]);
+  }, [assignmentClassId, refreshRevision]);
   useEffect(() => {
-    setEligibleTeachers([]); setAssignmentTeacherId("");
+    setAssignmentTeacherId("");
+  }, [assignmentClassId, assignmentUnitId, admin]);
+  useEffect(() => {
+    setEligibleTeachers([]);
     setEligibleLoading(false);
     if (!assignmentClassId || !assignmentUnitId || !admin) return;
     let active = true;
@@ -187,7 +189,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       .catch((cause) => { if (active) setOfferingError(resultMessage(cause)); })
       .finally(() => { if (active) setEligibleLoading(false); });
     return () => { active = false; };
-  }, [assignmentClassId, assignmentUnitId, admin]);
+  }, [assignmentClassId, assignmentUnitId, admin, refreshRevision]);
   async function addUnitToClass(classId: number, unit: NonNullable<ClassUnits["availableUnits"]>[number]) {
     if (action) return;
     setAction("add-unit"); setClassUnitsError(""); setSuccess("");
@@ -230,6 +232,22 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       setAssignmentTeacherId("");
       setAssignmentUnitId("");
     } catch (cause) { setOfferingError(resultMessage(cause)); }
+    finally { setAction(""); }
+  }
+  function toggleUnit(id: number) {
+    setUnitSelection(current => current?.includes(id) ? current.filter(value => value !== id) : [...(current ?? []), id]);
+  }
+  async function assignSelectedUnits() {
+    if (!expandedClassId || !unitSelection?.length || !bulkTeacherId || action) return;
+    setAction("bulk-instructor"); setBulkError(""); setSuccess("");
+    try {
+      await put(`/classes/${expandedClassId}/units/teachers`, { unitIds: unitSelection, teacherId: bulkTeacherId });
+      const updated = await read<ClassUnits>(`/classes/${expandedClassId}/units`);
+      setClassUnits(updated); setOfferedUnits(updated);
+      await reload();
+      setSuccess(`${unitSelection.length} ${unitSelection.length === 1 ? "UC atualizada" : "UCs atualizadas"}.`);
+      setBulkOpen(false); setUnitSelection(null); setBulkTeacherId("");
+    } catch (cause) { setBulkError(resultMessage(cause)); }
     finally { setAction(""); }
   }
   useEffect(() => {
@@ -299,6 +317,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
         setShiftError(""); setShiftPreview(preview);
       } else {
         await put(`/classes/${editingClass.id}`, { name: editingClass.name, code: editingClass.code, shiftId: target,
+          ...(editingClass.students !== original?.students ? { students: editingClass.students } : {}),
           ...(curriculumChanged ? { courseId: Number(editingClass.courseId), courseModuleId: Number(editingClass.courseModuleId), curriculumChangeConfirmed: true } : {}) });
         await reload();
         if (curriculumChanged) {
@@ -317,11 +336,14 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
     setAction("change-shift"); setShiftError("");
     try {
       const combinedChange = editingClass?.id === shiftPreview.classId && editingCurriculumChanged;
+      const currentClass = data.classes.find(item => item.id === shiftPreview.classId);
+      const studentsChange = editingClass?.id === shiftPreview.classId && editingClass.students !== currentClass?.students
+        ? { students: editingClass.students } : {};
       if (combinedChange && editingClass) {
         await put(`/classes/${shiftPreview.classId}`, {
-          name: editingClass.name, code: editingClass.code, shiftId: shiftPreview.shiftId,
-          courseId: Number(editingClass.courseId), courseModuleId: Number(editingClass.courseModuleId),
-          curriculumChangeConfirmed: true, shiftChangeConfirmed: true, shiftPreviewToken: shiftPreview.previewToken,
+          name: editingClass.name, code: editingClass.code, shiftId: shiftPreview.shiftId, ...studentsChange,
+          courseId: Number(editingClass.courseId), courseModuleId: Number(editingClass.courseModuleId), curriculumChangeConfirmed: true,
+          shiftChangeConfirmed: true, shiftPreviewToken: shiftPreview.previewToken,
         });
         setAssignmentUnitId(""); setAssignmentTeacherId("");
         const updated = await read<ClassUnits>(`/classes/${editingClass.id}/units`);
@@ -329,7 +351,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
         setClassModuleName(editModules.find((item) => item.id === Number(editingClass.courseModuleId))?.name ?? "Não vinculado");
       } else {
         await put(`/classes/${shiftPreview.classId}/shift-change`, {
-          shiftId: shiftPreview.shiftId, confirmed: true, previewToken: shiftPreview.previewToken,
+          shiftId: shiftPreview.shiftId, confirmed: true, previewToken: shiftPreview.previewToken, ...studentsChange,
         });
       }
       await reload(); setShiftPreview(null); setEditingClass(null);
@@ -363,7 +385,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   };
   const editingDirty = () => {
     const original = data.classes.find((item) => item.id === editingClass?.id);
-    return !!editingClass && !!original && (editingClass.name !== original.name || editingClass.code !== (original.code || "") || editingClass.shiftId !== (original.shiftId == null ? "" : String(original.shiftId)) ||
+    return !!editingClass && !!original && (editingClass.name !== original.name || editingClass.code !== (original.code || "") || editingClass.students !== original.students || editingClass.shiftId !== (original.shiftId == null ? "" : String(original.shiftId)) ||
       editingClass.courseId !== String(original.courseId ?? "") || editingClass.courseModuleId !== String(original.courseModuleId ?? ""));
   };
   const cancelEditing = async () => { if (!action && await discardChanges(editingDirty())) { setEditingClass(null); setError(""); } };
@@ -373,7 +395,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   };
   const closeClass = async () => {
     if (action || !await discardChanges(editingDirty() || !!assignmentTeacherId)) return false;
-    setExpandedClassId(null); setAssignmentClassId(""); setEditingClass(null); return true;
+    setExpandedClassId(null); setAssignmentClassId(""); setEditingClass(null); setUnitSelection(null); setBulkOpen(false); return true;
   };
   const semesterForm = (<div>
             <form
@@ -386,7 +408,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
               }}
             >
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Ano"><input className="field" type="number" required min={1900} max={9998} value={year}
+                <Field label="Ano"><input className="field" type="number" required min={1900} max={9998} value={year || ""}
                   onChange={(event) => { const value = Number(event.target.value); setYear(value);
                     if (value >= 1900 && value <= 9998) setSemester(semesterDates(value, term)); }} /></Field>
                 <Field label="Semestre"><select className="field" value={term} onChange={(event) => {
@@ -477,21 +499,10 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                 </select>
               </Field>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Curso do Plano de Curso">
-                  <select className="field" required value={cls.courseId} onChange={(e) =>
-                    setCls({ ...cls, courseId: e.target.value, courseModuleId: "" })}>
-                    <option value="">Selecione o curso</option>
-                    {courses.filter((course) => course.active).map((course) =>
-                      <option key={course.id} value={course.id}>{course.code} · {course.name}</option>)}
-                  </select>
-                </Field>
-                <Field label="Módulo do curso">
-                  <select className="field" required disabled={!cls.courseId || academicLoading} value={cls.courseModuleId}
-                    onChange={(e) => setCls({ ...cls, courseModuleId: e.target.value })}>
-                    <option value="">Selecione o módulo</option>
-                    {modules.map((module) => <option key={module.id} value={module.id}>{module.name}</option>)}
-                  </select>
-                </Field>
+                <SearchableSelect label="Curso do Plano de Curso" required value={cls.courseId} onChange={value => setCls({ ...cls, courseId: value, courseModuleId: "" })}
+                  options={[{ value: "", label: "Selecione o curso" }, ...courses.filter(course => course.active).map(course => ({ value: String(course.id), label: `${course.code} · ${course.name}` }))]} />
+                <SearchableSelect label="Módulo do curso" required disabled={!cls.courseId || academicLoading} value={cls.courseModuleId}
+                  onChange={value => setCls({ ...cls, courseModuleId: value })} options={[{ value: "", label: "Selecione o módulo" }, ...modules.map(module => ({ value: String(module.id), label: module.name }))]} />
               </div>
               {academicError && <Notice message={academicError} />}
               {academicLoading && <p className="muted" role="status">Carregando módulos e UCs do Plano de Curso…</p>}
@@ -516,7 +527,8 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                     type="number"
                     min="1"
                     max="500"
-                    value={cls.students}
+                    required
+                    value={cls.students || ""}
                     onChange={(e) =>
                       setCls({ ...cls, students: Number(e.target.value) })
                     }
@@ -547,7 +559,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                     <p className="muted text-sm">Recursos: {(unitResources[unit.id] ?? []).length
                       ? unitResources[unit.id].map((resource) => `${resource.name} (${resource.quantity})`).join(", ") : "nenhum requisito cadastrado"}</p>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <Field label={`Modalidade de ${unit.name}`}><select className="field" value={offer?.deliveryMode ?? "Presencial"}
+                      <Field label="Modalidade"><select className="field" value={offer?.deliveryMode ?? "Presencial"}
                         onChange={(event) => setUnitOfferings((current) => current.map((item) => item.curricularUnitId === unit.id
                           ? { ...item, deliveryMode: event.target.value as UnitOffer["deliveryMode"],
                             eadScheduleMode: event.target.value === "Ead" ? "SemHorarioFixo" : null } : item))}>
@@ -568,15 +580,8 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
             </form>
           </div>);
   const assignmentForm = (<form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void assignOfferedUnit(); }}>
-          <div className="grid grid-cols-[auto_1fr] items-center gap-x-1 gap-y-1">
-            <Field label="Instrutor responsável" className="contents [&>span]:!mb-0 [&>select]:col-span-2 [&>select]:row-start-2"><select className="field" value={assignmentTeacherId} disabled={eligibleLoading || !!action}
-              onChange={(event) => setAssignmentTeacherId(event.target.value)}>
-              <option value="">Selecione o instrutor</option>{eligibleTeachers.map((item) =>
-                <option key={item.teacherId} value={item.teacherId}>{item.displayName}</option>)}</select></Field>
-            <div className="col-start-2 row-start-1 flex">
-              <InfoTooltip label="Sobre o instrutor da UC">Este vínculo é usado nas turmas, reservas e planejamento. Habilitações podem ser atualizadas no perfil do instrutor.</InfoTooltip>
-            </div>
-          </div>
+          <SearchableSelect label="Instrutor responsável" value={assignmentTeacherId} disabled={eligibleLoading || !!action}
+            onChange={setAssignmentTeacherId} options={[{ value: "", label: "Selecione o instrutor" }, ...eligibleTeachers.map(item => ({ value: item.teacherId, label: item.displayName }))]} />
           {offeredUnits?.legacyWithoutModule && <Notice type="info" message="Turma anterior sem módulo vinculado. Atribuições e reservas existentes permanecem válidas." />}
           {eligibleLoading && <p role="status" className="muted">Carregando instrutores…</p>}
           {assignmentUnitId && !eligibleLoading && eligibleTeachers.length === 0 && !offeringError && <p className="muted">Nenhum instrutor cadastrado. Cadastre um instrutor para continuar.</p>}
@@ -592,13 +597,12 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
   const selectedClass = data.classes.find((item) => item.id === expandedClassId);
   const assignmentUnit = classUnits?.units.find((unit) => String(unit.curricularUnitId) === assignmentUnitId);
   const filterCount = Number(!!semesterFilter) + Number(!!shiftFilter) + Number(!!courseFilter);
-  const accessibleClasses = data.classes.filter(item => admin || myClassIds.includes(item.id) ||
-    data.assignments.some(a => a.classGroupId === item.id && a.teacherId === user.id && a.endedAtUtc == null));
+  const accessibleClasses = useAccessibleClasses(user.id, admin, setError);
   const visibleSemesters = data.semesters.filter(item => admin || accessibleClasses.some(group => group.semesterId === item.id));
   const visibleClasses = accessibleClasses.filter((item) => (!semesterFilter || item.semesterId === Number(semesterFilter)) &&
     (!shiftFilter || item.shiftId === Number(shiftFilter)) && (!courseFilter || item.courseId === Number(courseFilter)) &&
     `${item.code ?? ""} ${item.name}`.toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR")));
-  const openClass = (id: number) => { setExpandedClassId(id); setAssignmentClassId(String(id)); setAssignmentUnitId(""); setEditingClass(null); setOfferingError(""); setError(""); };
+  const openClass = (id: number) => { setExpandedClassId(id); setAssignmentClassId(String(id)); setAssignmentUnitId(""); setEditingClass(null); setOfferingError(""); setError(""); setUnitSelection(null); setBulkOpen(false); };
   const tabs = [{ key: "classes", label: "Turmas" }, { key: "semesters", label: "Semestres" }] as const;
   return <div className="space-y-5">
     <Title title={admin ? "Turmas e semestres" : "Minhas turmas"} action={admin ? <InstitutionalShifts /> : undefined} />
@@ -632,7 +636,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
             {filtersOpen && <div id="class-filters-panel" role="region" aria-label="Opções de filtro" className="absolute right-0 top-full z-20 mt-2 w-full space-y-4 rounded-panel border border-line bg-surface p-4 shadow-soft sm:w-80">
               <Field label="Filtrar semestre"><select className="field" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)}><option value="">Todos os semestres</option>{data.semesters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
               <Field label="Filtrar turno"><select className="field" value={shiftFilter} onChange={(event) => setShiftFilter(event.target.value)}><option value="">Todos os turnos</option>{data.shifts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-              <Field label="Filtrar curso"><select className="field" value={courseFilter} onChange={(event) => setCourseFilter(event.target.value)}><option value="">Todos os cursos</option>{courses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+              <SearchableSelect label="Filtrar curso" value={courseFilter} onChange={setCourseFilter} options={[{ value: "", label: "Todos os cursos" }, ...courses.map(item => ({ value: String(item.id), label: item.name }))]} />
               <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
                 <button type="button" className="btn-quiet" disabled={!filterCount} onClick={() => { setSemesterFilter(""); setShiftFilter(""); setCourseFilter(""); }}>Limpar filtros</button>
                 <button type="button" className="btn-primary" onClick={() => { setFiltersOpen(false); filtersButtonRef.current?.focus(); }}>Concluir</button>
@@ -656,7 +660,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
       {selectedClass && <Modal title={selectedClass.name} width="max-w-3xl" onClose={() => void closeClass()}><div className="space-y-6">
         {error && !editingClass && <Notice message={error} />}{success && <Notice type="success" message={success} />}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-muted-ink">Código: {selectedClass.code || "Não informado"}</p>
-          <div className="flex flex-wrap gap-2">{admin && <button type="button" className="btn-secondary" disabled={!!action} onClick={() => setEditingClass({ id: selectedClass.id, code: selectedClass.code || "", name: selectedClass.name, shiftId: selectedClass.shiftId == null ? "" : String(selectedClass.shiftId), courseId: String(selectedClass.courseId ?? ""), courseModuleId: String(selectedClass.courseModuleId ?? "") })}>Editar turma</button>}
+          <div className="flex flex-wrap gap-2">{admin && <button type="button" className="btn-secondary" disabled={!!action} onClick={() => setEditingClass({ id: selectedClass.id, code: selectedClass.code || "", name: selectedClass.name, students: selectedClass.students, shiftId: selectedClass.shiftId == null ? "" : String(selectedClass.shiftId), courseId: String(selectedClass.courseId ?? ""), courseModuleId: String(selectedClass.courseModuleId ?? "") })}>Editar turma</button>}
           </div>
         </div>
         <dl className="grid grid-cols-3 gap-4 rounded-panel border border-line bg-canvas p-4 text-sm">
@@ -699,7 +703,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                             {classUnits.units.length === 0 && <p className="text-sm text-muted-ink">Nenhuma UC ofertada para esta turma.</p>}
                             {classUnits.units.length > 0 && <div className="divide-y divide-line border-y border-line">{classUnits.units.map((unit) => <article key={unit.curricularUnitId} className="py-4 space-y-2">
                               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
-                              <div className="min-w-0 space-y-1"><div className="flex items-center gap-2"><h4 className="min-w-0 break-words font-semibold text-ink">{unit.name}</h4>
+                              <div className="min-w-0 space-y-1"><div className="flex items-center gap-2"><h4 className="min-w-0 break-words font-semibold text-ink">{admin ? unitSelection !== null ? <label className="flex items-start gap-2 cursor-pointer"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-skybrand-600" checked={unitSelection.includes(unit.curricularUnitId)} onChange={() => toggleUnit(unit.curricularUnitId)} aria-label={`Selecionar ${unit.name}`} disabled={!!action} /><span>{unit.name}</span></label> : <button type="button" className="text-left rounded underline decoration-line underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500" onClick={() => toggleUnit(unit.curricularUnitId)} disabled={!!action}>{unit.name}</button> : unit.name}</h4>
                               {unit.qualificationWarning && <InfoTooltip variant="warning" label={`Alerta de habilitação de ${unit.name}`}>Habilitação desta UC não cadastrada no perfil do instrutor.</InfoTooltip>}</div>
                               <p className="break-words text-sm text-muted-ink">{unit.code} · {unit.deliveryMode === "Ead" ? "EAD" : "Presencial"}
                               · {unit.plannedHours == null ? "CH" : `${unit.plannedHours} h`}
@@ -707,7 +711,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                               <div className="min-w-0"><p className="text-sm text-muted-ink">Instrutor responsável</p><p className="break-words font-medium text-ink">{unit.teacherId
                                 ? data.teachers.find((teacher) => teacher.id === unit.teacherId)?.displayName ?? "Responsável registrado"
                                 : admin ? "Sem instrutor definido" : "Não informado"}</p></div>
-                            {admin && <div className="flex flex-wrap items-center gap-2 justify-self-start sm:justify-self-end">
+                            {admin && unitSelection === null && <div className="flex flex-wrap items-center gap-2 justify-self-start sm:justify-self-end">
                               <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={!!action} onClick={() => { setOfferingError(""); setAssignmentUnitId(String(unit.curricularUnitId)); }}>{unit.teacherId ? "Alterar instrutor" : "Definir instrutor"}</button>
                               <RemoveIconButton inline opensDialog label={`Retirar ${unit.name} da turma`} disabled={!!action}
                                 onClick={() => void removeUnitFromClass(selectedClass.id, unit)} />
@@ -715,7 +719,7 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                             </div>
                             {admin && <label className="flex min-w-0 items-center justify-between gap-3">
                               <span className="min-w-0 break-words text-sm font-semibold text-muted-ink">Modalidade de {unit.name}</span>
-                              <select className="field w-auto min-w-0 max-w-[55%] shrink-0 border-0" value={unit.deliveryMode} disabled={!!action}
+                              <select className="field w-auto min-w-0 max-w-[55%] shrink-0 border-0" value={unit.deliveryMode} disabled={!!action || unitSelection !== null}
                               onChange={async event => {
                                 const deliveryMode = event.target.value as UnitOffer["deliveryMode"];
                                 if (deliveryMode === unit.deliveryMode) return;
@@ -730,6 +734,11 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                               <ul className="space-y-2 pt-2 text-muted-ink">{unit.resources.map((resource) => <li key={resource.resourceCatalogItemId} className="break-words">{resource.name} · Quantidade: {resource.quantity}</li>)}</ul>
                             </details>}
                             </article>)}</div>}
+                          {admin && unitSelection !== null && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                            <span className="text-sm text-muted-ink">{unitSelection.length} selecionada(s)</span>
+                            <div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" disabled={!!action} onClick={() => setUnitSelection(null)}>Cancelar</button>
+                              <button type="button" className="btn-primary" disabled={!!action || !unitSelection.length} onClick={() => { setBulkTeacherId(""); setBulkError(""); setBulkOpen(true); }}>Escolher instrutor</button></div>
+                          </div>}
                           </>}
         </section>
         <section aria-label="Histórico da turma" className="space-y-3">
@@ -752,14 +761,26 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
           <ul className="mt-3 space-y-2 text-ink">{classUnits!.previousUnits!.map((unit) => <li key={unit.curricularUnitId} className="break-words">{unit.code} · {unit.name}</li>)}</ul>
         </details>}
         </section>
-        {(admin || onPlanning) && <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
+        {(admin || onPlanning || onAgenda) && <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
           {admin && <button type="button" className="btn-secondary" disabled={!!action || historyBusy || !!historyError} onClick={async () => {
             if (!await discardChanges(!!assignmentTeacherId)) return;
             setAssignmentUnitId(""); setAssignmentTeacherId(""); setContinuingClass(selectedClass);
           }}>Continuar em outro semestre</button>}
           {onPlanning && <button type="button" className="btn-secondary" disabled={!!action} onClick={async () => { if (await closeClass()) onPlanning(); }}>Ir para Planejamento</button>}
+          {onAgenda && <button type="button" className="btn-secondary" disabled={!!action} onClick={async () => { if (await closeClass()) onAgenda(selectedClass.id, selectedClass.semesterId); }}>Ver agenda</button>}
         </div>}
       </div></Modal>}
+      {admin && selectedClass && bulkOpen && unitSelection && <Modal title="Escolher instrutor" width="max-w-2xl" height="h-[36rem]" onClose={() => { if (!action) setBulkOpen(false); }}
+        footer={<><button type="button" className="btn-secondary" disabled={!!action} onClick={() => setBulkOpen(false)}>Cancelar</button>
+          <SubmitButton form="bulk-instructor-form" busy={action === "bulk-instructor"} disabled={!bulkTeacherId}>Confirmar atribuição</SubmitButton></>}>
+        <form id="bulk-instructor-form" className="space-y-4" onSubmit={event => { event.preventDefault(); void assignSelectedUnits(); }}>
+          <p className="text-sm text-muted-ink">{selectedClass.name} · {unitSelection.length} UC(s) selecionada(s)</p>
+          <InstructorSearch label="Instrutor responsável" teachers={data.teachers} value={bulkTeacherId} onChange={setBulkTeacherId} showAllOnFocus inlineResults disabled={!!action} />
+          {bulkTeacherId && classUnits?.units.some(unit => unitSelection.includes(unit.curricularUnitId) && unit.teacherId && unit.teacherId !== bulkTeacherId) &&
+            <Notice type="info" message="As UCs que já possuem responsável passarão a usar o instrutor escolhido nas próximas aulas. O histórico será preservado." />}
+          {bulkError && <Notice message={bulkError} />}
+        </form>
+      </Modal>}
       {admin && selectedClass && assignmentUnit && <Modal title={assignmentUnit.teacherId ? "Alterar instrutor" : "Definir instrutor"} width="max-w-lg" onClose={() => void closeAssignment()}>
         <div className="space-y-4">
           <div className="min-w-0 rounded-panel border border-line bg-canvas p-3 text-sm">
@@ -796,21 +817,19 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
                       value={editingClass.name} onChange={(event) => setEditingClass({ ...editingClass, name: event.target.value })} /></Field>
                     <Field label="Código da turma"><input className="field" aria-label="Código da turma" maxLength={30}
                       value={editingClass.code} onChange={(event) => setEditingClass({ ...editingClass, code: event.target.value })} /></Field>
+                    <Field label="Alunos"><input className="field" type="number" inputMode="numeric" required min={1} max={500} step={1}
+                      value={editingClass.students || ""} onChange={(event) => setEditingClass({ ...editingClass, students: Number(event.target.value) })} /></Field>
                     <Field label="Turno da turma"><select className="field" aria-label="Turno da turma" required value={editingClass.shiftId} onChange={(event) => setEditingClass({ ...editingClass, shiftId: event.target.value })}>
                       <option value="">Selecione o turno</option>
                       {data.shifts.map((shift) => <option key={shift.id} value={shift.id}>{shift.name}</option>)}
                     </select></Field>
-                    <Field label="Curso" className="sm:col-span-2"><select className="field" value={editingClass.courseId}
-                      onChange={(event) => setEditingClass({ ...editingClass, courseId: event.target.value, courseModuleId: "" })}>
-                      <option value="" disabled={!!data.classes.find((item) => item.id === editingClass.id)?.courseId}>Selecione um curso</option>
-                      {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
-                    </select></Field>
-                    <Field label="Módulo" className="sm:col-span-2"><select className="field" value={editingClass.courseModuleId}
+                    <div className="sm:col-span-2"><SearchableSelect label="Curso" value={editingClass.courseId}
+                      onChange={value => setEditingClass({ ...editingClass, courseId: value, courseModuleId: "" })}
+                      options={[{ value: "", label: "Selecione um curso", disabled: !!editingOriginal?.courseId }, ...courses.map(course => ({ value: String(course.id), label: course.name }))]} /></div>
+                    <div className="sm:col-span-2"><SearchableSelect label="Módulo" value={editingClass.courseModuleId}
                       disabled={!editingClass.courseId || editModulesBusy || !!editModulesError} required={editingCurriculumChanged && !!editingClass.courseId}
-                      onChange={(event) => setEditingClass({ ...editingClass, courseModuleId: event.target.value })}>
-                      <option value="">{editModulesBusy ? "Carregando módulos…" : "Selecione um módulo"}</option>
-                      {editModules.map((module) => <option key={module.id} value={module.id}>{module.name}</option>)}
-                    </select></Field></div>
+                      onChange={value => setEditingClass({ ...editingClass, courseModuleId: value })}
+                      options={[{ value: "", label: editModulesBusy ? "Carregando módulos…" : "Selecione um módulo" }, ...editModules.map(module => ({ value: String(module.id), label: module.name }))]} /></div></div>
                     {editModulesError && <Notice message={editModulesError} />}
                     {editingClass.courseId && !editModulesBusy && !editModulesError && editModules.length === 0 && <p role="status" className="text-sm text-muted-ink">Este curso não possui módulos cadastrados.</p>}
                     {editingCurriculumChanged &&
@@ -840,7 +859,9 @@ export function Academic({ user, onPlanning }: { user: User; onPlanning?: () => 
             <p><strong>Turno, curso/módulo e os demais campos editados serão salvos juntos.</strong></p>
             <p>Curso: {courses.find((item) => item.id === Number(editingClass.courseId))?.name ?? "Não informado"}. Módulo: {editModules.find((item) => item.id === Number(editingClass.courseModuleId))?.name ?? "Não informado"}.</p>
             <p>As UCs atuais passarão a ser as do módulo escolhido. As UCs anteriores e seus instrutores serão preservados. Novas UCs entram como presenciais e precisam de instrutor responsável.</p>
-          </> : <p><strong>Somente o turno oficial da turma será alterado.</strong> Nome e código não serão alterados nesta confirmação.</p>}
+          </> : <p><strong>{editingClass && editingClass.students !== editingOriginal?.students
+            ? `O turno oficial e a quantidade de alunos (${editingClass.students}) serão atualizados.`
+            : "Somente o turno oficial da turma será alterado."}</strong> Nome e código não serão alterados nesta confirmação.</p>}
           <p>As atribuições, reservas, ocupações e planejamentos continuarão com seus dados e horários atuais. A troca não remaneja aulas nem reserva ambientes no novo turno.</p>
         </div>
         <div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={!!action} onClick={() => setShiftPreview(null)}>Cancelar</button><button type="button" className="btn-primary" disabled={!!action} onClick={() => void confirmShiftChange()}>{action === "change-shift" ? "Alterando…" : editingCurriculumChanged ? "Confirmar alterações" : "Confirmar turno"}</button></div>

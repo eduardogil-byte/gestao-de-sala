@@ -14,34 +14,58 @@ export const defaultNeed: Need = {
   softwareIds: [],
 };
 
-export function NeedFields({ value, onChange, software, resourcePicker = false, showEquipmentRequirements = true, computerFields, actions, children }: {
-  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; showEquipmentRequirements?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode;
+export function NeedFields({ value, onChange, software, resourcePicker = false, computerFields, actions, children }: {
+  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
+  const [ramDraft, setRamDraft] = useState<string | null>(null);
   const set = <K extends keyof Need>(key: K, next: Need[K]) => onChange({ ...value, [key]: next });
-  const available = software.filter((item) => !value.softwareIds.includes(item.id));
+  const softwareIds = value.softwareIds;
+  const available = software.filter(item => !softwareIds.includes(item.id));
+  const hasComputers = value.needsStudentComputers;
   return <div className="space-y-4">
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {showEquipmentRequirements && <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />}
-      {showEquipmentRequirements && <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />}
-      <Checkbox label={resourcePicker ? "Computador para alunos" : "Computadores para alunos"} checked={value.needsStudentComputers} onChange={(next) => resourcePicker
-        ? set("needsStudentComputers", next)
-        : onChange(next ? { ...value, needsStudentComputers: true } : { ...value, needsStudentComputers: false, minTier: "Basico", minRamGb: 0, needsDedicatedGpu: false })} />
-      {showEquipmentRequirements && <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu} onChange={(next) => set("needsDedicatedGpu", next)} disabled={!value.needsStudentComputers && (!resourcePicker || value.softwareIds.length === 0)} />}
+      {!resourcePicker && <Checkbox label="Projetor" checked={value.needsProjector} onChange={(next) => set("needsProjector", next)} />}
+      {!resourcePicker && <Checkbox label="Computador do instrutor" checked={value.needsTeacherComputer} onChange={(next) => set("needsTeacherComputer", next)} />}
+      <Checkbox label={resourcePicker ? "Computador para alunos" : "Computadores para alunos"} checked={hasComputers}
+        onChange={next => onChange(next ? { ...value, needsStudentComputers: true } : {
+          ...value, needsStudentComputers: false, minTier: "Basico", minRamGb: 0, needsDedicatedGpu: false,
+          softwareIds: resourcePicker ? [] : value.softwareIds,
+        })} />
+      {!resourcePicker && <Checkbox label="GPU dedicada" checked={value.needsDedicatedGpu}
+        onChange={next => set("needsDedicatedGpu", next)} disabled={!hasComputers} />}
     </div>
-    {(value.needsStudentComputers || (resourcePicker && value.softwareIds.length > 0)) && <div className="grid grid-cols-2 gap-3">
-      <Field label="Potência mínima"><select className="field" value={value.minTier} onChange={(event) => set("minTier", event.target.value)}>
+    {(hasComputers || (resourcePicker && softwareIds.length > 0)) && <div className="grid grid-cols-2 gap-3">
+      <Field label="Potência mínima"><select className="field" value={value.minTier} onChange={event => set("minTier", event.target.value)}>
         <option value="Basico">Básico</option><option value="Intermediario">Intermediário</option><option value="Alto">Alto</option>
       </select></Field>
-      <Field label="RAM mínima (GB)"><input className="field" type="number" min="0" max="512" step="1" placeholder="0" value={!resourcePicker && value.minRamGb === 0 ? "" : value.minRamGb} onChange={(event) => set("minRamGb", Number(event.target.value))} /></Field>
+      <Field label="RAM mínima (GB)"><input className="field" type="number" min={0} max={512} step="1" placeholder="0"
+        value={ramDraft ?? (value.minRamGb || "")} onChange={event => {
+          setRamDraft(event.target.value);
+          set("minRamGb", Number(event.target.value));
+        }} onBlur={() => setRamDraft(null)} /></Field>
     </div>}
+    {resourcePicker && (value.needsProjector || value.needsTeacherComputer || value.needsDedicatedGpu) && (
+      <div className="flex flex-wrap gap-2">
+        {([
+          ["needsProjector", "Projetor"],
+          ["needsTeacherComputer", "Computador do instrutor"],
+          ["needsDedicatedGpu", "GPU dedicada"],
+        ] as const).map(([key, label]) => value[key] && (
+          <button type="button" key={key} className="pill border border-line bg-surface text-ink gap-2"
+            aria-label={`Remover requisito de ${label}`} onClick={() => set(key, false)}>
+            {label} <X size={14} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    )}
     {computerFields}
     {resourcePicker ? <div className="space-y-2">
       <p className="field-label">Softwares necessários</p>
-      {value.softwareIds.length ? <ul className="flex flex-wrap gap-2">{value.softwareIds.map((id) => {
-        const name = software.find((item) => item.id === id)?.name ?? `Software #${id}`;
+      {softwareIds.length ? <ul className="flex flex-wrap gap-2">{softwareIds.map((id) => {
+        const name = software.find(item => item.id === id)?.name ?? `Software #${id}`;
         return <li key={id} className="pill border border-line bg-surface text-ink gap-2">{name}
-          <button type="button" aria-label={`Remover ${name}`} className="rounded p-1 hover:bg-white/10" onClick={() => set("softwareIds", value.softwareIds.filter((selected) => selected !== id))}><X size={14} aria-hidden="true" /></button>
+          <button type="button" aria-label={`Remover ${name}`} className="rounded p-1 hover:bg-white/10" onClick={() => set("softwareIds", value.softwareIds.filter(selected => selected !== id))}><X size={14} aria-hidden="true" /></button>
         </li>;
       })}</ul> : <p className="muted">Nenhum software selecionado.</p>}
       <div className="flex flex-wrap items-center gap-2">

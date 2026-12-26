@@ -67,7 +67,7 @@ test("dropdown dos ambientes preserva filtros e cabe nos dois temas e tamanhos",
     await evaluate("adminTest.click('Filtros')");
     await waitFor("!!document.querySelector('#room-filters-panel')");
     await evaluate("adminTest.select('Tipo de ambiente', 'Comum')");
-    await waitFor("!document.querySelector('main')?.innerText.includes('Laboratório sintético') && document.body.innerText.includes('1 de 2 ambientes exibidos')");
+    await waitFor("!document.querySelector('main')?.innerText.includes('Laboratório sintético') && document.body.innerText.includes('Sala inativa')");
     await evaluate("adminTest.select('Situação', 'active')");
     await waitFor("document.body.innerText.includes('Nenhum ambiente encontrado')");
     for (const theme of ['light', 'dark']) for (const width of [360, 1366]) {
@@ -76,7 +76,7 @@ test("dropdown dos ambientes preserva filtros e cabe nos dois temas e tamanhos",
       assert.equal(await evaluate("(() => { const rect = document.querySelector('#room-filters-panel').getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth + 1; })()"), true);
     }
     await evaluate("adminTest.click('Limpar filtros')");
-    await waitFor("document.body.innerText.includes('2 de 2 ambientes exibidos')");
+    await waitFor("document.body.innerText.includes('Laboratório sintético') && document.body.innerText.includes('Sala inativa')");
     await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))");
     await waitFor("!document.querySelector('#room-filters-panel')");
     assert.equal(await evaluate("document.activeElement.getAttribute('aria-controls')"), 'room-filters-panel');
@@ -105,14 +105,18 @@ test("grupos usam opções rápidas sem confirmar disponibilidade ou licenças a
     assert.equal(await value('RAM'), '16');
     assert.equal(await value('Armazenamento'), '1 TB');
     await evaluate("adminTest.select('Adicionar software instalado', '1')");
-    await waitFor("document.body.innerText.includes('Instalação de CAD')");
-    await evaluate("adminTest.select('Instalação de CAD', 'all')");
+    await waitFor("!!document.querySelector('select[aria-label=\"Instalação de CAD\"]')");
+    await evaluate("document.querySelector('button[aria-label=\"Licença de CAD\"]').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     assert.equal(await value('Licenças (opcional)'), '');
-    await evaluate("adminTest.click('Duplicar configuração')");
+    await evaluate("adminTest.click('Cancelar')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+    await evaluate("adminTest.click('Adicionar grupo')");
     await waitFor("[...document.querySelectorAll('input')].some(item => item.value === 'Grupo 2')");
     const modes = await evaluate<string[]>("[...document.querySelectorAll('label')].filter(item => item.querySelector('span')?.textContent === 'Computadores operacionais').map(item => item.querySelector('select').value)");
-    assert.deepEqual(modes, ['all', 'unknown']);
-    assert.equal(await evaluate("[...document.querySelectorAll('details')].filter(item => item.querySelector('summary')?.textContent === 'Detalhes técnicos').every(item => !item.open)"), true);
+    assert.deepEqual(modes, ['all', 'all']);
+    assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Instalação de CAD\"]').length"), 1);
+    assert.equal(await evaluate("[...document.querySelectorAll('details')].some(item => item.querySelector('summary')?.textContent === 'Detalhes técnicos')"), false);
   } finally { await close(); }
 });
 
@@ -132,16 +136,16 @@ test("modal adiciona recurso compartilhado e mantém detalhes técnicos recolhid
     await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
     await evaluate("adminTest.click('Novo recurso')");
     await evaluate("adminTest.click('Salvar e adicionar ao ambiente')");
-    await waitFor("document.querySelectorAll('[role=dialog]')[1]?.innerText.includes('Informe nome e categoria.')");
+    await waitFor("document.querySelectorAll('[role=dialog]')[1]?.innerText.includes('Informe o nome do recurso.')");
     assert.equal(await evaluate("adminTest.pending.some(item => item.path === '/api/resource-catalog')"), false);
-    await evaluate("adminTest.input('Nome do recurso', 'Projetor'); adminTest.input('Categoria do recurso', 'Audiovisual')");
+    await evaluate("adminTest.input('Nome do recurso', 'Projetor'); adminTest.input('Categoria do recurso (opcional)', 'Audiovisual')");
     await evaluate("adminTest.click('Salvar e adicionar ao ambiente')");
     await waitFor("adminTest.pending.some(item => item.path === '/api/resource-catalog')");
     await evaluate("adminTest.reply('/api/resource-catalog', {id: 99, name: 'Projetor', category: 'Audiovisual', description: null, active: true}, 201)");
     await waitFor("[...document.querySelectorAll('[role=dialog] table tbody tr')].some(item => item.textContent.includes('Projetor'))");
     assert.equal(await evaluate("document.querySelectorAll('[role=dialog]').length"), 1);
     await evaluate("adminTest.click('Novo recurso')");
-    await evaluate("adminTest.input('Nome do recurso', 'projetor'); adminTest.input('Categoria do recurso', 'Audiovisual'); adminTest.click('Salvar e adicionar ao ambiente')");
+    await evaluate("adminTest.input('Nome do recurso', 'projetor'); adminTest.input('Categoria do recurso (opcional)', 'Audiovisual'); adminTest.click('Salvar e adicionar ao ambiente')");
     await waitFor("document.body.innerText.includes('Este recurso já existe')");
     for (const theme of ["light", "dark"]) for (const width of [360, 1366]) {
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);

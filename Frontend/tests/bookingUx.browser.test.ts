@@ -47,7 +47,8 @@ test("datas específicas podem ser marcadas, desmarcadas e enviadas sem recorrê
     await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]')[1].click()");
     assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length"), 1);
     await evaluate(`${freeDay}.click()`);
-    await waitFor("!document.querySelector('button[type=submit]').disabled");
+    await waitFor("document.querySelectorAll('[aria-label=\"Calendário semanal\"] [aria-pressed=true]').length === 2 && !document.querySelector('button[type=submit]').disabled");
+    assert.equal(await evaluate("document.querySelector('form').checkValidity()"), true);
     await evaluate("document.querySelector('form').requestSubmit()");
     await waitFor("adminTest.requests.length === 1");
     const payload = await evaluate<{ recurrence: string; repeatUntil: string; weekdaysMask: number; startsAt: string }>("adminTest.requests[0]");
@@ -57,6 +58,45 @@ test("datas específicas podem ser marcadas, desmarcadas e enviadas sem recorrê
     assert.ok(payload.repeatUntil >= payload.startsAt.slice(0, 10));
     assert.deepEqual(await evaluate("({ turma: adminTest.requests[0].classGroupId, uc: adminTest.requests[0].curricularUnitId, capacidade: adminTest.requests[0].curricularCapabilityId })"),
       { turma: 20, uc: 40, capacidade: null });
+  } finally { await close(); }
+});
+
+test("troca de turno sem recorrência permite escolher a data depois e mantém uma única data", { skip: !chromePath }, async () => {
+  const { evaluate, waitFor, close } = await openAdminFixture("bookingUx");
+  const calendar = "document.querySelector('[aria-label=\"Calendário semanal\"]')";
+  const selected = `${calendar}.querySelector('[aria-pressed=true]')`;
+  const free = `${calendar}.querySelector('button[aria-pressed=false]:not([disabled])')`;
+  try {
+    await waitFor(`!!${selected} && !document.querySelector('button[type=submit]').disabled`);
+    await evaluate("adminTest.select('Turma', '20')");
+    await waitFor("document.body.innerText.includes('Alterar turno') && !document.querySelector('button[type=submit]').disabled");
+    await evaluate("document.querySelector('button[aria-label=\"Próxima semana\"]').click()");
+    await waitFor(`!!${free} && !${selected}`);
+    await evaluate(`${free}.click()`);
+    await waitFor(`!!${selected} && !!${free} && !${free}.disabled`);
+    await evaluate(`${free}.click()`);
+    await evaluate("adminTest.click('Alterar turno')");
+    await waitFor("document.body.innerText.includes('Turno completo')");
+    await evaluate("adminTest.select('Turno completo', '2')");
+    await waitFor("document.querySelector('[role=alert]')?.textContent.includes('apenas um dia marcado')");
+    await evaluate(`${selected}.click()`);
+    await evaluate(`${selected}.click()`);
+    await waitFor("document.body.innerText.includes('Datas selecionadas: Nenhuma')");
+    await evaluate("adminTest.select('Turno completo', '2')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    await evaluate("adminTest.click('Confirmar alteração')");
+    await waitFor(`!!${free} && !${free}.disabled`);
+    await evaluate(`${free}.click()`);
+    await waitFor(`!!${selected} && !!${free} && !${free}.disabled`);
+    const firstDay = await evaluate(`${selected}.getAttribute('aria-label')`);
+    await evaluate(`${free}.click()`);
+    assert.notEqual(await evaluate(`${selected}.getAttribute('aria-label')`), firstDay);
+    await waitFor("!document.querySelector('button[type=submit]').disabled");
+    assert.equal(await evaluate(`${calendar}.querySelectorAll('[aria-pressed=true]').length`), 1);
+    await evaluate("document.querySelector('form').requestSubmit()");
+    await waitFor("adminTest.requests.length === 1");
+    assert.deepEqual(await evaluate("(({recurrence, repeatUntil, weekdaysMask, turnExceptionConfirmed}) => ({recurrence, repeatUntil, weekdaysMask, turnExceptionConfirmed}))(adminTest.requests[0])"),
+      { recurrence: "Nenhuma", repeatUntil: null, weekdaysMask: 0, turnExceptionConfirmed: true });
   } finally { await close(); }
 });
 
@@ -107,6 +147,7 @@ test("reserva: turno, calendários, recursos e modal móvel", { skip: !chromePat
     assert.equal(await evaluate("document.querySelector('form').innerText.includes('Esta aula não precisa')"), false);
     assert.equal(await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Recursos adicionais (opcional)').parentElement.open"), false);
     await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Recursos adicionais (opcional)').click()");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('section[aria-label=\"Equipamentos, recursos e softwares\"] input[type=checkbox]')].map(input => input.closest('label').textContent.trim())"), ["Computador para alunos"]);
     await evaluate("adminTest.click('Adicionar recurso')");
     await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('h2').textContent"), "Adicionar recurso");

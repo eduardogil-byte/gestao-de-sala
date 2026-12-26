@@ -21,6 +21,54 @@ namespace SalaGest.Backend.Tests;
 public sealed class SemesterPlanningTests
 {
     [Fact]
+    public async Task PersonalDraftIsPrivateAndSubmissionGroupsReviewNotifications()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        var planId = await host.CreatePlan();
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Roles.Add(new IdentityRole { Id = "review-admin", Name = "Admin", NormalizedName = "ADMIN" });
+            db.UserRoles.Add(new IdentityUserRole<string> { RoleId = "review-admin", UserId = "admin" });
+            await db.SaveChangesAsync();
+        }
+        var route = $"/api/semester-plans/{planId}";
+        var form = new { startDate = "2027-03-01", weekdaysMask = 8, lines = new[] {
+            new { capabilityId = capabilities[0], hours = 4, roomId = (int?)null, startDate = "2027-03-03" },
+            new { capabilityId = capabilities[1], hours = 0, roomId = (int?)null, startDate = "2027-03-10" } } };
+        host.AsTeacher();
+        var response = await host.Client.PostAsJsonAsync($"{route}/drafts", new { assignmentId = host.AssignmentId, form });
+        response.EnsureSuccessStatusCode();
+        var saved = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var draftId = saved.GetProperty("id").GetInt32();
+        var version = saved.GetProperty("version").GetInt32();
+        var detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(route);
+        Assert.Equal(2, detail.GetProperty("drafts")[0].GetProperty("form").GetProperty("lines").GetArrayLength());
+        Assert.Equal(0, detail.GetProperty("proposals").GetArrayLength());
+        host.AsAdmin();
+        Assert.Equal(0, (await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(route)).GetProperty("drafts").GetArrayLength());
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsJsonAsync($"{route}/drafts", new { assignmentId = host.AssignmentId, form, draftId, version })).StatusCode);
+        host.AsTeacher();
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync($"{route}/drafts", new { assignmentId = host.AssignmentId, form, draftId, version = 0 })).StatusCode);
+        object Submission(int capabilityId, string date, int? personalDraftId = null) => new {
+            assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 8, submit = true,
+            draftId = personalDraftId, draftVersion = personalDraftId is null ? (int?)null : version,
+            lines = new[] { new { capabilityId, hours = 4, roomId = host.RoomId, dates = new[] { date } } } };
+        (await host.Client.PostAsJsonAsync($"{route}/prepared", Submission(capabilities[0], "2027-03-03", draftId))).EnsureSuccessStatusCode();
+        (await host.Client.PostAsJsonAsync($"{route}/prepared", Submission(capabilities[1], "2027-03-10"))).EnsureSuccessStatusCode();
+        detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(route);
+        Assert.Equal(0, detail.GetProperty("drafts").GetArrayLength());
+        Assert.Equal(2, detail.GetProperty("proposals").GetArrayLength());
+        host.AsAdmin();
+        var notifications = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/notifications");
+        var notification = Assert.Single(notifications.EnumerateArray());
+        Assert.Equal("PlanReview", notification.GetProperty("relatedType").GetString());
+        Assert.Equal(host.SemesterId, notification.GetProperty("relatedSemesterId").GetInt32());
+        Assert.Contains("2 capacidades", notification.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task InstructorDraftIsHiddenFromAdminUntilSubmitted()
     {
         await using var host = await Host.CreateAsync();
@@ -370,6 +418,40 @@ public sealed class SemesterPlanningTests
     }
 
     [Fact]
+    public async Task PlannedStudentsApplyToAllCapabilitiesWithoutChangingClassSize()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        var plan = await host.CreatePlan();
+        host.AsTeacher();
+        var path = $"/api/semester-plans/{plan}";
+        var options = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement[]>($"/api/semester-plans/options?semesterId={host.SemesterId}");
+        Assert.Equal(20, Assert.Single(options!).GetProperty("students").GetInt32());
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.Rooms.SingleAsync()).Seats = 15;
+        await db.SaveChangesAsync();
+        foreach (var invalid in new[] { 0, 501 })
+        {
+            var rejected = await host.Client.PostAsJsonAsync($"{path}/prepared", PreparedInput(host, capabilities, "2027-03-01", students: invalid));
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        var input = PreparedInput(host, capabilities, "2027-03-01", students: 12);
+        var preview = await host.Client.PostAsJsonAsync($"{path}/prepare", input);
+        var result = await preview.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(result.GetProperty("allowed").GetBoolean());
+        Assert.All(result.GetProperty("lines").EnumerateArray(), line =>
+            Assert.Equal("Compatible", line.GetProperty("rooms")[0].GetProperty("classification").GetString()));
+        (await host.Client.PostAsJsonAsync($"{path}/prepared", input)).EnsureSuccessStatusCode();
+        var detail = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(path);
+        Assert.All(detail.GetProperty("proposals").EnumerateArray(), proposal =>
+            Assert.Equal(12, proposal.GetProperty("students").GetInt32()));
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+        Assert.Equal(20, await db.Classes.Select(group => group.Students).SingleAsync());
+    }
+
+    [Fact]
     public async Task PreparedCapabilitiesCalculateCalendarPublishAndAppendWithoutDuplicates()
     {
         await using var host = await Host.CreateAsync();
@@ -400,6 +482,59 @@ public sealed class SemesterPlanningTests
         Assert.Equal(5, await db.Occupations.CountAsync());
         Assert.Equal(5, await db.Set<PlanProposalMeeting>().CountAsync());
         Assert.Equal(3, await db.PlanProposals.CountAsync(p => p.Status == PlanProposalStatus.Publicada));
+    }
+
+    [Fact]
+    public async Task NewPlanningUsesOfficialClassShiftAfterChangeAndPreservesPublishedMeetings()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        var plan = await host.CreatePlan();
+        var path = $"/api/semester-plans/{plan}";
+        host.AsTeacher();
+        (await host.Client.PostAsJsonAsync($"{path}/prepared",
+            PreparedInput(host, [capabilities[0]], "2027-03-01"))).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var afternoon = new SchoolShift { Name = "Tarde", StartsAt = new(13, 0), EndsAt = new(17, 0), PedagogicalHours = 6 };
+        (await db.Classes.SingleAsync()).Shift = afternoon;
+        await db.SaveChangesAsync();
+
+        host.AsTeacher();
+        var options = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/options?semesterId={host.SemesterId}");
+        var option = Assert.Single(options.EnumerateArray());
+        Assert.Equal(afternoon.Id, option.GetProperty("shiftId").GetInt32());
+        Assert.Equal(6, option.GetProperty("pedagogicalHours").GetDecimal());
+        var warning = option.GetProperty("shiftWarning").GetString()!;
+        Assert.Contains("Tarde", warning);
+
+        var input = PreparedInput(host, [capabilities[1]], "2027-03-15");
+        var previewResponse = await host.Client.PostAsJsonAsync($"{path}/prepare", input);
+        previewResponse.EnsureSuccessStatusCode();
+        var preview = await previewResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(preview.GetProperty("allowed").GetBoolean());
+        Assert.Contains(preview.GetProperty("warnings").EnumerateArray(), item => item.GetString() == warning);
+        Assert.Equal(6, preview.GetProperty("lines")[0].GetProperty("dates")[0].GetProperty("hours").GetDecimal());
+        var legacy = await host.Client.PostAsJsonAsync($"{path}/proposals", new
+        {
+            assignmentId = host.AssignmentId, roomId = host.RoomId, shiftId = host.ShiftId,
+            startDate = "2027-03-15", endDate = "2027-03-15"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, legacy.StatusCode);
+        Assert.Contains("turno atual da turma", await legacy.Content.ReadAsStringAsync());
+
+        (await host.Client.PostAsJsonAsync($"{path}/prepared", input)).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+
+        var proposals = await db.PlanProposals.AsNoTracking().OrderBy(p => p.Id).ToListAsync();
+        Assert.Equal(new[] { host.ShiftId, afternoon.Id }, proposals.Select(p => p.ShiftId));
+        var occupations = await db.Occupations.AsNoTracking().OrderBy(o => o.StartsAt).ToListAsync();
+        Assert.Equal(new[] { 8, 8, 13, 13 }, occupations.Select(o => o.StartsAt.Hour));
+        Assert.Equal(host.ShiftId, (await db.Assignments.AsNoTracking().SingleAsync()).PreferredShiftId);
     }
 
     [Theory]
@@ -442,7 +577,7 @@ public sealed class SemesterPlanningTests
         (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/proposals/{rejectedId}/decision?decision=reject", new { reason = "Rever período" })).EnsureSuccessStatusCode();
         var approvedId = proposals[1].GetProperty("id").GetInt32();
         (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/proposals/{approvedId}/decision?decision=approve", new { })).EnsureSuccessStatusCode();
-        Assert.False((await host.Preview(plan)).GetProperty("allowed").GetBoolean());
+        Assert.True((await host.Preview(plan)).GetProperty("allowed").GetBoolean());
         (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{rejectedId}/withdraw", null)).EnsureSuccessStatusCode();
         (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsync($"/api/semester-plans/{plan}/proposals/{approvedId}/withdraw", null)).StatusCode);
@@ -473,6 +608,25 @@ public sealed class SemesterPlanningTests
     }
 
     [Theory]
+    [InlineData(8, 8, "há 1 data disponível para 2 encontros")]
+    [InlineData(4, 2, "não há datas disponíveis para 1 encontro")]
+    public async Task PreparationExplainsInsufficientDates(int hours, int weekdaysMask, string expected)
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        var plan = await host.CreatePlan();
+        host.AsTeacher();
+        var input = new { assignmentId = host.AssignmentId, startDate = "2027-03-31", weekdaysMask,
+            lines = new[] { new { capabilityId = capabilities[0], hours } } };
+        var response = await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepare?includeRooms=false", input);
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.False(preview.GetProperty("allowed").GetBoolean());
+        Assert.Equal($"Primeira: {expected} até 31/03. Antecipe o início ou escolha outros dias.",
+            preview.GetProperty("blocks")[0].GetString());
+    }
+
+    [Theory]
     [InlineData(null, 4)]
     [InlineData(6, 6)]
     public async Task PlanningDefaultsToFourHoursAndPreservesConfiguredValue(int? configured, int expected)
@@ -499,9 +653,9 @@ public sealed class SemesterPlanningTests
             await db.Shifts.AsNoTracking().Select(s => s.PedagogicalHours).SingleAsync());
     }
 
-    private static object PreparedInput(Host host, int[] capabilities, string start, bool ead = false, string[]? acceptedTechnicalReasons = null) => new {
+    private static object PreparedInput(Host host, int[] capabilities, string start, bool ead = false, string[]? acceptedTechnicalReasons = null, int? students = null) => new {
         assignmentId = host.AssignmentId, startDate = start, weekdaysMask = 10, submit = true,
-        acceptedTechnicalReasons,
+        acceptedTechnicalReasons, students,
         lines = capabilities.Select((id, i) => new { capabilityId = id, hours = i == 0 ? 8 : 4,
             roomId = ead ? (int?)null : host.RoomId, needsStudentComputers = false, resources = Array.Empty<object>() }).ToArray()
     };
@@ -511,7 +665,7 @@ public sealed class SemesterPlanningTests
     [InlineData("capability-resource")]
     [InlineData("seats")]
     [InlineData("computers")]
-    [InlineData("licenses")]
+    [InlineData("installations")]
     [InlineData("roomKind")]
     [InlineData("projector")]
     public async Task PlanningTechnicalWarningsRequireCurrentAcceptanceOnSaveAndPublication(string shortage)
@@ -540,12 +694,13 @@ public sealed class SemesterPlanningTests
                 requirement.RequiresProjector = true;
                 room.Resources.Add(new RoomResource { Name = "Projetor", NormalizedName = "PROJETOR", Type = "Equipamento", NormalizedType = "EQUIPAMENTO", Quantity = 1, OperationalQuantity = null });
             }
-            if (shortage == "licenses")
+            if (shortage == "installations")
             {
                 var software = new Software { Name = "Editor" };
+                requirement.RequiredComputers = 20;
                 requirement.Software.Add(new CapabilitySoftwareRequirement { Software = software, RequiredLicenses = 20 });
                 room.ComputerGroups.Add(new ComputerGroup { Quantity = 20, OperationalQuantity = 20, RamGb = 16,
-                    Software = { new GroupSoftware { Software = software, InstalledQuantity = 20, LicenseQuantity = 1 } } });
+                    Software = { new GroupSoftware { Software = software, InstalledQuantity = 1, LicenseQuantity = 20 } } });
             }
         }
         await db.SaveChangesAsync();
@@ -567,6 +722,11 @@ public sealed class SemesterPlanningTests
         Assert.True(publication.GetProperty("allowed").GetBoolean());
         Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(plan, publication)).StatusCode);
         var accepted = publication.GetProperty("technicalReasons").EnumerateArray().Select(r => r.GetString()!).ToArray();
+        var grouped = publication.GetProperty("technicalWarnings").EnumerateArray()
+            .SelectMany(warning => warning.GetProperty("reasons").EnumerateArray()
+                .Select(reason => $"Proposta {warning.GetProperty("proposalId").GetInt32()} — {room.Name}: {reason.GetString()}"))
+            .OrderBy(reason => reason, StringComparer.Ordinal);
+        Assert.Equal(accepted, grouped);
         room.Seats = 2; await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(plan, publication, accepted)).StatusCode);
         Assert.Empty(await db.Occupations.ToListAsync());
@@ -656,6 +816,43 @@ public sealed class SemesterPlanningTests
     }
 
     [Fact]
+    public async Task ActivityOverridesSurvivePublicationAndInstructorTransfer()
+    {
+        await using var host = await Host.CreateAsync();
+        var capabilities = await ConfigurePreparation(host);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.Assignments.SingleAsync()).NeedsProjector = true;
+        db.CapabilityEnvironmentRequirements.Add(new CapabilityEnvironmentRequirement
+        {
+            CurricularCapabilityId = capabilities[0], RequiredComputers = 20, MinRamGb = 16
+        });
+        var destination = new Room { Name = "Outra sala", Seats = 40 };
+        db.Rooms.Add(destination);
+        await db.SaveChangesAsync();
+        var plan = await host.CreatePlan();
+        host.AsTeacher();
+        var input = new { assignmentId = host.AssignmentId, startDate = "2027-03-01", weekdaysMask = 2, submit = true,
+            lines = new[] { new { capabilityId = capabilities[0], hours = 8, roomId = host.RoomId,
+                useResourceOverrides = true, requirementOverrides = new ActivityRequirements(NeedsTeacherComputer: true) } } };
+        (await db.Rooms.FindAsync(host.RoomId))!.HasTeacherComputer = true;
+        await db.SaveChangesAsync();
+        (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", input)).EnsureSuccessStatusCode();
+        await ApprovePrepared(host, plan);
+        (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
+        var occurrence = await db.Occupations.FirstAsync();
+        host.AsTeacher();
+        var path = $"/api/occupations/{occurrence.Id}";
+        var options = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>(path + "/room-options");
+        var alternative = options!.Single(room => room.GetProperty("id").GetInt32() == destination.Id);
+        var warning = Assert.Single(alternative.GetProperty("technicalReasons").EnumerateArray());
+        Assert.Contains("Computador do instrutor", warning.GetString());
+        var transfer = await host.Client.PutAsJsonAsync(path + "/room", new { roomId = destination.Id });
+        Assert.Equal(HttpStatusCode.Conflict, transfer.StatusCode);
+        Assert.Equal(20, (await db.CapabilityEnvironmentRequirements.SingleAsync()).RequiredComputers);
+    }
+
+    [Fact]
     public async Task CapacityDaysCannotOverrideFixedAssignmentDays()
     {
         await using var host = await Host.CreateAsync();
@@ -680,6 +877,11 @@ public sealed class SemesterPlanningTests
         await ConfigurePreparation(host, ead);
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var adminRole = new IdentityRole { Name = "Admin", NormalizedName = "ADMIN" };
+        db.Roles.Add(adminRole);
+        db.Users.Add(new AppUser { Id = "second-admin", UserName = "second-admin", DisplayName = "Outro administrador" });
+        db.UserRoles.AddRange(new IdentityUserRole<string> { UserId = "admin", RoleId = adminRole.Id },
+            new IdentityUserRole<string> { UserId = "second-admin", RoleId = adminRole.Id });
         db.CurricularCapabilities.RemoveRange(await db.CurricularCapabilities.ToListAsync());
         await db.SaveChangesAsync();
         var plan = await host.CreatePlan(); host.AsTeacher();
@@ -699,6 +901,19 @@ public sealed class SemesterPlanningTests
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsync(url + "/catalog-request", null)).StatusCode);
         host.AsTeacher();
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PostAsync(url + "/catalog-decision?decision=approve", null)).StatusCode);
+        (await host.Client.PostAsync(url + "/catalog-request", null)).EnsureSuccessStatusCode();
+        (await host.Client.PostAsync(url + "/catalog-request", null)).EnsureSuccessStatusCode();
+        var notices = await db.Notifications.AsNoTracking().Where(n => n.Subject == "Solicitação de cadastro na UC" && n.RelatedId == proposal.Id)
+            .OrderBy(n => n.UserId).ToListAsync();
+        Assert.Equal(new[] { "admin", "second-admin" }, notices.Select(n => n.UserId).ToArray());
+        host.AsAdmin();
+        var inbox = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/notifications");
+        Assert.Contains(inbox.EnumerateArray(), n => n.GetProperty("relatedId").GetInt32() == proposal.Id &&
+            n.GetProperty("relatedSemesterId").GetInt32() == host.SemesterId);
+        var draftPlan = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/semester-plans/{plan}");
+        Assert.Contains(draftPlan.GetProperty("proposals").EnumerateArray(), p => p.GetProperty("id").GetInt32() == proposal.Id &&
+            p.GetProperty("catalogReviewOnly").GetBoolean());
+        host.AsTeacher();
         (await host.Client.PostAsync(url + "/submit", null)).EnsureSuccessStatusCode();
         await ApprovePrepared(host, plan);
         (await host.Publish(plan, await host.Preview(plan))).EnsureSuccessStatusCode();
@@ -854,7 +1069,7 @@ public sealed class SemesterPlanningTests
     }
 
     [Fact]
-    public async Task SelectedDatesRespectMeetingCountSequenceAndFixedAssignmentDay()
+    public async Task SelectedDatesRespectMeetingCountAndFixedAssignmentDayWithoutForcingSequence()
     {
         await using var host = await Host.CreateAsync();
         var capabilities = await ConfigurePreparation(host);
@@ -866,7 +1081,11 @@ public sealed class SemesterPlanningTests
             lines = new[] {
                 new { capabilityId = capabilities[0], hours = 4, roomId = host.RoomId, dates = new[] { "2027-03-17" } },
                 new { capabilityId = capabilities[1], hours = 4, roomId = host.RoomId, dates = new[] { "2027-03-03" } } } };
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", sequence)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", sequence)).StatusCode);
+        var duplicateDate = sequence with { lines = new[] {
+            new { capabilityId = capabilities[0], hours = 4, roomId = host.RoomId, dates = new[] { "2027-03-17" } },
+            new { capabilityId = capabilities[1], hours = 4, roomId = host.RoomId, dates = new[] { "2027-03-17" } } } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", duplicateDate)).StatusCode);
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.Assignments.FindAsync(host.AssignmentId))!.Weekday = 1;

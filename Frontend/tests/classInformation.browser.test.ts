@@ -5,6 +5,7 @@ import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
 const setup = `adminTest.reset('academic','Admin',{
   '/api/classes':[{id:7,name:'Desenvolvimento de Sistemas',code:'DS-2027',students:30,semesterId:1,courseId:1,courseModuleId:2,shiftId:1}],
+  '/api/assignments':[{id:1,classGroupId:7,teacherId:'t0',curricularUnitId:3,disciplineName:'Desenvolvimento de aplicações web'}],
   '/api/classes/7/history':[{id:7,semesterId:1,semesterName:'Semestre A',moduleName:'Módulo sintético',shiftName:'Manhã'}],
   '/api/classes/7/units':{legacyWithoutModule:false,presentialHours:80,eadHours:40,unitsWithoutHours:1,
     previousUnits:[{curricularUnitId:9,code:'UC09',name:'Fundamentos de informática'}],
@@ -14,6 +15,30 @@ const setup = `adminTest.reset('academic','Admin',{
       {curricularUnitId:5,code:'UC03',name:'Projeto integrador',plannedHours:null,deliveryMode:'Ead',eadScheduleMode:'SemHorarioFixo',teacherId:null,resources:[]}
     ]}
 })`;
+
+test("seleciona várias UCs e atribui o instrutor em um único envio", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, close } = await openAdminFixture('adminIntegrations');
+  try {
+    await evaluate(setup);
+    await waitFor("document.body.innerText.includes('Desenvolvimento de Sistemas')");
+    await evaluate("adminTest.click('Desenvolvimento de Sistemas')");
+    await waitFor("document.querySelectorAll('[role=dialog] article').length === 3");
+    await evaluate("adminTest.click('Banco de Dados')");
+    await waitFor("document.querySelectorAll('[role=dialog] article input[type=checkbox]').length === 3");
+    await evaluate("document.querySelector('[role=dialog] article input[type=checkbox]').click(); adminTest.click('Escolher instrutor')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    await evaluate("document.querySelector('[role=dialog] input[role=combobox]').click()");
+    await waitFor("!!document.querySelector('[role=listbox]')");
+    await evaluate("[...document.querySelectorAll('[role=listbox] button')].find(b=>b.textContent.trim()==='Docente 1').click()");
+    await evaluate("adminTest.click('Confirmar atribuição')");
+    await waitFor("adminTest.pending.some(r => r.path === '/api/classes/7/units/teachers')");
+    const body = await evaluate<any>("adminTest.pending.find(r=>r.path==='/api/classes/7/units/teachers').body");
+    assert.deepEqual([...body.unitIds].sort(), [3, 4]);
+    assert.equal(body.teacherId, 't1');
+    await evaluate("adminTest.catalog['/api/classes/7/units'].units.filter(u=>[3,4].includes(u.curricularUnitId)).forEach(u=>u.teacherId='t1');adminTest.reply('/api/classes/7/units/teachers',null,204)");
+    await waitFor("document.body.innerText.includes('2 UCs atualizadas.')");
+  } finally { await close(); }
+});
 
 test("ficha da turma prioriza UCs e recolhe histórico nos dois temas e tamanhos", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture('adminIntegrations');
