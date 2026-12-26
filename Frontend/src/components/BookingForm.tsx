@@ -539,7 +539,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <summary className="min-h-11 cursor-pointer py-3 font-semibold text-ink">{hasInheritedRequirements ? "Recursos e softwares" : "Recursos adicionais (opcional)"}</summary>
       <div className="space-y-3">
       <div className="space-y-3">
-        <NeedFields key={activityKey} value={need} licenses={overrides.software} onChange={value => {
+        <NeedFields key={activityKey} value={need} onChange={value => {
           setDirty(true); setNeed(value); setOverrides(updateRequirements(overrides, value));
         }} software={data.software} resourcePicker
           computerFields={<ActivityFields value={overrides} computers={need.needsStudentComputers} ratio={perComputer}

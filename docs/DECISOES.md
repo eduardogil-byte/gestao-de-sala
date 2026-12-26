@@ -1,5 +1,10 @@
 # SalaGest — Registro de decisões e dúvidas
 
+## Compatibilidade de softwares na escolha da sala
+
+- A compatibilidade considera os computadores operacionais com os softwares solicitados instalados. Quando o inventário não identifica quais computadores têm todos os programas, o sistema informa a quantidade confirmada e o limite possível.
+- A quantidade e a validade das licenças permanecem no inventário administrativo e nas exportações. Esses dados deixam de gerar avisos de compatibilidade, inclusive para requisitos antigos de capacidade.
+
 ## Requisitos de informática por capacidade no planejamento
 
 - Em capacidades presenciais, o instrutor pode informar alunos por computador, potência mínima, RAM mínima e softwares. A proposta guarda esses dados e usa os requisitos na escolha da sala e na publicação.

@@ -433,7 +433,7 @@ public sealed class EnvironmentInventoryTests
     }
 
     [Fact]
-    public async Task LicenseValidationAndInventoryUpdatesFeedExistingCompatibilityRules()
+    public async Task InventoryValidatesLicensesButCompatibilityUsesInstallations()
     {
         await using var host = await InventoryHost.CreateAsync();
         host.AsAdmin();
@@ -457,11 +457,11 @@ public sealed class EnvironmentInventoryTests
         Assert.Equal(HttpStatusCode.BadRequest, await Save(0, null));
         Assert.Equal(HttpStatusCode.BadRequest, await Save(-1, null));
         Assert.Equal(HttpStatusCode.NoContent, await Save(null, null));
-        Assert.False(await Compatible());
+        Assert.True(await Compatible());
         Assert.Equal(HttpStatusCode.NoContent, await Save(10, date.AddDays(-1)));
-        Assert.False(await Compatible());
+        Assert.True(await Compatible());
         Assert.Equal(HttpStatusCode.NoContent, await Save(7, date));
-        Assert.False(await Compatible());
+        Assert.True(await Compatible());
         Assert.Equal(HttpStatusCode.NoContent, await Save(10, date));
         Assert.True(await Compatible());
         var invalidDate = JsonSerializer.Serialize(RoomUpdate(new([new(id, Technical(),

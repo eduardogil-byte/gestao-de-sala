@@ -31,7 +31,6 @@ public class BookingTechnicalExceptionTests
     [InlineData("computers")]
     [InlineData("resource:Equipamento:Kit")]
     [InlineData("software:1")]
-    [InlineData("licenses:1")]
     [InlineData("booking-software:1")]
     [InlineData("roomKind")]
     [InlineData("projector")]

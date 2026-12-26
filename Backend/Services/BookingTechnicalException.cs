@@ -25,7 +25,6 @@ public static class BookingTechnicalException
             f.Requirement is not ("projector" or "teacherComputer" or "computers" or "seats" or "roomKind") &&
             !f.Requirement.StartsWith("resource:", StringComparison.Ordinal) &&
             !f.Requirement.StartsWith("software:", StringComparison.Ordinal) &&
-            !f.Requirement.StartsWith("licenses:", StringComparison.Ordinal) &&
             !f.Requirement.StartsWith("booking-software:", StringComparison.Ordinal))) return null;
         var reasons = unmet.Select(f => f.Detail).ToList();
         if (unmet.Any(f => f.Requirement == "computers") &&

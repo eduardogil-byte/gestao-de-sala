@@ -70,7 +70,7 @@ public sealed class EnvironmentCompatibilityTests
     }
 
     [Fact]
-    public void UnknownRamOperationalQuantityAndLicensesDoNotProveCompatibility()
+    public void UnknownRamAndOperationalQuantityDoNotProveCompatibility()
     {
         var requirement = ComputerRequirement(20, 16, 1, 20);
         var group = Group(20, 0, null, 1, 20, null);
@@ -82,8 +82,20 @@ public sealed class EnvironmentCompatibilityTests
         group.OperationalQuantity = 15;
         group.Software[0].LicenseQuantity = 15;
         result = EnvironmentCompatibility.Evaluate(requirement, room, null, Today);
-        Assert.Equal("Incompatible", result.Classification);
-        Assert.Contains(result.Findings, x => x.Requirement == "licenses:1" && x.Status == "UnmetCritical");
+        Assert.Equal("Partial", result.Classification);
+        Assert.Contains(result.Findings, x => x.Requirement == "computers" && x.Status == "Partial");
+    }
+
+    [Fact]
+    public void ThirtyOperationalComputersWithSoftwareInstalledAreCompatibleWithoutLicenseCount()
+    {
+        var room = RoomWithGroups(Group(30, 16, 30, 1, 30));
+        var need = new RoomNeed(30, false, false, true, HardwareTier.Basico, [1], 0, false);
+        var result = EnvironmentCompatibility.Evaluate(null, room, 30, Today, additional: need, requireConfiguredCriteria: false);
+        Assert.Equal("Compatible", result.Classification);
+        Assert.Contains(result.Findings, x => x.Requirement == "computers" && x.Status == "Met" &&
+            x.Detail == "PCs operacionais: 30 · Compatíveis: 30 · Necessários: 30.");
+        Assert.DoesNotContain(result.Findings, x => x.Detail.Contains("licenças"));
     }
 
     [Fact]

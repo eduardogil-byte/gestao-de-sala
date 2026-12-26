@@ -51,14 +51,14 @@ function technicalMessages(reasons: string[]) {
   const software: string[] = [];
   for (const reason of reasons) {
     const computers = /^PCs operacionais: (.+?) · Compatíveis: (.+?) · Necessários: (\d+)\.?$/.exec(reason);
-    const missing = /^(.+): sem instalação válida para o período\.?$/.exec(reason);
+    const missing = /^(.+): sem instalação no ambiente\.?$/.exec(reason);
     if (computers) {
       const [, operational, compatible, required] = computers;
       messages.push(`Computadores — Operacionais: ${operational}. ${compatible} compatíveis de ${required} necessários.`);
     } else if (missing) software.push(missing[1]);
     else messages.push(reason);
   }
-  if (software.length) messages.push(`Softwares — ${software.join(", ")} sem instalação válida para o período.`);
+  if (software.length) messages.push(`Softwares — ${software.join(", ")} sem instalação no ambiente.`);
   return messages;
 }
 

@@ -608,7 +608,6 @@ export function PlanningComposer({ planId, semester, editing, draft, closeGuard,
             {!option.isEad && <details open className="planning-capability-resources" aria-label="Recursos da capacidade">
               <summary>Recursos ({line.resources.length})</summary>
               <NeedFields value={{ ...line, ...line.requirementOverrides }} software={data.software} resourcePicker
-                licenses={line.requirementOverrides.software}
                 onChange={need => {
                   setCapabilityError("");
                   const { needsStudentComputers, minTier, minRamGb, softwareIds } = need;

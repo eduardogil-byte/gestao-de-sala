@@ -398,7 +398,7 @@ test("MVP: publicação com avisos exige aceite e cancelar preserva a prévia", 
     await reply('/api/semester-plans/1/history', []);
     await evaluate("adminTest.click('Conferir publicação')");
     const details = ['PCs operacionais: 40 · Compatíveis: 0 · Necessários: 30.',
-      'SQL Server: sem instalação válida para o período', 'Visual Studio Code: sem instalação válida para o período'];
+      'SQL Server: sem instalação no ambiente', 'Visual Studio Code: sem instalação no ambiente'];
     const reasons = details.map(reason => `Proposta 1 — Sala: ${reason}`);
     await reply('/api/semester-plans/1/publish-preview', { allowed: true, revision: 1, proposalCount: 1, approved: 1,
       toCreate: 1, existing: 0, blocks: [], warnings: [], checks: [], signature: 'atual', technicalReasons: reasons,
@@ -409,7 +409,7 @@ test("MVP: publicação com avisos exige aceite e cancelar preserva a prévia", 
     assert.match(content, /Desenvolver aplicações/);
     assert.match(content, /Turma sintética · UC sintética · Docente sintético/);
     assert.match(content, /Operacionais: 40\. 0 compatíveis de 30 necessários/);
-    assert.match(content, /SQL Server, Visual Studio Code sem instalação válida/);
+    assert.match(content, /SQL Server, Visual Studio Code sem instalação no ambiente/);
     assert.doesNotMatch(content, /Proposta 1/);
     await evaluate(`${card}.querySelector('button').click()`);
     await waitFor("document.querySelectorAll('[role=dialog]').length === 2");

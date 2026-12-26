@@ -25,25 +25,23 @@ public static class RoomCompatibility
         {
             if (group.Tier < need.MinTier || group.RamGb < need.MinRamGb ||
                 (need.DedicatedGpu && !group.DedicatedGpu) || group.OperationalQuantity is null) continue;
-            var capacity = group.OperationalQuantity.Value;
-            var count = capacity;
-            var installs = new List<int>();
-            foreach (var softwareId in software)
-            {
-                var link = group.Software.FirstOrDefault(x => x.SoftwareId == softwareId);
-                var installed = link?.InstalledQuantity ?? 0;
-                if (link?.LicenseQuantity is not int) installed = 0;
-                if (link?.LicenseExpiresOn is DateOnly expiry && expiry < (date ?? DateOnly.FromDateTime(DateTime.Today)))
-                    installed = 0;
-                if (link?.LicenseQuantity is int licenses) installed = Math.Min(installed, licenses);
-                installs.Add(Math.Min(capacity, installed));
-                count = Math.Min(count, installed);
-            }
-            if (installs.Count > 1)
-                count = Math.Min(count, Math.Max(0, capacity - installs.Sum(x => capacity - x)));
-            compatibleComputers += count;
+            compatibleComputers += InstalledComputers(group, software).Confirmed;
         }
         return compatibleComputers >= (int)Math.Ceiling((double)need.Students / Math.Max(1, need.StudentsPerComputer)) ? null : "Computadores ou softwares insuficientes";
+    }
+
+    internal static (int Confirmed, int Possible) InstalledComputers(ComputerGroup group, IReadOnlyCollection<int> softwareIds)
+    {
+        var possible = group.OperationalQuantity ?? group.Quantity;
+        var confirmed = group.OperationalQuantity ?? 0;
+        foreach (var id in softwareIds)
+        {
+            var installed = Math.Min(group.Quantity, group.Software.FirstOrDefault(s => s.SoftwareId == id)?.InstalledQuantity ?? 0);
+            possible = Math.Min(possible, installed);
+            // Sem identificar cada PC, as instalações ausentes podem estar em máquinas operacionais diferentes.
+            confirmed = Math.Max(0, confirmed - (group.Quantity - installed));
+        }
+        return (confirmed, possible);
     }
 
     private static bool HasOperationalOrLegacy(Room room, string normalizedName, bool legacy)

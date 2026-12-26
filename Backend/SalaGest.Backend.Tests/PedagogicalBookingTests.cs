@@ -348,7 +348,7 @@ public sealed class PedagogicalBookingTests
     [InlineData("unit-resource", "Kit obrigatório")]
     [InlineData("capability-resource", "Kit obrigatório")]
     [InlineData("software", "Editor técnico")]
-    [InlineData("licenses", "Licenças")]
+    [InlineData("installations", "Compatíveis: 1")]
     [InlineData("roomKind", "Tipo exigido")]
     [InlineData("projector", "Projetor")]
     [InlineData("teacherComputer", "Computador do instrutor")]
@@ -377,11 +377,11 @@ public sealed class PedagogicalBookingTests
                     ResourceCatalogItem = new ResourceCatalogItem { Name = "Kit obrigatório", NormalizedName = "KIT OBRIGATÓRIO", Category = "Equipamento" } });
             if (shortage == "capability-resource") requirement.Resources.Add(new CapabilityResourceRequirement {
                 Name = "Kit obrigatório", NormalizedName = "KIT OBRIGATÓRIO", Type = "Equipamento", NormalizedType = "EQUIPAMENTO", Quantity = 1, Critical = true });
-            if (shortage is "software" or "licenses")
+            if (shortage is "software" or "installations")
             {
                 var software = new Software { Name = "Editor técnico" };
                 requirement.Software.Add(new CapabilitySoftwareRequirement { Software = software, RequiredLicenses = 20 });
-                if (shortage == "licenses") computers.Software.Add(new GroupSoftware { Software = software, InstalledQuantity = 20, LicenseQuantity = 1 });
+                if (shortage == "installations") computers.Software.Add(new GroupSoftware { Software = software, InstalledQuantity = 1, LicenseQuantity = 20 });
             }
             await db.SaveChangesAsync();
         }

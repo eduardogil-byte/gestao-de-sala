@@ -14,8 +14,8 @@ export const defaultNeed: Need = {
   softwareIds: [],
 };
 
-export function NeedFields({ value, onChange, software, resourcePicker = false, computerFields, actions, children, licenses }: {
-  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode; licenses?: { softwareId: number; requiredLicenses: number | null }[];
+export function NeedFields({ value, onChange, software, resourcePicker = false, computerFields, actions, children }: {
+  value: Need; onChange: (next: Need) => void; software: Software[]; resourcePicker?: boolean; computerFields?: ReactNode; actions?: ReactNode; children?: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const [ramDraft, setRamDraft] = useState<string | null>(null);
@@ -63,10 +63,8 @@ export function NeedFields({ value, onChange, software, resourcePicker = false, 
     {resourcePicker ? <div className="space-y-2">
       <p className="field-label">Softwares necessários</p>
       {softwareIds.length ? <ul className="flex flex-wrap gap-2">{softwareIds.map((id) => {
-        const count = licenses?.find(item => item.softwareId === id)?.requiredLicenses;
         const name = software.find(item => item.id === id)?.name ?? `Software #${id}`;
         return <li key={id} className="pill border border-line bg-surface text-ink gap-2">{name}
-          {count != null && <span className="text-xs text-muted-ink">{count} licenças</span>}
           <button type="button" aria-label={`Remover ${name}`} className="rounded p-1 hover:bg-white/10" onClick={() => set("softwareIds", value.softwareIds.filter(selected => selected !== id))}><X size={14} aria-hidden="true" /></button>
         </li>;
       })}</ul> : <p className="muted">Nenhum software selecionado.</p>}

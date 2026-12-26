@@ -665,7 +665,7 @@ public sealed class SemesterPlanningTests
     [InlineData("capability-resource")]
     [InlineData("seats")]
     [InlineData("computers")]
-    [InlineData("licenses")]
+    [InlineData("installations")]
     [InlineData("roomKind")]
     [InlineData("projector")]
     public async Task PlanningTechnicalWarningsRequireCurrentAcceptanceOnSaveAndPublication(string shortage)
@@ -694,12 +694,13 @@ public sealed class SemesterPlanningTests
                 requirement.RequiresProjector = true;
                 room.Resources.Add(new RoomResource { Name = "Projetor", NormalizedName = "PROJETOR", Type = "Equipamento", NormalizedType = "EQUIPAMENTO", Quantity = 1, OperationalQuantity = null });
             }
-            if (shortage == "licenses")
+            if (shortage == "installations")
             {
                 var software = new Software { Name = "Editor" };
+                requirement.RequiredComputers = 20;
                 requirement.Software.Add(new CapabilitySoftwareRequirement { Software = software, RequiredLicenses = 20 });
                 room.ComputerGroups.Add(new ComputerGroup { Quantity = 20, OperationalQuantity = 20, RamGb = 16,
-                    Software = { new GroupSoftware { Software = software, InstalledQuantity = 20, LicenseQuantity = 1 } } });
+                    Software = { new GroupSoftware { Software = software, InstalledQuantity = 1, LicenseQuantity = 20 } } });
             }
         }
         await db.SaveChangesAsync();
