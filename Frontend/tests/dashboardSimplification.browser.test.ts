@@ -27,6 +27,10 @@ test("barra por turno fica visível e os dados do ambiente permanecem nos detalh
     await command("Emulation.setFocusEmulationEnabled", { enabled: true });
     await evaluate('document.querySelector("article [role=group] button").focus()');
     await waitFor('!!document.querySelector("[role=tooltip]")');
+    const gap = 'document.querySelector("article [role=group]").getBoundingClientRect().top - document.querySelector("[role=tooltip]").getBoundingClientRect().bottom';
+    assert.equal(await evaluate(gap), 12);
+    await evaluate('document.querySelector("article ul button").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))');
+    assert.equal(await evaluate(gap), 12);
     assert.match(await evaluate<string>('document.querySelector("[role=tooltip]").innerText'), /Manhã · Ocupação: 92%/);
     assert.match(await evaluate<string>('document.querySelector("[role=tooltip]").innerText'), /184 h ocupadas · 16 h disponíveis/);
     await evaluate('document.querySelector("article [role=group] button").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
