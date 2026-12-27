@@ -307,7 +307,8 @@ test("minha agenda simplifica os três modos e limita datas ao semestre", { skip
     await waitFor("!!document.querySelector('.instructor-activity')");
     assert.equal(await evaluate("document.querySelectorAll('.instructor-schedule summary').length"), 0);
     assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Hoje')"), false);
-    assert.equal(await evaluate("document.querySelector('.instructor-activity').textContent.includes('08:00–12:00')"), true);
+    const cardText = "Turma sintética · Laboratório sintético";
+    assert.equal(await evaluate("document.querySelector('.instructor-activity').textContent"), cardText);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Período anterior\"]').disabled"), true);
     await evaluate("adminTest.click('Mês')");
     await waitFor("!!document.querySelector('[aria-label=\"Grade mensal de Professor\"]')");
@@ -325,6 +326,7 @@ test("minha agenda simplifica os três modos e limita datas ao semestre", { skip
     assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
     await evaluate("document.querySelector('[aria-label^=\"15/03/2027:\"]').click()");
     await waitFor("!!document.querySelector('#instructor-day-details .instructor-activity')");
+    assert.equal(await evaluate("document.querySelector('#instructor-day-details .instructor-activity').textContent"), cardText);
     await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').click()");
     await waitFor("!!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='janeiro').disabled"), true);
@@ -343,8 +345,12 @@ test("minha agenda simplifica os três modos e limita datas ao semestre", { skip
         if (view === "Mês") {
           assert.equal(await evaluate("document.querySelector('[data-agenda-grid]').clientWidth > 0"), true);
           await evaluate("adminTest.click('Lista por dia')");
+        } else {
+          await evaluate("adminTest.select('Semestre', '1')");
         }
-        await waitFor("document.querySelector('[aria-label^=\"Lista semanal por dia\"], [aria-label^=\"Lista mensal por dia\"]')?.getClientRects().length > 0");
+        const list = `document.querySelector('[aria-label="Lista ${view === "Mês" ? "mensal" : "semanal"} por dia"]')`;
+        await waitFor(`${list}?.querySelector('.instructor-activity')?.getClientRects().length > 0`);
+        assert.equal(await evaluate(`${list}.querySelector('.instructor-activity').textContent`), cardText);
         if (view === "Mês") await evaluate("adminTest.click('Grade')");
       }
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);

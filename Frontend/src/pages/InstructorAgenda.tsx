@@ -81,8 +81,8 @@ export function OccupationDetails({ item }: { item: AgendaOccupation }) {
   </>;
 }
 
-function Activity({ item, onSelect, continuous = false, compact = false, standardStatuses = compact }: {
-  item: AgendaOccupation; onSelect: (item: AgendaOccupation) => void; continuous?: boolean; compact?: boolean; standardStatuses?: boolean;
+function Activity({ item, onSelect, continuous = false, compact = false }: {
+  item: AgendaOccupation; onSelect: (item: AgendaOccupation) => void; continuous?: boolean; compact?: boolean;
 }) {
   const { data } = useData();
   const classGroup = data.classes.find((entry) => entry.id === item.actualClassGroupId);
@@ -110,7 +110,7 @@ function Activity({ item, onSelect, continuous = false, compact = false, standar
     className={`instructor-activity instructor-activity-container block min-h-11 w-full rounded-control border border-l-2 border-line bg-canvas p-2.5 text-left text-sm leading-5 text-ink [overflow-wrap:anywhere] transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 ${item.conflicts.length ? "border-l-rose-500" : special(item) ? "border-l-amber-500" : "border-l-skybrand-500"}`}>
     <InstructorActivityLabel item={item} classLabel={item.actualClassGroupName || classGroup?.name || classGroup?.code || undefined} />
     {!compact && <span className="block text-xs text-muted-ink">{item.shiftName || "Turno não identificado"} · {startTime}–{endTime}</span>}
-    {standardStatuses ? <OccupationCardStatuses item={item} /> : <>
+    {compact ? <OccupationCardStatuses item={item} /> : <>
       {!confirmed && <span className="mt-1 inline-block rounded border border-line bg-surface px-1.5 text-xs font-medium">{status}</span>}
       {item.isBorrowed && status !== "Empréstimo" && <span className="block text-xs font-medium">Empréstimo</span>}
       {special(item) && <span className="block font-medium">{special(item)}</span>}
@@ -314,8 +314,8 @@ export function InstructorAgenda({ user, initialTeacherId, onOpenRelated, onChan
         </span>
       </div>
       <InstructorSchedule key={view} personal={!admin} onDate={selectDate} teachers={teachers} occupations={visibleActivities} shifts={data.shifts.filter(shift => !shiftId || String(shift.id) === shiftId)} semester={semester} anchor={anchor} view={view}
-        renderActivity={(item, continuous, inGrid) => <Activity item={item} continuous={continuous} compact={inGrid && (admin || view === "month")}
-          standardStatuses={!admin || inGrid} onSelect={item => { setManaging(false); setSelected(item); }} />} />
+        renderActivity={(item, continuous, inGrid) => <Activity item={item} continuous={continuous} compact={!admin || inGrid}
+          onSelect={item => { setManaging(false); setSelected(item); }} />} />
     </>)}
     {onlineSemester && shiftId && <p className="mb-3 text-sm text-muted-ink">O filtro de turno se aplica à grade presencial; as aulas EAD são exibidas separadamente.</p>}
     {onlineSemester && <OnlineLessons semester={onlineSemester} teacherId={teacherId} from={view === "week" ? week : view === "month" ? monthStart : undefined} to={view === "week" ? nextDate(week, 6) : view === "month" ? nextDate(monthEnd, -1) : undefined} refreshKey={revision} />}
