@@ -33,6 +33,7 @@ public static partial class ApiEndpoints
     private static void MapPlanningPreparation(RouteGroupBuilder api)
     {
         MapPlanningCapabilityRequests(api);
+        api.MapGet("/{id:int}/proposals/{proposalId:int}/room-details", ProposalRoomDetails).RequireAuthorization("Admin");
         MapPlanningDrafts(api);
         api.MapGet("/options", async (int semesterId, ClaimsPrincipal current, AppDbContext db) =>
         {
@@ -395,35 +396,76 @@ public static partial class ApiEndpoints
                 var booking = await PlanningBooking(db, assignment, line, input.Students);
                 var need = Need(booking); var software = await BookingSoftwareNames(db, need);
                 foreach (var room in candidates)
-                {
-                    var reasons = new List<string>(); var technicalReasons = new List<string>();
-                    var findings = new HashSet<RequirementFinding>();
-                    var classification = "Compatible"; var available = true; var technicalExceptionAvailable = true;
-                    foreach (var date in chosen)
-                    {
-                        var technical = PlanningEnvironment(booking, requirement, room, date.Date, need, unitResources, software, line.UseResourceOverrides);
-                        findings.UnionWith(technical.Findings);
-                        if (technical.Classification == "Incompatible" || classification == "Compatible") classification = technical.Classification;
-                        reasons.AddRange(technical.Findings.Where(f => f.Status != "Met").Select(f => f.Detail));
-                        var acceptedReasons = BookingTechnicalException.Pedagogical(booking.RequirementOverrides is null ? requirement : null, room, technical, need);
-                        if (acceptedReasons is null) technicalExceptionAvailable = false;
-                        else technicalReasons.AddRange(acceptedReasons);
-                        technicalReasons.AddRange(technical.Findings.Where(f => f.Status == "Warning").Select(f => f.Detail));
-                        var conflict = await ReservationRules.ConflictAsync(db, room.Id, date.Date.ToDateTime(shift.StartsAt),
-                            date.Date.ToDateTime(shift.EndsAt), assignment.TeacherId, assignment.ClassGroupId);
-                        if (conflict is not null) { available = false; reasons.Add($"{date.Date:dd/MM}: {conflict}"); }
-                    }
-                    suggestions.Add(new(room.Id, room.Name, classification, available, reasons.Distinct().ToArray(),
-                        technicalExceptionAvailable, technicalReasons.Distinct().ToArray(), room.Code, room.Location, room.Seats,
-                        room.ComputerGroups.Count > 0 && room.ComputerGroups.All(g => g.OperationalQuantity.HasValue) ? room.ComputerGroups.Sum(g => g.OperationalQuantity!.Value) : null,
-                        findings.ToArray()));
-                }
+                    suggestions.Add(await AssessPlanningRoom(db, room, booking, requirement, need, unitResources,
+                        software, line.UseResourceOverrides, shift, chosen.Select(item => item.Date)));
             }
             lines.Add(new(line, description, start, end, ead, flexible, chosen,
                 suggestions.OrderByDescending(r => r.Classification == "Compatible" && r.Available)
                     .ThenByDescending(r => r.Classification == "Compatible").ThenBy(r => r.Name).ToList()));
         }
         return Result();
+    }
+
+    private static async Task<IResult> ProposalRoomDetails(int id, int proposalId, AppDbContext db)
+    {
+        var proposal = await db.PlanProposals.AsNoTracking().AsSplitQuery()
+            .Include(p => p.Assignment).ThenInclude(a => a.ClassGroup)
+            .Include(p => p.Shift).Include(p => p.Resources).Include(p => p.Software).Include(p => p.Meetings)
+            .FirstOrDefaultAsync(p => p.SemesterPlanId == id && p.Id == proposalId && !p.IsEad && p.RoomId != null &&
+                (p.Status == PlanProposalStatus.Enviada || p.Status == PlanProposalStatus.Aprovada));
+        if (proposal is null) return Results.NotFound();
+        var room = await RoomQuery(db).FirstOrDefaultAsync(r => r.Id == proposal.RoomId);
+        if (room is null) return Results.NotFound();
+
+        var dates = proposal.Meetings.Where(m => m.Date.HasValue).Select(m => m.Date!.Value).Order().ToList();
+        if (dates.Count == 0)
+        {
+            // Propostas anteriores ao registro de encontros usam o dia da atribuição.
+            var weekday = proposal.Assignment.Weekday ?? (int)proposal.StartDate.DayOfWeek;
+            for (var date = proposal.StartDate; date <= proposal.EndDate; date = date.AddDays(1))
+                if ((int)date.DayOfWeek == weekday) dates.Add(date);
+        }
+        var booking = await PlanningBooking(db, proposal);
+        var need = Need(booking);
+        var requirement = proposal.CurricularCapabilityId is int capabilityId
+            ? await RequirementQuery(db).FirstOrDefaultAsync(r => r.CurricularCapabilityId == capabilityId) : null;
+        var resources = await UnitResourcesQuery(db, proposal.Assignment.CurricularUnitId ?? 0).ToListAsync();
+        var assessment = await AssessPlanningRoom(db, room, booking, requirement, need, resources,
+            await BookingSoftwareNames(db, need), proposal.UseResourceOverrides, proposal.Shift, dates);
+        return Results.Ok(new { Room = assessment, Dates = dates, Inventory = new {
+            room.Kind, room.Active, room.Purpose, room.HasProjector, room.HasTeacherComputer,
+            Resources = room.Resources.Select(r => new { r.Name, r.Type, r.Quantity, r.OperationalQuantity }),
+            ComputerGroups = room.ComputerGroups.Select(g => new { g.Quantity, g.OperationalQuantity, g.RamGb, g.Tier,
+                Software = g.Software.Select(s => new { s.Software.Name, s.InstalledQuantity }) })
+        } });
+    }
+
+    private static async Task<PlanningRoom> AssessPlanningRoom(AppDbContext db, Room room, BookingRequest booking,
+        CapabilityEnvironmentRequirement? requirement, RoomNeed need, IReadOnlyList<CurricularUnitResourceRequirement> unitResources,
+        IReadOnlyDictionary<int, string> software, bool useResourceOverrides, SchoolShift shift, IEnumerable<DateOnly> dates)
+    {
+        var reasons = new List<string>(); var technicalReasons = new List<string>();
+        var findings = new HashSet<RequirementFinding>();
+        var classification = "Compatible"; var available = room.Active; var technicalExceptionAvailable = true;
+        if (!room.Active) reasons.Add("Sala inativa");
+        foreach (var date in dates)
+        {
+            var technical = PlanningEnvironment(booking, requirement, room, date, need, unitResources, software, useResourceOverrides);
+            findings.UnionWith(technical.Findings);
+            if (technical.Classification == "Incompatible" || classification == "Compatible") classification = technical.Classification;
+            reasons.AddRange(technical.Findings.Where(f => f.Status != "Met").Select(f => f.Detail));
+            var acceptedReasons = BookingTechnicalException.Pedagogical(booking.RequirementOverrides is null ? requirement : null, room, technical, need);
+            if (acceptedReasons is null) technicalExceptionAvailable = false;
+            else technicalReasons.AddRange(acceptedReasons);
+            technicalReasons.AddRange(technical.Findings.Where(f => f.Status == "Warning").Select(f => f.Detail));
+            var conflict = await ReservationRules.ConflictAsync(db, room.Id, date.ToDateTime(shift.StartsAt),
+                date.ToDateTime(shift.EndsAt), booking.TeacherId, booking.ClassGroupId);
+            if (conflict is not null) { available = false; reasons.Add($"{date:dd/MM}: {conflict}"); }
+        }
+        return new(room.Id, room.Name, classification, available, reasons.Distinct().ToArray(),
+            technicalExceptionAvailable, technicalReasons.Distinct().ToArray(), room.Code, room.Location, room.Seats,
+            room.ComputerGroups.Count > 0 && room.ComputerGroups.All(g => g.OperationalQuantity.HasValue) ? room.ComputerGroups.Sum(g => g.OperationalQuantity!.Value) : null,
+            findings.ToArray());
     }
 
     private static Task<BookingRequest> PlanningBooking(AppDbContext db, PlanProposal proposal) =>

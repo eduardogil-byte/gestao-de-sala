@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
 const first = { id: 10, assignmentId: 30, teacherId: "t0", classGroupId: 20, curricularUnitId: 40,
-  capabilityName: "Preparar o ambiente", roomName: "Laboratório", shiftName: "Manhã", workloadHours: 8,
+  capabilityName: "Preparar o ambiente", roomId: 10, roomName: "Laboratório", shiftName: "Manhã", workloadHours: 8,
   startDate: "2027-01-04", endDate: "2027-01-11", selectedDates: ["2027-01-04", "2027-01-11"],
   resources: [{ resourceCatalogItemId: 9, name: "Projetor", quantity: 1 }], status: "Enviada" };
-const second = { ...first, id: 11, capabilityName: "Executar a atividade", workloadHours: 4 };
+const second = { ...first, id: 11, roomId: 12, roomName: "Laboratório B", capabilityName: "Executar a atividade", workloadHours: 4 };
 
 async function openReviewFixture() {
   const browser = await openAdminFixture();
@@ -53,7 +53,19 @@ test("revisão seleciona por grupo, resume detalhes e aprova somente as capacida
     assert.equal(await evaluate("[...document.querySelectorAll('.planning-review-deselect')].every(button => !button.textContent.trim() && button.querySelector('svg') && button.getAttribute('aria-label').startsWith('Deselecionar capacidade:'))"), true);
     await evaluate("document.querySelector('.planning-review-item details').open = true");
     assert.equal(await evaluate("document.querySelector('.planning-review-item details[open]').textContent.includes('11/01/2027')"), true);
-    await evaluate("document.querySelectorAll('.planning-review-item button')[1].click()");
+    await evaluate("adminTest.click('Laboratório B')");
+    await reply('/api/semester-plans/1/proposals/11/room-details', {
+      room: {id: 12, name: 'Laboratório B', classification: 'Partial', available: true, reasons: ['Projetor indisponível']},
+      dates: second.selectedDates, inventory: {kind: 'Laboratorio', active: true, computerGroups: [], resources: []},
+    });
+    const details = "document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')";
+    await waitFor(`!!${details}`);
+    assert.match(await evaluate<string>(`${details}.innerText`), /Projetor indisponível/);
+    assert.deepEqual(await evaluate(`[...${details}.querySelectorAll('button')].map(b=>b.textContent)`), ["Fechar"]);
+    await evaluate("adminTest.click('Fechar')");
+    await waitFor(`!${details}`);
+    assert.equal(await evaluate("document.querySelector('.planning-bulk-review-actions .course-primary').textContent"), "Aprovar todos (2)");
+    await evaluate("document.querySelectorAll('.planning-review-deselect')[1].click()");
     assert.equal(await evaluate("document.querySelector('.planning-bulk-review-actions .course-primary').textContent"), "Aprovar todos (1)");
     await evaluate("document.querySelector('.planning-review-deselect').click()");
     assert.equal(await evaluate("document.querySelector('.planning-bulk-review-actions .course-primary').disabled"), true);

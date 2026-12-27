@@ -6,6 +6,7 @@ import { PlanningMessages } from "./PlanningMessages";
 import { RoomChoiceFacts } from "../RoomChoiceFacts";
 import { RoomChoiceModal, RoomDateStatus } from "../RoomChoiceModal";
 import { useData } from "../../lib/data";
+import type { Suggestion } from "../../types";
 import { dateBR, roomKind } from "../../lib/utils";
 import { matchingRoomResources, matchesRoomInventory, operationalRoomComputers, RoomPickerCard, roomRequirementLabels } from "../RoomPickerControls";
 
@@ -46,10 +47,6 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
       Number(canChooseRoom(b)) - Number(canChooseRoom(a)) || Number(fullyCompatible(b)) - Number(fullyCompatible(a)));
   const recommended = visible.find(room => room.available && fullyCompatible(room));
   const inspected = rooms.find(room => room.id === inspectedId);
-  const conflicts = inspected?.reasons.filter(reason => /^\d{2}\/\d{2}:/.test(reason)) ?? [];
-  const inspectedWarnings = inspected ? [...new Set([...inspected.reasons,
-    ...(inspected.technicalFindings ?? []).filter(item => item.status !== "Met").map(item => item.detail),
-    ...(inspected.technicalReasons ?? [])])].filter(reason => !conflicts.includes(reason)) : [];
   return <><Modal title="Escolher sala" onClose={onClose} width="max-w-4xl">
     <div className="space-y-4">
       <div className="break-words text-sm text-muted-ink">{context}</div>
@@ -90,16 +87,32 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
       {!visible.length && <div className="space-y-2"><p role="status" className="text-sm text-muted-ink">Nenhuma sala encontrada.</p>{(search || onlyFree || onlyCompatible) && <button type="button" className="btn-secondary min-h-11" onClick={() => { setSearch(""); setOnlyFree(false); setOnlyCompatible(false); }}>Limpar filtros</button>}</div>}
     </div>
   </Modal>
-  {inspected && <RoomChoiceModal room={{ ...inventoryOf(inspected), ...inspected, compatible: inspected.classification === "Compatible" }}
-    location={locationOf(inspected)} computers={computersOf(inspected)} onClose={() => setInspectedId(null)}
+  {inspected && <PlanningRoomDetails room={{ ...inspected, computers: computersOf(inspected) }} inventory={inventoryOf(inspected)} dates={dates}
+    context={context} onClose={() => setInspectedId(null)} onSelect={onSelect} />}</>;
+}
+
+export type PlanningRoomInventory = Partial<Pick<Suggestion, "kind" | "active" | "purpose" | "hasProjector" | "hasTeacherComputer" | "resources" | "computerGroups">> & { code?: string | null; location?: string };
+
+export function PlanningRoomDetails({ room: inspected, inventory, dates, context, onClose, onSelect }: {
+  room: PlanningRoom; inventory?: PlanningRoomInventory; dates: string[]; context: ReactNode;
+  onClose: () => void; onSelect?: (id: number) => void;
+}) {
+  const conflicts = inspected.reasons.filter(reason => /^\d{2}\/\d{2}:/.test(reason));
+  const inspectedWarnings = [...new Set([...inspected.reasons,
+    ...(inspected.technicalFindings ?? []).filter(item => item.status !== "Met").map(item => item.detail),
+    ...(inspected.technicalReasons ?? [])])].filter(reason => !conflicts.includes(reason));
+  const kind = inspected.kind ?? inventory?.kind;
+  const location = [kind && roomKind(kind), inspected.location ?? inventory?.location].filter(Boolean).join(" · ");
+  return <RoomChoiceModal room={{ ...inventory, ...inspected, code: inspected.code ?? inventory?.code, compatible: inspected.classification === "Compatible" }}
+    location={location} computers={inspected.computers} onClose={onClose}
     context={context} warnings={inspectedWarnings}
-    warningNote={inspectedWarnings.length && canChooseRoom(inspected) ? "Você pode escolher a sala com estes avisos." : undefined}
-    actions={<>
-      <button type="button" className="btn-secondary min-h-11" onClick={() => setInspectedId(null)}>Escolher outra sala</button>
+    warningNote={onSelect && inspectedWarnings.length && canChooseRoom(inspected) ? "Você pode escolher a sala com estes avisos." : undefined}
+    actions={onSelect ? <>
+      <button type="button" className="btn-secondary min-h-11" onClick={onClose}>Escolher outra sala</button>
       <button type="button" className="btn-primary min-h-11" disabled={!canChooseRoom(inspected)} onClick={() => onSelect(inspected.id)}>
         <Check size={17} aria-hidden="true" />Usar esta sala
       </button>
-    </>}>
+    </> : <button type="button" className="btn-secondary min-h-11" onClick={onClose}>Fechar</button>}>
     <RoomDateStatus free={inspected.available} title={inspected.availabilityLabel ?? (inspected.available ? "Livre em todas as datas" : "Indisponível nas datas escolhidas")}
       detail={dates.length > 0 ? `${dates.length} ${dates.length === 1 ? "data solicitada" : "datas solicitadas"}` : undefined}>
       {conflicts.length > 0 && <div className="room-choice-warning !block space-y-2">
@@ -111,5 +124,5 @@ export function PlanningRoomPicker({ rooms, selected, context, onSelect, onClose
         <ul className="space-y-2 pt-2 text-muted-ink">{dates.map(date => <li key={date}>{dateBR(date)}</li>)}</ul>
       </details>}
     </RoomDateStatus>
-  </RoomChoiceModal>}</>;
+  </RoomChoiceModal>;
 }

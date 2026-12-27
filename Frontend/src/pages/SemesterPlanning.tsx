@@ -7,6 +7,7 @@ import { dateLabel, formatNumber, useSemesterAgenda, type PlanningTarget } from 
 import { ReservationsTab } from "../components/planning/ReservationsTab";
 import { usePlanningFilters } from "../components/planning/usePlanningFilters";
 import { PlanningMessages } from "../components/planning/PlanningMessages";
+import { PlanningRoomDetails, type PlanningRoom, type PlanningRoomInventory } from "../components/planning/PlanningRoomPicker";
 import { PlanningComposer, ProposalRejectionReason, type PersonalPlanningDraft, type PlanningCloseGuard, type PlanningEdit } from "../components/planning/PlanningComposer";
 import { Badge, Field, Modal, SearchableSelect, Title, useConfirmation } from "../components/UI";
 import type { Semester, User } from "../types";
@@ -79,7 +80,39 @@ function publicationWarnings(preview: Preview, proposals: Proposal[]) {
 }
 const proposalDisclosureClass = "flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded py-3 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500";
 
-function ProposalDetailsSummary({ item, context }: { item: Proposal; context?: { unitName: string; className: string; rejectionReason: string | null } }) {
+type ProposalRoom = { room: PlanningRoom; inventory: PlanningRoomInventory; dates: string[] };
+
+function ProposalRoomButton({ item, planId, context }: { item: Proposal; planId: number; context: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState<ProposalRoom | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    read<ProposalRoom>(`/semester-plans/${planId}/proposals/${item.id}/room-details`)
+      .then(value => { if (active) setDetails(value); })
+      .catch(cause => { if (active) setError(resultMessage(cause)); });
+    return () => { active = false; };
+  }, [open, planId, item.id]);
+  function close() {
+    setOpen(false);
+    setDetails(null);
+    setError("");
+  }
+  return <>
+    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+      className="flex min-h-11 max-w-full items-start break-words p-0 text-left text-[var(--color-action)] underline-offset-4 hover:underline focus-visible:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+      {item.roomName}
+    </button>
+    {open && (details
+      ? <PlanningRoomDetails {...details} context={context} onClose={close} />
+      : <Modal title={item.roomName} onClose={close} initialFocus="dialog">
+          {error ? <p role="alert">{error}</p> : <p role="status">Consultando a sala…</p>}
+        </Modal>)}
+  </>;
+}
+
+function ProposalDetailsSummary({ item, context, reviewPlanId }: { item: Proposal; reviewPlanId?: number; context?: { unitName: string; className: string; rejectionReason: string | null } }) {
   const { data } = useData();
   const shift = data.shifts.find(shift => shift.id === item.shiftId);
   const teacher = data.teachers.find(teacher => teacher.id === item.teacherId);
@@ -92,16 +125,25 @@ function ProposalDetailsSummary({ item, context }: { item: Proposal; context?: {
     hasComputers && `Potência mínima ${item.minTier === "Alto" ? "alta" : item.minTier === "Intermediario" ? "intermediária" : "básica"}`,
     !!item.minRamGb && `${item.minRamGb} GB de RAM mínima`,
   ].filter(Boolean);
-  const facts = [
-    ...(context ? [["Turma", context.className], ["Instrutor", teacher?.displayName ?? "Não informado"]] : []),
-    ...(item.students != null ? [["Alunos", String(item.students)]] : []),
-    ["Sala", item.isEad ? "EAD sem sala" : item.roomName],
+  const period = dateBR(item.startDate) + (item.startDate !== item.endDate ? ` a ${dateBR(item.endDate)}` : "");
+  const roomName = item.isEad ? "EAD sem sala" : item.roomName || "Sala não informada";
+  const canInspect = reviewPlanId != null && item.roomId != null && !item.isEad && (item.status === "Enviada" || item.status === "Aprovada");
+  const facts: [string, ReactNode][] = [];
+  if (context) facts.push(["Turma", context.className], ["Instrutor", teacher?.displayName ?? "Não informado"]);
+  if (item.students != null) facts.push(["Alunos", String(item.students)]);
+  facts.push(
+    ["Sala", canInspect ? <ProposalRoomButton item={item} planId={reviewPlanId} context={<>
+      <p className="break-words font-semibold text-ink">
+        {context?.className ?? data.classes.find(group => group.id === item.classGroupId)?.name}{item.students != null && ` · ${item.students} alunos`}
+      </p>
+      <p className="break-words text-muted-ink">{context?.unitName ?? data.assignments.find(a => a.id === item.assignmentId)?.disciplineName} · {capabilityTitle(item)}</p>
+      <p className="text-muted-ink">{period}{shift && ` · ${shift.startsAt.slice(0, 5)}–${shift.endsAt.slice(0, 5)}`}</p>
+    </>} /> : roomName],
     ["Turno", item.flexibleEad ? "Sem horário fixo" : shift ? `${item.shiftName} · ${shift.startsAt.slice(0, 5)}–${shift.endsAt.slice(0, 5)}` : item.shiftName],
-    ...(!item.flexibleEad ? [["Período", dateBR(item.startDate) + (item.startDate !== item.endDate ? ` a ${dateBR(item.endDate)}` : "")]] : []),
-    ...(!item.flexibleEad && !dates.length && item.weekdaysMask != null
-      ? [["Dias", ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => item.weekdaysMask! & (1 << day)).join(", ")]]
-      : []),
-  ];
+  );
+  if (!item.flexibleEad) facts.push(["Período", period]);
+  if (!item.flexibleEad && !dates.length && item.weekdaysMask != null)
+    facts.push(["Dias", ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].filter((_, day) => item.weekdaysMask! & (1 << day)).join(", ")]);
   const workloadSummary = [
     item.workloadHours != null && `${formatNumber(item.workloadHours)} h`,
     !item.flexibleEad && dates.length > 0 && `${dates.length} ${dates.length === 1 ? "encontro" : "encontros"}`,
@@ -616,7 +658,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
                   void run(() => post(`/semester-plans/${plan.id}/proposals/${item.id}/cancel-submission`), "Envio cancelado. A proposta voltou para rascunho.", setDetailError);
                 }}><Undo2 size={16} aria-hidden="true" className="shrink-0" />Cancelar envio</button>}
               </div> : undefined}><div className="planning-proposal-details space-y-4">
-              <ProposalDetailsSummary item={item} context={{ className: className(item.classGroupId),
+              <ProposalDetailsSummary item={item} reviewPlanId={admin ? plan.id : undefined} context={{ className: className(item.classGroupId),
                 unitName: assignment?.disciplineName ?? (item.curricularUnitId ? `UC #${item.curricularUnitId}` : "UC não informada"),
                 rejectionReason: proposalRejectionReason(item) }} />
               {item.localCapabilityDescription && item.curricularCapabilityId == null && item.status !== "Retirada" && <aside className="planning-catalog-request" aria-label="Cadastro da capacidade na UC">
@@ -667,7 +709,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
       {!reviewItems.length && <p>Nenhuma capacidade selecionada.</p>}
       {reviewItems.map(item => <article className="planning-review-item" key={item.id}>
         <header><h3>{item.capabilityName ?? `Capacidade da proposta ${item.id}`}</h3><button type="button" className="course-secondary planning-review-deselect" disabled={busy} title="Deselecionar capacidade" aria-label={`Deselecionar capacidade: ${item.capabilityName ?? `Proposta ${item.id}`}`} onClick={() => { toggleSelection(item.id); reviewCancel.current?.focus(); }}><X size={18} aria-hidden="true" /></button></header>
-        <ProposalDetailsSummary item={item} />
+        <ProposalDetailsSummary item={item} reviewPlanId={plan.id} />
       </article>)}
     </div>
   </Modal>;
@@ -685,6 +727,9 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
   </div>;
 
   const unitName = (item: Proposal) => data.assignments.find(assignment => assignment.id === item.assignmentId)?.disciplineName || "UC não informada";
+  const publicationTitle = (item: Proposal) => <button type="button" aria-haspopup="dialog"
+    className="min-w-0 break-words text-left"
+    onClick={() => setWarningDetail(item)}>{capabilityTitle(item)}</button>;
   const warnings = preview ? publicationWarnings(preview, approvedProposals).map(warning => ({
     ...warning, item: approvedProposals.find(item => item.id === warning.proposalId),
     messages: technicalMessages(warning.reasons),
@@ -698,16 +743,19 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
             {approvedProposals.map(item => {
               const included = publicationIds.includes(item.id);
               return <li key={item.id} className="py-1 first:pt-0 last:pb-0">
-                <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-control p-2 hover:bg-canvas focus-within:outline focus-within:outline-2 focus-within:outline-skybrand-500">
-                  <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-skybrand-600" checked={included} disabled={busy}
+                <div className="flex min-h-11 items-start gap-3 rounded-control p-2 hover:bg-canvas focus-within:outline focus-within:outline-2 focus-within:outline-skybrand-500">
+                  <input type="checkbox" id={`publish-${item.id}`} aria-label={`Incluir ${capabilityTitle(item)}`}
+                    className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-skybrand-600" checked={included} disabled={busy}
                     onChange={() => void previewPublication(included ? publicationIds.filter(id => id !== item.id) : [...publicationIds, item.id])} />
                   <span className="min-w-0 flex-1 space-y-1">
-                    <span className="flex flex-wrap items-start justify-between gap-2"><strong className="min-w-0 break-words">{capabilityTitle(item)}</strong><span className="text-sm tabular-nums">{item.workloadHours == null ? "Horas não informadas" : `${formatNumber(item.workloadHours)} h`}</span></span>
+                    <span className="flex flex-wrap items-start justify-between gap-2"><strong className="min-w-0 break-words">{publicationTitle(item)}</strong><span className="text-sm tabular-nums">{item.workloadHours == null ? "Horas não informadas" : `${formatNumber(item.workloadHours)} h`}</span></span>
+                    <label htmlFor={`publish-${item.id}`} className="block cursor-pointer space-y-1">
                     <span className="block text-sm text-muted-ink">{unitName(item)} · {className(item.classGroupId)} · {teacherName(item.teacherId)}</span>
                     <span className="block text-sm text-muted-ink">{dateBR(item.startDate)} a {dateBR(item.endDate)} · {item.isEad ? "EAD sem sala" : item.roomName || "Sala não informada"}</span>
                     {!included && <span className="block text-sm text-muted-ink">Fica para a próxima publicação.</span>}
+                    </label>
                   </span>
-                </label>
+                </div>
               </li>;
             })}
           </ul>
@@ -742,7 +790,7 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
                 </div>;
               }) ?? preview.warnings.map((item, index) => <p className="planning-reference-tip" key={`warning-${index}`}>{item}</p>)}
               {warnings.map(({ proposalId, item, messages }) => <article key={proposalId} className="space-y-2 break-words rounded-control border border-line bg-canvas p-3 text-sm text-ink">
-                <h4 className="font-semibold">{item ? capabilityTitle(item) : "Avisos técnicos"}</h4>
+                <h4 className="font-semibold">{item ? publicationTitle(item) : "Avisos técnicos"}</h4>
                 {item && <>
                   <p className="text-muted-ink">{className(item.classGroupId)} · {unitName(item)} · {teacherName(item.teacherId)}</p>
                   <p className="font-medium">{item.roomName}</p>
@@ -750,7 +798,6 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
                 <ul className="list-disc space-y-1 pl-5">
                   {messages.map(message => <li key={message}>{message}</li>)}
                 </ul>
-                {item && <button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" onClick={() => setWarningDetail(item)}>Ver planejamento</button>}
               </article>)}
             </div>
           </details>}

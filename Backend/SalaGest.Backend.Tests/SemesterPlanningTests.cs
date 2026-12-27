@@ -94,10 +94,16 @@ public sealed class SemesterPlanningTests
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync($"/api/semester-plans/{planId}")).StatusCode);
         host.AsAdmin();
         await AssertVisibility(0);
+        var roomDetails = $"/api/semester-plans/{planId}/proposals/{proposalId}/room-details";
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync(roomDetails)).StatusCode);
         host.AsTeacher();
         (await host.Client.PostAsync($"/api/semester-plans/{planId}/proposals/{proposalId}/submit", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync(roomDetails)).StatusCode);
         host.AsAdmin();
         await AssertVisibility(1);
+        var inspection = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(roomDetails);
+        Assert.Equal(host.RoomId, inspection.GetProperty("room").GetProperty("id").GetInt32());
+        Assert.Equal("2027-03-01", inspection.GetProperty("dates")[0].GetString());
 
         // Administrators can still see drafts they create themselves.
         var ownDraftId = await host.CreateProposal(planId);
@@ -718,6 +724,14 @@ public sealed class SemesterPlanningTests
         Assert.Empty(await db.PlanProposals.ToListAsync());
         (await host.Client.PostAsJsonAsync($"/api/semester-plans/{plan}/prepared", PreparedInput(host, capabilities, "2027-03-01", acceptedTechnicalReasons: reasons))).EnsureSuccessStatusCode();
         await ApprovePrepared(host, plan);
+        var saved = await db.PlanProposals.AsNoTracking().SingleAsync(p => p.CurricularCapabilityId == capabilities[0]);
+        var inspection = await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(
+            $"/api/semester-plans/{plan}/proposals/{saved.Id}/room-details");
+        var suggested = preview.GetProperty("lines")[0];
+        Assert.Equal(suggested.GetProperty("rooms")[0].GetProperty("technicalFindings").GetRawText(),
+            inspection.GetProperty("room").GetProperty("technicalFindings").GetRawText());
+        Assert.Equal(suggested.GetProperty("dates").EnumerateArray().Select(d => d.GetProperty("date").GetString()),
+            inspection.GetProperty("dates").EnumerateArray().Select(d => d.GetString()));
         var publication = await host.Preview(plan);
         Assert.True(publication.GetProperty("allowed").GetBoolean());
         Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(plan, publication)).StatusCode);

@@ -9,7 +9,7 @@ test("planejamento reúne revisão e publicação sem agenda duplicada", { skip:
   const { evaluate, waitFor, command, close } = await openAdminFixture();
   const captures = await mkdtemp(join(tmpdir(), "salagest-planning-simple-"));
   const proposal = { id: 10, assignmentId: 30, teacherId: "t0", classGroupId: 20, curricularUnitId: 40,
-    capabilityName: "Capacidade sintética", roomName: "Sala sintética", shiftName: "Manhã",
+    capabilityName: "Capacidade sintética", roomId: 10, roomName: "Sala sintética", shiftName: "Manhã",
     startDate: "2027-01-04", endDate: "2027-01-04", status: "Enviada" };
   const reply = async (path: string, body: unknown, status = 200) => {
     await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
@@ -30,6 +30,16 @@ test("planejamento reúne revisão e publicação sem agenda duplicada", { skip:
     assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Conferir publicação').disabled"), true);
     await evaluate("adminTest.click('Ver detalhes')");
     await waitFor("!!document.querySelector('.planning-proposal-details')");
+    await evaluate("adminTest.click('Sala sintética')");
+    await reply('/api/semester-plans/1/proposals/10/room-details', {
+      room: {id: 10, name: 'Sala sintética', code: 'S-01', classification: 'Compatible', available: true, reasons: []},
+      dates: ['2027-01-04'], inventory: {kind: 'Comum', active: true, resources: [], computerGroups: []},
+    });
+    await waitFor("!!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+    assert.equal(await evaluate("document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]').innerText.includes('1 data solicitada')"), true);
+    await evaluate("adminTest.click('Fechar')");
+    await waitFor("!document.querySelector('[aria-label=\"Detalhes da sala selecionada\"]')");
+    assert.equal(await evaluate("!!document.querySelector('.planning-proposal-details')"), true);
     assert.equal(await evaluate("document.querySelector('.planning-rejection summary').textContent"), "Devolver para correção");
     await evaluate("adminTest.click('Aprovar')");
     await reply('/api/semester-plans/1/proposals/10/decision?decision=approve', {});

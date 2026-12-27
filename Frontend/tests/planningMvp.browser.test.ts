@@ -425,11 +425,17 @@ test("MVP: publicação com avisos exige aceite e cancelar preserva a prévia", 
     assert.match(content, /Operacionais: 40\. 0 compatíveis de 30 necessários/);
     assert.match(content, /SQL Server, Visual Studio Code sem instalação no ambiente/);
     assert.doesNotMatch(content, /Proposta 1/);
-    await evaluate(`${card}.querySelector('button').click()`);
-    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
-    assert.match(await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText"), /Desenvolver aplicações/);
-    await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('button[aria-label=Fechar]').click()");
-    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+    assert.doesNotMatch(content, /Ver planejamento/);
+    const selection = "document.querySelector('[aria-label=\"Capacidades que serão publicadas\"]')";
+    for (const section of [card, selection]) {
+      assert.equal(await evaluate(`${section}.querySelector('button').textContent`), "Desenvolver aplicações");
+      await evaluate(`${section}.querySelector('button').click()`);
+      await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+      assert.match(await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText"), /Desenvolver aplicações/);
+      await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('button[aria-label=Fechar]').click()");
+      await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+      assert.equal(await evaluate(`${selection}.querySelector('input').checked`), true);
+    }
     await evaluate("adminTest.click('Confirmar publicação')");
     await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
     assert.doesNotMatch(await evaluate<string>("[...document.querySelectorAll('[role=dialog]')].at(-1).innerText"), /Proposta 1/);
