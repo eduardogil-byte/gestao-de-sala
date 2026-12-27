@@ -22,16 +22,12 @@ export function InstructorSchedule({ teachers, occupations, shifts, semester, an
   personal?: boolean;
 }) {
   const monthly = view === "month";
-  const personalMonth = personal && monthly;
-  const adminMonth = !personal && monthly;
-  const [mobileGrid, setMobileGrid] = useState(personalMonth);
+  const [mobileGrid, setMobileGrid] = useState(personal && monthly);
   const [onlyRecordedDays, setOnlyRecordedDays] = useState(monthly);
   const today = localDate(new Date());
-  const agendaRef = useAgendaToday(anchor === today && !personalMonth, mobileGrid);
+  const agendaRef = useAgendaToday(anchor === today, mobileGrid);
   const first = view === "week" ? weekStart(anchor) : anchor.slice(0, 7) + "-01";
   const dates = datesBetween(first, view === "week" ? nextDate(first, 7) : movePeriod("month", first, 1).slice(0, 7) + "-01");
-  const calendarStart = weekStart(first);
-  const calendarDates = datesBetween(calendarStart, nextDate(calendarStart, Math.ceil((dates.length + new Date(`${first}T12:00:00`).getDay()) / 7) * 7));
   const sortedShifts = [...shifts].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const inside = (date: string) => !semester || (date >= semester.startDate && date <= semester.endDate);
   const activeDate = dates.includes(anchor) && inside(anchor) ? anchor : dates.find(inside) ?? first;
@@ -68,7 +64,7 @@ export function InstructorSchedule({ teachers, occupations, shifts, semester, an
     <div className="border-b border-line p-3 sm:p-4"><h2 className="font-semibold text-ink">{monthly ? "Agenda do mês" : "Agenda da semana"}</h2>
       <div className="mt-3 flex flex-wrap gap-2 md:hidden" role="group" aria-label="Formato da agenda">
         <button type="button" aria-pressed={!mobileGrid} className={mobileGrid ? "btn-secondary" : "btn-primary"} onClick={() => setMobileGrid(false)}>Lista por dia</button>
-        <button type="button" aria-pressed={mobileGrid} className={mobileGrid ? "btn-primary" : "btn-secondary"} onClick={() => setMobileGrid(true)}>{personalMonth ? "Calendário" : "Grade"}</button>
+        <button type="button" aria-pressed={mobileGrid} className={mobileGrid ? "btn-primary" : "btn-secondary"} onClick={() => setMobileGrid(true)}>Grade</button>
       </div>
       {!mobileGrid && <label className="mt-2 flex min-h-11 items-center gap-2 text-sm text-ink md:hidden">
         <input type="checkbox" className="h-4 w-4 accent-skybrand-600" checked={onlyRecordedDays} onChange={event => setOnlyRecordedDays(event.target.checked)} />
@@ -95,26 +91,12 @@ export function InstructorSchedule({ teachers, occupations, shifts, semester, an
           {!personal && <summary className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2 bg-canvas p-3 text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-skybrand-500">
             <h3 className="min-w-0 font-semibold [overflow-wrap:anywhere]">{teacher.displayName}</h3><span className="flex flex-wrap items-center gap-2 text-sm text-muted-ink">{records.length} {records.length === 1 ? "aula" : "aulas"}<span className="instructor-group-expand">Expandir</span><span className="instructor-group-collapse">Recolher</span></span>
           </summary>}
-            {personalMonth ? <div className="border-t border-line p-2 sm:p-3" role="group" aria-label={`Calendário mensal de ${teacher.displayName}`}>
-              <div className="grid grid-cols-7 text-center text-xs font-semibold text-muted-ink" aria-hidden="true">{["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map(day => <span key={day} className="py-2">{day}</span>)}</div>
-              <div className="grid grid-cols-7 gap-1">{calendarDates.map(date => {
-                const inMonth = dates.includes(date);
-                const rows = records.filter(item => item.date === date);
-                const conflicts = rows.some(item => item.conflicts.length > 0);
-                return <button type="button" key={date} disabled={!inMonth || !inside(date)} aria-current={date === today ? "date" : undefined} aria-pressed={activeDate === date} aria-controls={`instructor-day-${teacher.id}`}
-                  aria-label={`${dateBR(date)}: ${rows.length} ${rows.length === 1 ? "aula" : "aulas"}${conflicts ? ", com conflito" : ""}, ver aulas do dia`}
-                  onClick={() => onDate(date)} className={`min-h-16 min-w-0 rounded-control border border-line p-1 text-center text-ink hover:bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 disabled:opacity-40 sm:min-h-20 sm:p-2 ${date === today ? todayHeading : activeDate === date ? "bg-canvas" : "bg-surface"} ${activeDate === date ? "ring-2 ring-inset ring-skybrand-500" : ""}`}>
-                  <span className={`block tabular-nums ${date === today ? "font-semibold" : ""}`}>{Number(date.slice(8))}</span>
-                  {inMonth && rows.length > 0 && <span className="block text-xs">{rows.length} {rows.length === 1 ? "aula" : "aulas"}</span>}
-                  {conflicts && <span className="block text-xs font-semibold">!</span>}
-                </button>;
-              })}</div>
-            </div> : <div className="overflow-x-auto border-t border-line" data-agenda-grid role="region" tabIndex={0} aria-label={`Grade ${adminMonth ? "mensal" : "semanal"} de ${teacher.displayName}`}>
-              <table className="w-full table-fixed text-sm" style={{ minWidth: Math.max(1050, dates.length * 144 + (adminMonth ? 96 : 0)) }}>
+            <div className="overflow-x-auto border-t border-line" data-agenda-grid role="region" tabIndex={0} aria-label={`Grade ${monthly ? "mensal" : "semanal"} de ${teacher.displayName}`}>
+              <table className="w-full table-fixed text-sm" style={{ minWidth: Math.max(1050, dates.length * 144 + (monthly ? 96 : 0)) }}>
                 <caption className="sr-only">Dias e turnos de {teacher.displayName}</caption>
                 <thead><tr><th scope="col" className="sticky left-0 z-10 w-24 bg-surface p-3 text-left text-ink">Turno</th>{dates.map(date => <th scope="col" key={date} aria-current={date === today ? "date" : undefined}
-                  className={`text-left text-ink ${adminMonth ? "p-1" : "p-3"} ${date === today ? todayHeading : [0, 6].includes(new Date(`${date}T12:00:00`).getDay()) ? "bg-skybrand-500/10" : ""}`}>
-                  {adminMonth ? <button type="button" disabled={!inside(date)} aria-label={`${dateBR(date)}: ver aulas do dia`}
+                  className={`text-left text-ink ${monthly ? "p-1" : "p-3"} ${date === today ? todayHeading : [0, 6].includes(new Date(`${date}T12:00:00`).getDay()) ? "bg-skybrand-500/10" : ""}`}>
+                  {monthly ? <button type="button" disabled={!inside(date)} aria-label={`${dateBR(date)}: ver aulas do dia`}
                     aria-pressed={date === activeDate} aria-controls="instructor-day-details" onClick={() => onDate(date)}
                     className={`min-h-11 w-full rounded-control px-2 text-left font-semibold tabular-nums hover:bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500 disabled:opacity-50 ${date === activeDate ? "ring-2 ring-inset ring-skybrand-500" : ""}`}>{date.slice(8)}</button>
                     : new Date(`${date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}
@@ -127,20 +109,15 @@ export function InstructorSchedule({ teachers, occupations, shifts, semester, an
                   </div> : rows.length ? <div className="space-y-2">{rows.map(item => <div key={item.id}>{renderActivity(item, false, true)}</div>)}</div> : <span className="text-muted-ink" aria-label="Sem aula registrada; disponibilidade não confirmada">—</span>}</td>;
                 })}</tr>)}</tbody>
               </table>
-            </div>}
-            {personalMonth && <section id={`instructor-day-${teacher.id}`} aria-label={`Aulas de ${dateBR(activeDate)}`} aria-live="polite" className="space-y-2 border-t border-line p-3">
-              <h3 className="font-semibold text-ink">Aulas do dia · {dateBR(activeDate)}</h3>
-              {records.filter(item => item.date === activeDate).map(item => <div key={item.id}>{renderActivity(item)}</div>)}
-              {!records.some(item => item.date === activeDate) && <p className="text-sm text-muted-ink">Sem aulas registradas neste dia.</p>}
-            </section>}
-            {!personalMonth && records.filter(item => !shifts.some(shift => shift.id === item.shiftId)).map(item => <div key={item.id} className="space-y-2 border-t border-line p-3"><p className="text-sm text-muted-ink">{dateBR(item.date)} · Turno não identificado</p>{renderActivity(item)}</div>)}
-            {!personalMonth && !shifts.length && <p className="p-3 text-sm text-muted-ink">Não há turnos cadastrados para montar a grade.</p>}
+            </div>
+            {records.filter(item => !shifts.some(shift => shift.id === item.shiftId)).map(item => <div key={item.id} className="space-y-2 border-t border-line p-3"><p className="text-sm text-muted-ink">{dateBR(item.date)} · Turno não identificado</p>{renderActivity(item)}</div>)}
+            {!shifts.length && <p className="p-3 text-sm text-muted-ink">Não há turnos cadastrados para montar a grade.</p>}
         </Group>;
       })}
       </div>
     </div>
   </Card>
-    {adminMonth && teachers.length > 0 && <Card className={`mb-4 p-4 ${mobileGrid ? "" : "hidden md:block"}`}>
+    {monthly && teachers.length > 0 && <Card className={`mb-4 p-4 ${mobileGrid ? "" : "hidden md:block"}`}>
       <section id="instructor-day-details" aria-labelledby="instructor-day-heading" aria-live="polite" className="space-y-3">
         <h2 id="instructor-day-heading" className="font-semibold text-ink">Aulas do dia · {dateBR(activeDate)}</h2>
         {dayActivities(activeDate, "h3")}

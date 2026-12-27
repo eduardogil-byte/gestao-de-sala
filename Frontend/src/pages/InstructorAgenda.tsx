@@ -314,7 +314,7 @@ export function InstructorAgenda({ user, initialTeacherId, onOpenRelated, onChan
         </span>
       </div>
       <InstructorSchedule key={view} personal={!admin} onDate={selectDate} teachers={teachers} occupations={visibleActivities} shifts={data.shifts.filter(shift => !shiftId || String(shift.id) === shiftId)} semester={semester} anchor={anchor} view={view}
-        renderActivity={(item, continuous, inGrid) => <Activity item={item} continuous={continuous} compact={admin && inGrid}
+        renderActivity={(item, continuous, inGrid) => <Activity item={item} continuous={continuous} compact={inGrid && (admin || view === "month")}
           standardStatuses={!admin || inGrid} onSelect={item => { setManaging(false); setSelected(item); }} />} />
     </>)}
     {onlineSemester && shiftId && <p className="mb-3 text-sm text-muted-ink">O filtro de turno se aplica à grade presencial; as aulas EAD são exibidas separadamente.</p>}

@@ -310,13 +310,21 @@ test("minha agenda simplifica os três modos e limita datas ao semestre", { skip
     assert.equal(await evaluate("document.querySelector('.instructor-activity').textContent.includes('08:00–12:00')"), true);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Período anterior\"]').disabled"), true);
     await evaluate("adminTest.click('Mês')");
-    await waitFor("!!document.querySelector('[aria-label^=\"Calendário mensal\"]')");
+    await waitFor("!!document.querySelector('[aria-label=\"Grade mensal de Professor\"]')");
+    assert.equal(await evaluate("document.querySelectorAll('[data-agenda-grid] thead button').length"), 31);
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-agenda-grid] th[scope=row]')).position"), "sticky");
+    await evaluate("document.querySelector('[data-agenda-grid] .instructor-activity').click()");
+    await waitFor("document.querySelector('[role=dialog] h2')?.textContent === 'Detalhes da ocupação'");
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('UC sintética')"), true);
+    await evaluate("document.querySelector('[role=dialog] [aria-label=Fechar]').click()");
+    await waitFor("!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Próximo período\"]').disabled"), false);
     assert.equal(await evaluate("document.querySelector('[aria-label^=\"01/03/2027:\"]').disabled"), true);
     await evaluate("document.querySelector('[aria-label^=\"16/03/2027:\"]').click()");
-    await waitFor("document.querySelector('[id^=instructor-day-]').textContent.includes('Sem aulas registradas neste dia')");
+    await waitFor("document.querySelector('#instructor-day-details').textContent.includes('Sem aulas registradas')");
+    assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
     await evaluate("document.querySelector('[aria-label^=\"15/03/2027:\"]').click()");
-    await waitFor("!!document.querySelector('[id^=instructor-day-] .instructor-activity')");
+    await waitFor("!!document.querySelector('#instructor-day-details .instructor-activity')");
     await evaluate("document.querySelector('[aria-label^=\"Selecionar período:\"]').click()");
     await waitFor("!!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='janeiro').disabled"), true);
@@ -332,12 +340,15 @@ test("minha agenda simplifica os três modos e limita datas ao semestre", { skip
       await evaluate(`document.documentElement.dataset.theme='${theme}'; adminTest.click('${view}')`);
       await waitFor(view === "Semestre" ? "document.body.innerText.includes('Meses do semestre')" : `document.querySelector('.instructor-schedule')?.textContent.includes('${view === "Semana" ? "Agenda da semana" : "Agenda do mês"}')`);
       if (width === 375 && view !== "Semestre") {
-        if (view === "Mês") await evaluate("adminTest.click('Lista por dia')");
+        if (view === "Mês") {
+          assert.equal(await evaluate("document.querySelector('[data-agenda-grid]').clientWidth > 0"), true);
+          await evaluate("adminTest.click('Lista por dia')");
+        }
         await waitFor("document.querySelector('[aria-label^=\"Lista semanal por dia\"], [aria-label^=\"Lista mensal por dia\"]')?.getClientRects().length > 0");
-        if (view === "Mês") await evaluate("adminTest.click('Calendário')");
+        if (view === "Mês") await evaluate("adminTest.click('Grade')");
       }
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
-      if (view === "Mês") assert.equal(await evaluate("getComputedStyle(document.querySelector('[aria-label^=\"Calendário mensal\"] > div:last-child')).gridTemplateColumns.split(' ').length"), 7);
+      if (view === "Mês") assert.equal(await evaluate("document.querySelector('[data-agenda-grid]').scrollWidth > document.querySelector('[data-agenda-grid]').clientWidth"), true);
       await evaluate("Promise.all(document.getAnimations().map(animation => animation.finished.catch(()=>{})))");
       const screenshot = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
       await writeFile(join(captures, `${theme}-${width}-${view}.png`), Buffer.from(screenshot.data, 'base64'));
@@ -357,8 +368,8 @@ test("minha agenda simplifica os três modos e limita datas ao semestre", { skip
     await waitFor("[...document.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent==='Semestre')?.querySelector('select').value==='2'");
     await waitFor("!!document.querySelector('.instructor-schedule [aria-current=date]')");
     await evaluate("adminTest.click('Mês')");
-    await waitFor("!!document.querySelector('[aria-label^=\"Calendário mensal\"]')");
-    await evaluate("document.querySelector('[aria-label^=\"Calendário mensal\"] button:not(:disabled):not([aria-current=date])').click(); adminTest.click('Semana')");
+    await waitFor("!!document.querySelector('[aria-label=\"Grade mensal de Professor\"]')");
+    await evaluate("document.querySelector('[data-agenda-grid] thead th:not([aria-current=date]) button:not(:disabled)').click(); adminTest.click('Semana')");
     await waitFor("!!document.querySelector('.instructor-schedule [aria-current=date]')");
     console.log(`Capturas da minha agenda: ${captures}`);
   } finally { await close(); }
