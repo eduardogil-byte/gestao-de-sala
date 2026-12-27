@@ -4,8 +4,43 @@ using SalaGest.Api.Models;
 
 namespace SalaGest.Api.Data;
 
+public sealed class InstallationException(string message) : Exception(message);
+
 public static class DbSeed
 {
+    public static async Task<bool> InstallAsync(IServiceProvider services, IConfiguration config, string database)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var connection = db.Database.GetDbConnection();
+        if (connection.Database != database || database.ToLowerInvariant() is "master" or "model" or "msdb" or "tempdb")
+            throw new InstallationException("O banco informado deve corresponder ao banco da conexão e ser um banco da aplicação.");
+
+        // Exige um destino existente e impede que o EF crie um banco por engano.
+        await db.Database.OpenConnectionAsync();
+        if (connection.Database != database)
+            throw new InstallationException("O banco conectado difere do destino informado.");
+        await db.Database.MigrateAsync();
+        return await InitializeFirstAdminAsync(scope.ServiceProvider, config);
+    }
+
+    public static async Task<bool> InitializeFirstAdminAsync(IServiceProvider scoped, IConfiguration config)
+    {
+        var db = scoped.GetRequiredService<AppDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        if (await db.Users.AnyAsync())
+        {
+            if (!await db.UserRoles.AnyAsync(link => db.Roles.Any(role => role.Id == link.RoleId && role.NormalizedName == "ADMIN")))
+                throw new InstallationException("O banco já possui usuários, mas nenhum administrador. Revise as contas existentes.");
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(config["Seed:AdminEmail"]) || string.IsNullOrWhiteSpace(config["Seed:AdminPassword"]))
+            throw new InstallationException("Configure Seed:AdminEmail e Seed:AdminPassword para criar o primeiro administrador.");
+        await InitializeInScopeAsync(scoped, config);
+        await transaction.CommitAsync();
+        return true;
+    }
+
     public static bool ShouldRunAtStartup(IConfiguration config, IHostEnvironment environment)
     {
         if (!config.GetValue<bool>("Bootstrap:EnableDevelopmentSeed"))
@@ -21,12 +56,20 @@ public static class DbSeed
     public static async Task InitializeAsync(IServiceProvider services, IConfiguration config)
     {
         using var scope = services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        await InitializeInScopeAsync(scope.ServiceProvider, config);
+    }
+
+    private static async Task InitializeInScopeAsync(IServiceProvider scoped, IConfiguration config)
+    {
+        var db = scoped.GetRequiredService<AppDbContext>();
+        var roles = scoped.GetRequiredService<RoleManager<IdentityRole>>();
+        var users = scoped.GetRequiredService<UserManager<AppUser>>();
         foreach (var role in new[] { "Admin", "Professor" })
             if (!await roles.RoleExistsAsync(role))
-                await roles.CreateAsync(new IdentityRole(role));
+            {
+                var result = await roles.CreateAsync(new IdentityRole(role));
+                if (!result.Succeeded) throw new InstallationException("Não foi possível criar os perfis de acesso.");
+            }
 
         if (!await db.Shifts.AnyAsync())
         {
@@ -54,8 +97,7 @@ public static class DbSeed
                 };
                 var result = await users.CreateAsync(admin, adminPassword);
                 if (!result.Succeeded)
-                    throw new InvalidOperationException("Não foi possível criar o administrador: " +
-                        string.Join("; ", result.Errors.Select(e => e.Description)));
+                    throw new InstallationException("Confira o e-mail e a senha inicial. A senha deve ter pelo menos 8 caracteres e um número.");
             }
             if (!await users.IsInRoleAsync(admin, "Admin"))
             {

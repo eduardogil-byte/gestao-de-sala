@@ -10,12 +10,23 @@ using SalaGest.Api.Endpoints;
 using SalaGest.Api.Models;
 using SalaGest.Api.Services;
 
-var builder = WebApplication.CreateBuilder(args);
+var installing = args.FirstOrDefault() == "install";
+if (installing && (args.Length != 3 || args[1] != "--database" || string.IsNullOrWhiteSpace(args[2])))
+{
+    Console.Error.WriteLine("Uso: install --database <nome-do-banco>");
+    Environment.ExitCode = 1;
+    return;
+}
+var builder = WebApplication.CreateBuilder(installing ? [] : args);
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection não configurada");
+if (installing && !builder.Environment.IsDevelopment() &&
+    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")))
+    throw new InvalidOperationException("Configure ConnectionStrings__DefaultConnection explicitamente para a instalação.");
 if (builder.Environment.IsEnvironment(HomologationSafety.EnvironmentName))
 {
+    if (installing) throw new InvalidOperationException("Use os comandos próprios do ambiente Homologation.");
     var manifest = HomologationSafety.LoadManifest();
     connectionString = HomologationSafety.RequiredConnection(manifest,
         Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection"),
@@ -150,6 +161,25 @@ builder.Services.AddSwaggerGen(o =>
 });
 
 var app = builder.Build();
+if (installing)
+{
+    await using (app)
+    {
+        try
+        {
+            var created = await DbSeed.InstallAsync(app.Services, builder.Configuration, args[2]);
+            Console.WriteLine(created ? "Instalação concluída. Primeiro administrador criado."
+                : "Instalação concluída. Contas existentes preservadas.");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex is InstallationException ? ex.Message :
+                $"Falha na instalação ({ex.GetType().Name}). Confira a conexão, as permissões e as migrations.");
+            Environment.ExitCode = 1;
+        }
+    }
+    return;
+}
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

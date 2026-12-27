@@ -27,7 +27,7 @@ Authentication__InstitutionalSso__Enabled=false
 
 Em produção, configure os mesmos parâmetros com valores aprovados para aquele ambiente. `ConnectionStrings__DefaultConnection` substitui a seção correspondente do JSON. O CORS atual aceita as origens listadas em `Cors:FrontendOrigins`; configure apenas origens exatas e aprovadas. Para frontend e API na mesma origem, não é necessário liberar origens externas. A política existente não habilita credenciais CORS.
 
-O perfil `SalaGest.Api` em `Backend/Properties/launchSettings.json` define Development, a porta local 5108 e opt-in de seed de desenvolvimento. `launchSettings.json` serve ao desenvolvimento local e não configura a publicação. Sem ele, configure as URLs de escuta pelo host, por exemplo `ASPNETCORE_URLS` com o endereço interno aprovado. Não fixe `localhost`, uma instância Express ou uma porta de produção no código.
+O perfil `SalaGest.Api` em `Backend/Properties/launchSettings.json` define Development, a porta local 5108 e mantém o seed desativado. `launchSettings.json` serve ao desenvolvimento local e não configura a publicação. Sem ele, configure as URLs de escuta pelo host, por exemplo `ASPNETCORE_URLS` com o endereço interno aprovado. Não fixe `localhost`, uma instância Express ou uma porta de produção no código.
 
 Em desenvolvimento, User Secrets podem guardar valores privados:
 
@@ -38,7 +38,7 @@ dotnet user-secrets set "Seed:AdminEmail" "<email-local-de-desenvolvimento>"
 dotnet user-secrets set "Seed:AdminPassword" "<senha-local-forte>"
 ```
 
-Não use esses comandos em produção sem política institucional de segredos. O seed só roda quando `Bootstrap:EnableDevelopmentSeed=true` **e** o ambiente é Development. O perfil de desenvolvimento já faz opt-in; staging e produção nunca devem definir essa chave. Caso esteja habilitada fora de Development, a aplicação falha ao iniciar.
+Não use esses comandos em produção sem política institucional de segredos. O seed na inicialização só roda quando `Bootstrap:EnableDevelopmentSeed=true` **e** o ambiente é Development. Staging e produção nunca devem habilitar essa chave. Caso esteja habilitada fora de Development, a aplicação falha ao iniciar.
 
 ## SQL Server e permissões
 
@@ -59,6 +59,26 @@ dotnet ef migrations script --idempotent --context AppDbContext --project SalaGe
 `migrations list` consulta o estado registrado no banco e é somente leitura, mas requer conectividade; confira a connection string antes de executá-lo. A geração do script SQL não o aplica. Revise o SQL, migrations de origem/destino, impacto, permissões e plano de backup/recuperação com o responsável pelo banco. Só então um operador autorizado poderá aplicar o script aprovado. Não use `dotnet ef database update` como rotina da inicialização ou publicação. Registre o resultado e volte a consultar o estado aplicado.
 
 Antes de qualquer alteração, gere e verifique backup segundo [`sqlserver-backup-restore.md`](../operations/sqlserver-backup-restore.md). Um backup verificado não substitui uma restauração de ensaio isolada. Não reverta migrations automaticamente; mudanças com dados exigem plano próprio.
+
+## Instalação inicial do banco e do administrador
+
+Use o comando de instalação em um banco de aplicação já criado, com as migrations revisadas e autorização para aplicá-las. No ambiente protegido `Homologation`, siga exclusivamente os procedimentos da Etapa 6.
+
+Em desenvolvimento, configure os User Secrets indicados acima e, na raiz do projeto, execute o comando com o nome real do banco.
+
+```powershell
+dotnet run --project Backend/SalaGest.Api.csproj -- install --database NOME_DO_BANCO
+```
+
+No servidor, publique a API e o frontend. No processo de instalação, configure `ASPNETCORE_ENVIRONMENT`, `ConnectionStrings__DefaultConnection` e, para o primeiro acesso, `Seed__AdminEmail` e `Seed__AdminPassword` pelo mecanismo de segredos do host. Use uma identidade autorizada a aplicar migrations. Na pasta da API publicada, execute:
+
+```powershell
+dotnet SalaGest.Api.dll install --database NOME_DO_BANCO
+```
+
+O comando confere o nome do banco, aplica as migrations pendentes e, se não houver usuários, cria os perfis, os turnos iniciais ausentes e o primeiro administrador. A criação desses registros é atômica. Se falhar, as migrations concluídas permanecem aplicadas e o comando pode ser repetido. Em um banco com usuários, preserva as contas e senhas e sinaliza a ausência de administrador.
+
+Após a instalação, retire as credenciais iniciais do processo, inicie a API com a identidade de serviço e confira o login do administrador e os endpoints de saúde. A API só inicia em execução normal.
 
 ## Build e publicação
 

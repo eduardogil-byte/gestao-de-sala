@@ -262,6 +262,35 @@ public sealed class AuthenticationPermissionTests
             booking with { TeacherId = adminId })).StatusCode);
     }
     [Fact]
+    public async Task FirstAdminInstallationRollsBackInvalidCredentialsAndPreservesLoginOnRetry()
+    {
+        await using var host = await Host.Create(empty: true);
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        async Task<bool> Initialize()
+        {
+            using var attempt = host.App.Services.CreateScope();
+            return await DbSeed.InitializeFirstAdminAsync(attempt.ServiceProvider, config);
+        }
+        await Assert.ThrowsAsync<InstallationException>(Initialize);
+        config["Seed:AdminEmail"] = "bootstrap@example.test";
+        config["Seed:AdminPassword"] = "short";
+        await Assert.ThrowsAsync<InstallationException>(Initialize);
+        using var scope = host.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Empty(await db.Roles.ToListAsync());
+        Assert.Empty(await db.Shifts.ToListAsync());
+        Assert.Empty(await db.Users.ToListAsync());
+        config["Seed:AdminPassword"] = "SalaGest123!";
+        Assert.True(await Initialize());
+        config["Seed:AdminPassword"] = "Different123!";
+        Assert.False(await Initialize());
+        Assert.Single(await db.Users.ToListAsync());
+        Assert.Equal(3, await db.Shifts.CountAsync());
+        await host.Login("bootstrap");
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/accounts")).StatusCode);
+    }
+
+    [Fact]
     public async Task DevelopmentBootstrapCreatesAdminButNeverPromotesExistingProfessor()
     {
         await using var host = await Host.Create();
@@ -658,7 +687,7 @@ public sealed class AuthenticationPermissionTests
             var body = await response.Content.ReadFromJsonAsync<JsonElement>();
             Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.GetProperty("accessToken").GetString());
         }
-        public static async Task<Host> Create(TimeSpan? lifetime = null)
+        public static async Task<Host> Create(TimeSpan? lifetime = null, bool empty = false)
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
@@ -681,6 +710,7 @@ public sealed class AuthenticationPermissionTests
             using (var scope = app.Services.CreateScope())
             {
                 await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+                if (empty) return new Host(app, connection, failure);
                 var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
                 foreach (var role in new[] { "Admin", "Professor" }) Assert.True((await roles.CreateAsync(new IdentityRole(role))).Succeeded);
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
