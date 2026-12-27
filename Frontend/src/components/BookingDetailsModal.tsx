@@ -1,17 +1,27 @@
 import type { ReactNode } from "react";
 import { useData } from "../lib/data";
-import { currentBookingRooms } from "../lib/bookingGroups";
+import { bookingDisplayStatus, bookingLabels, currentBookingRooms } from "../lib/bookingDisplay";
 import { dateBR } from "../lib/utils";
 import type { Booking } from "../types";
 import { AuditHistory } from "./AuditHistory";
 import { Badge, Modal, Notice } from "./UI";
 
-const labels: Record<string, string> = { Pendente: "Aguardando sala", Aprovada: "Confirmada", Rejeitada: "Descartada" };
+function occurrenceLabel(item: NonNullable<Booking["occurrences"]>[number]) {
+  if (item.cancelledAtUtc) {
+    if (item.cancellationAction === "Substituida") return "Substituída";
+    if (item.cancellationAction === "Liberada") return "Liberada";
+    return "Cancelada";
+  }
+  if (item.dayStatus === "Ead") return "EAD · Sala mantida";
+  if (item.dayStatus === "NaoLetivo") return "Não letivo · Sala mantida";
+  return "Confirmada";
+}
 
 export function BookingDetailsModal({ booking, onClose, error, actions, agendaDetails }: {
   booking: Booking; onClose: () => void; error?: string; actions?: ReactNode; agendaDetails?: ReactNode;
 }) {
   const { data } = useData();
+  const status = bookingDisplayStatus(booking);
   const group = data.classes.find(item => item.id === booking.classGroupId);
   const teacher = data.teachers.find(item => item.id === booking.teacherId)?.displayName || "Instrutor não identificado";
   const initialRoom = data.rooms.find(item => item.id === booking.approvedRoomId);
@@ -25,14 +35,14 @@ export function BookingDetailsModal({ booking, onClose, error, actions, agendaDe
     <div className="space-y-5">
       {error && <Notice message={error} />}
       <div className="space-y-2">
-        <Badge status={booking.status} label={labels[booking.status]} />
+        <Badge status={status} label={bookingLabels[status]} />
         <h3 className="break-words font-semibold text-ink">{group?.code && `${group.code} · `}{group?.name || "Turma não informada"}</h3>
         {booking.curricularUnitId && <p className="break-words text-sm text-ink">{booking.curricularUnitName || "Unidade curricular registrada"}</p>}
         {booking.curricularCapabilityId != null && booking.curricularCapabilityDescription && <p className="break-words text-sm text-muted-ink">{booking.curricularCapabilityDescription}</p>}
       </div>
       <dl className="grid gap-4 rounded-panel border border-line bg-canvas p-4 text-sm sm:grid-cols-2">
         <div className="min-w-0"><dt className="text-muted-ink">Instrutor responsável</dt><dd className="break-words font-medium text-ink">{teacher}</dd></div>
-        <div className="min-w-0"><dt className="text-muted-ink">Sala atual</dt><dd className="break-words font-medium text-ink">{booking.status === "Pendente" ? "Aguardando escolha" : currentBookingRooms([booking], data.rooms)}</dd></div>
+        <div className="min-w-0"><dt className="text-muted-ink">Sala atual</dt><dd className="break-words font-medium text-ink">{booking.status === "Pendente" ? "Aguardando escolha" : currentBookingRooms(booking, data.rooms)}</dd></div>
         {booking.approvedRoomId && booking.occurrences?.some(item => item.roomId !== booking.approvedRoomId) && <div className="min-w-0"><dt className="text-muted-ink">Sala aprovada inicialmente</dt><dd className="break-words font-medium text-ink">{initialRoom?.name ?? "Sala registrada"}</dd></div>}
         <div className="min-w-0"><dt className="text-muted-ink">Período solicitado</dt><dd className="break-words font-medium text-ink">{dateBR(booking.startsAt)}{booking.repeatUntil && ` a ${dateBR(booking.repeatUntil)}`}</dd></div>
         <div><dt className="text-muted-ink">Horário</dt><dd className="font-medium text-ink">{booking.startsAt.slice(11, 16)}–{booking.endsAt.slice(11, 16)}</dd></div>
@@ -48,11 +58,11 @@ export function BookingDetailsModal({ booking, onClose, error, actions, agendaDe
         <div role="region" aria-label="Lista de salas por data" tabIndex={0}
           className="max-h-[min(20rem,45dvh)] overflow-y-auto rounded-panel border border-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">
           <table className="w-full table-fixed text-left text-sm text-ink">
-            <caption className="sr-only">Sala atual de cada data da reserva</caption>
-            <thead className="sticky top-0 z-10 bg-canvas"><tr className="border-b border-line"><th scope="col" className="w-28 p-3 sm:w-40">Data e horário</th><th scope="col" className="p-3">Sala atual</th></tr></thead>
+            <caption className="sr-only">Sala e situação de cada data da reserva</caption>
+            <thead className="sticky top-0 z-10 bg-canvas"><tr className="border-b border-line"><th scope="col" className="w-28 p-3 sm:w-40">Data e horário</th><th scope="col" className="p-3">Sala</th></tr></thead>
             <tbody className="divide-y divide-line bg-surface">{booking.occurrences.map(item => <tr key={item.id}>
               <th scope="row" className="p-3 align-top font-medium tabular-nums">{dateBR(item.startsAt)}<span className="mt-1 block text-xs font-normal text-muted-ink">{item.startsAt.slice(11, 16)}–{item.endsAt.slice(11, 16)}</span></th>
-              <td className="break-words p-3">{item.roomName}<span className="mt-1 block text-xs text-muted-ink">{item.cancelledAtUtc ? "Cancelada / liberada" : item.dayStatus === "Ead" ? "EAD · Sala mantida" : item.dayStatus === "NaoLetivo" ? "Não letivo · Sala mantida" : "Confirmada"}</span></td>
+              <td className="break-words p-3">{item.roomName}<span className="mt-1 block text-xs text-muted-ink">{occurrenceLabel(item)}</span></td>
             </tr>)}</tbody>
           </table>
         </div>

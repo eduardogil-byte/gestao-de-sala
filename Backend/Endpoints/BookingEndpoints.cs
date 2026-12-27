@@ -141,7 +141,11 @@ public static partial class ApiEndpoints
                 .Where(o => o.BookingRequestId != null && bookingIds.Contains(o.BookingRequestId.Value))
                 .OrderBy(o => o.StartsAt).ThenBy(o => o.Id)
                 .Select(o => new { o.Id, o.BookingRequestId, o.RoomId, RoomName = o.Room.Name,
-                    o.StartsAt, o.EndsAt, o.DayStatus, o.CancelledAtUtc }).ToListAsync())
+                    o.StartsAt, o.EndsAt, o.DayStatus, o.CancelledAtUtc,
+                    CancellationAction = o.CancelledAtUtc == null ? null : db.OccupationChanges
+                        .Where(c => c.RoomOccupationId == o.Id && (c.Action == "Substituida" || c.Action == "Liberada"))
+                        .OrderByDescending(c => c.ChangedAtUtc).ThenByDescending(c => c.Id)
+                        .Select(c => c.Action).FirstOrDefault() }).ToListAsync())
                 .ToLookup(o => o.BookingRequestId!.Value);
             return Results.Ok(bookings.Select(b => new
             {

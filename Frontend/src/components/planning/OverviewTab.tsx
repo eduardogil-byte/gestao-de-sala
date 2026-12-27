@@ -2,7 +2,8 @@
 import { BookOpen, CalendarDays, CircleAlert, Clock3 } from "lucide-react";
 import { useData } from "../../lib/data";
 import type { AgendaOccupation, ScheduleDetails, Semester } from "../../types";
-import { bookingStatus, formatNumber, isEad, proposalStatus, semesterBookings, type PlanningTab } from "./data";
+import { bookingDisplayStatus } from "../../lib/bookingDisplay";
+import { formatNumber, isEad, proposalStatus, semesterBookings, type PlanningTab } from "./data";
 import { PlanningReservationTable, type ReservationRow } from "./PlanningReservationTable";
 import { bookingRow } from "./ReservationsTab";
 
@@ -15,7 +16,7 @@ export function OverviewTab({ semester, occupations, agendaReady, grade, proposa
   const { data } = useData();
   const classes = data.classes.filter((item) => item.semesterId === semester.id);
   const bookings = semesterBookings(data.bookings, semester);
-  const confirmed = bookings.filter((item) => item.status === "Aprovada");
+  const confirmed = bookings.filter((item) => bookingDisplayStatus(item) === "Aprovada");
   const reserved = occupations.filter((item) => item.bookingRequestId != null);
   const attention = issueCount + bookings.filter((item) => item.status === "Pendente").length + proposals.filter((item) => item.status === "Enviada").length;
   const hoursOf = (rows: AgendaOccupation[]) => rows.reduce<number | null>((total, item) => {

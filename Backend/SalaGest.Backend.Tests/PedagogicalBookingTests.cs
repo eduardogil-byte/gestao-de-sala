@@ -78,9 +78,17 @@ public sealed class PedagogicalBookingTests
         var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetInt32();
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var previous = new BookingRequest
+        {
+            TeacherId = "teacher", ClassGroupId = host.ClassId, StartsAt = request.StartsAt, EndsAt = request.EndsAt,
+            Status = BookingStatus.Aprovada, Students = request.Students, Reason = "Aula",
+            ApprovedRoomId = await db.Rooms.Where(r => r.Name == "B").Select(r => r.Id).SingleAsync()
+        };
+        db.Bookings.Add(previous);
+        await db.SaveChangesAsync();
         var original = new RoomOccupation
         {
-            RoomId = await db.Rooms.Where(r => r.Name == "B").Select(r => r.Id).SingleAsync(),
+            BookingRequestId = previous.Id, RoomId = previous.ApprovedRoomId.Value,
             TeacherId = "teacher", ClassGroupId = host.ClassId, Kind = OccupationKind.Avulsa,
             StartsAt = request.StartsAt, EndsAt = request.EndsAt
         };
@@ -112,7 +120,15 @@ public sealed class PedagogicalBookingTests
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync($"{path}/confirm", change)).StatusCode);
         Assert.NotNull((await db.Occupations.AsNoTracking().SingleAsync(o => o.Id == original.Id)).CancelledAtUtc);
-        Assert.Equal(target, (await db.Occupations.SingleAsync(o => o.BookingRequestId == id && o.CancelledAtUtc == null)).RoomId);
+        var active = await db.Occupations.SingleAsync(o => o.BookingRequestId == id && o.CancelledAtUtc == null);
+        Assert.Equal(target, active.RoomId);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsJsonAsync(
+            $"/api/occupations/{active.Id}/release", new ReleaseOccupation(true))).StatusCode);
+        var bookings = await host.Client.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/api/bookings");
+        var actions = bookings!.ToDictionary(b => b.GetProperty("id").GetInt32(),
+            b => b.GetProperty("occurrences")[0].GetProperty("cancellationAction").GetString());
+        Assert.Equal("Substituida", actions[previous.Id]);
+        Assert.Equal("Liberada", actions[id]);
     }
 
     [Fact]

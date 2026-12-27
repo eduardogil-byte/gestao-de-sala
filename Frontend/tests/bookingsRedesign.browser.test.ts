@@ -55,7 +55,8 @@ test("reservas mostram salas atuais por data e detalhes de transferências novas
       await evaluate("document.getElementById('booking-9').closest('article').click()");
       await waitFor("!!document.querySelector('[aria-label=\"Salas por data\"] table')");
       assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Salas por data\"] tbody tr').length"),3);
-      assert.equal(await evaluate("document.querySelector('[aria-label=\"Salas por data\"]').innerText.includes('Cancelada / liberada')"),true);
+      assert.equal(await evaluate("document.querySelector('[aria-label=\"Salas por data\"] tbody tr:last-child td span').textContent"),'Cancelada');
+      assert.equal(await evaluate("document.querySelector('[role=dialog] .pill').textContent"),'Confirmada');
       await evaluate("document.querySelector('[aria-label=\"Histórico da reserva\"]').open = true");
       await waitFor("document.querySelector('[aria-label=\"Histórico da reserva\"]').innerText.includes('Registro antigo preservado')");
       assert.equal(await evaluate("document.querySelector('[aria-label=\"Histórico da reserva\"]').innerText.includes('Sala original → Sala transferida; Avisos aceitos: Capacidade de alunos insuficiente')"),true);
@@ -649,31 +650,44 @@ test("reservas: lista somente o semestre selecionado pela data da reserva", opti
   } finally {await close();}
 });
 
-test("reservas: agrupa datas iguais em um cartão e mantém ações individuais", options, async () => {
+test("reservas: cada cartão abre sua reserva e separa as datas substituídas e liberadas", options, async () => {
   const browser = await openAdminFixture('adminIntegrations');
-  const {evaluate,waitFor,close} = browser;
-  const base = {reason:"Aula",status:"Pendente",teacherId:"t0",classGroupId:null,students:10,recurrence:"Nenhuma",softwareIds:[]};
-  const on = (id:number, day:string) => ({...base,id,startsAt:`${day}T08:00:00`,endsAt:`${day}T12:00:00`});
-  const dateList = "document.querySelector('ul[aria-label=\"Datas solicitadas\"]').closest('details')";
+  const {evaluate, waitFor, close} = browser;
+  const base = {reason:"Aula", status:"Aprovada", teacherId:"t0", classGroupId:20, curricularUnitId:40,
+    curricularUnitName:"Instalações Elétricas", students:30, recurrence:"Nenhuma", softwareIds:[], approvedRoomId:10,
+    startsAt:"2027-02-04T08:00:00", endsAt:"2027-02-04T12:00:00"};
+  const day = (id:number, date:string, cancellationAction:string | null) => ({
+    id, roomId:10, roomName:"Laboratório B", startsAt:date+"T08:00:00", endsAt:date+"T12:00:00",
+    dayStatus:"Letivo", cancelledAtUtc:cancellationAction ? "2027-02-01T10:00:00Z" : null, cancellationAction,
+  });
+  const filter = (label:string) => evaluate(`[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.textContent.startsWith('${label}')).click()`);
   try {
-    await evaluate(`adminTest.reset('bookings','Admin',${JSON.stringify({"/api/bookings":[
-      on(1,'2027-03-01'),on(2,'2027-03-10'),{...on(3,'2027-03-15'),recurrence:"Semanal",weekdaysMask:2,repeatUntil:"2027-03-22"},
-      {...on(4,'2027-03-17'),status:"Aprovada",approvedRoomId:10}]})})`);
-    await waitFor("!!document.querySelector('ul[aria-label=\"Datas solicitadas\"]')");
-    assert.deepEqual(await evaluate("[...document.querySelectorAll('ul[aria-label=\"Datas solicitadas\"] li')].map(e=>e.textContent)"),
-      ['Seg, 01/03/2027','Qua, 10/03/2027','Seg, 15/03/2027','Seg, 22/03/2027']);
-    assert.equal(await evaluate("document.querySelectorAll('ul[aria-label=\"Datas solicitadas\"]').length"),1);
-    assert.equal(await evaluate("document.querySelectorAll('article').length"),1);
-    assert.equal(await evaluate(`${dateList}.open`),false);
-    await captureViews(browser,'Admin-group-closed');
-    await evaluate(`${dateList}.querySelector('summary').click()`);
-    assert.equal(await evaluate(`${dateList}.open`),true);
-    assert.equal(await evaluate("document.querySelectorAll('article').length"),1);
-    await captureViews(browser,'Admin-group-dates');
-    await evaluate("document.querySelector('#booking-2 button').click()");
-    await waitFor("document.querySelector('[role=dialog] h2')?.textContent==='Detalhes da reserva #2'");
-    assert.deepEqual(await evaluate("[...document.querySelectorAll('[role=dialog] button')].map(b=>b.textContent.trim()).filter(t=>['Descartar','Editar','Escolher sala'].includes(t))"),
-      ['Descartar','Editar','Escolher sala']);
-    assert.equal(await evaluate("adminTest.calls.some(r=>r.method!=='GET')"),false);
+    for (const role of ["Admin", "Professor"]) {
+      await evaluate(setup(role, {
+        "/api/semesters":[{id:1, name:"2027/01", startDate:"2027-02-01", endDate:"2027-06-30"}],
+        "/api/bookings":[
+          {...base, id:2, weekdaysMask:0, occurrences:[day(6,"2027-02-04",null)]},
+          {...base, id:1, weekdaysMask:48, repeatUntil:"2027-02-05", occurrences:[
+            day(4,"2027-02-04","Substituida"), day(5,"2027-02-05","Liberada")]},
+        ],
+        "/api/audit/Booking/1":[], "/api/audit/Booking/2":[],
+      }));
+      await waitFor("!!document.getElementById('booking-1') && !!document.getElementById('booking-2')");
+      assert.equal(await evaluate("document.querySelectorAll('article').length"),2);
+      await filter("Confirmadas");
+      await waitFor("!document.getElementById('booking-1')");
+      assert.match(await evaluate<string>("document.querySelector('article').innerText"), /Confirmada[\s\S]*04\/02\/2027[\s\S]*Laboratório B/);
+      await evaluate("document.querySelector('article').click()");
+      await waitFor("document.querySelector('[role=dialog] h2')?.textContent==='Detalhes da reserva #2'");
+      await evaluate("document.querySelector('button[aria-label=Fechar]').click()");
+      await filter("Canceladas");
+      await waitFor("!!document.getElementById('booking-1') && !document.getElementById('booking-2')");
+      assert.match(await evaluate<string>("document.querySelector('article').innerText"), /Cancelada[\s\S]*04\/02\/2027 a 05\/02\/2027/);
+      await evaluate("document.querySelector('article').click()");
+      await waitFor("document.querySelector('[role=dialog] h2')?.textContent==='Detalhes da reserva #1'");
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('[aria-label=\"Salas por data\"] tbody td span')].map(e=>e.textContent)"),
+        ["Substituída", "Liberada"]);
+      await evaluate("document.querySelector('button[aria-label=Fechar]').click()");
+    }
   } finally {await close();}
 });

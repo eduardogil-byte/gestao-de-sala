@@ -154,7 +154,7 @@ export function Badge({ status, label }: { status: string; label?: string }) {
   const positive = ["Aprovada", "Aprovado", "Publicada", "Ativa"].includes(
     status,
   );
-  const negative = ["Rejeitada", "Rejeitado", "Inativa"].includes(status);
+  const negative = ["Rejeitada", "Rejeitado", "Inativa", "Cancelada"].includes(status);
   return (
     <span
       className={`pill ${positive ? "bg-emerald-950 text-emerald-200" : negative ? "bg-rose-950 text-rose-200" : "bg-amber-950 text-amber-200"}`}

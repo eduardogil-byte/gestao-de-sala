@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
-import { currentBookingRooms } from "../../lib/bookingGroups";
+import { bookingDisplayStatus, currentBookingRooms } from "../../lib/bookingDisplay";
 import { useData } from "../../lib/data";
 import type { AgendaOccupation, Booking, Semester, User } from "../../types";
 import { BookingDetailsModal } from "../BookingDetailsModal";
@@ -24,8 +24,8 @@ export function bookingRow(data: AppData, booking: Booking, occupations: AgendaO
     group: `${groupName}${own.length > 1 ? ` · ${own.length} datas` : ""}`,
     unit: booking.curricularUnitName ?? "UC não informada",
     modality: own.some(isEad) || booking.recurringEadWeekday != null ? "Presencial com dia EAD" : "Presencial",
-    room: booking.status === "Pendente" ? "Aguardando escolha" : currentBookingRooms([booking], data.rooms),
-    shift: shiftOf(data, booking)?.name ?? booking.startsAt.slice(11, 16), status: bookingStatus(booking.status),
+    room: booking.status === "Pendente" ? "Aguardando escolha" : currentBookingRooms(booking, data.rooms),
+    shift: shiftOf(data, booking)?.name ?? booking.startsAt.slice(11, 16), status: bookingStatus(bookingDisplayStatus(booking)),
   };
 }
 
@@ -42,7 +42,7 @@ export function ReservationsTab({ semester, user, occupations, loading, onOpenBo
   const visible = all.map(booking => ({ booking, row: bookingRow(data, booking, occupations) })).filter(({ booking, row }) =>
     (!filters.classId || String(booking.classGroupId) === filters.classId) &&
     (!filters.teacherId || booking.teacherId === filters.teacherId) &&
-    (!filters.status || booking.status === filters.status) &&
+    (!filters.status || bookingDisplayStatus(booking) === filters.status) &&
     (!filters.modality || (filters.modality === "ead") === (row.modality !== "Presencial")));
   const selected = all.find(item => item.id === selectedId);
   const selectedOccurrences = selected ? occupations.filter(item => item.bookingRequestId === selected.id) : [];
@@ -66,7 +66,7 @@ export function ReservationsTab({ semester, user, occupations, loading, onOpenBo
     children: <>
       {admin && select("Instrutor", "teacherId", "Todos", data.teachers.map(item => [item.id, item.displayName]))}
       {select("Turma", "classId", "Todas", data.classes.filter(item => item.semesterId === semester.id).map(item => [String(item.id), item.code || item.name]))}
-      {select("Situação", "status", "Todas", ["Pendente", "Aprovada", "Rejeitada"].map(item => [item, bookingStatus(item).label]))}
+      {select("Situação", "status", "Todas", ["Pendente", "Aprovada", "Rejeitada", "Cancelada"].map(item => [item, bookingStatus(item).label]))}
       {select("Modalidade", "modality", "Todas", [["presencial", "Presencial"], ["ead", "Com dia EAD"]])}
     </>,
   });

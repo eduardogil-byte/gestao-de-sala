@@ -5,6 +5,7 @@ import { useData } from "../../lib/data";
 import { agendaErrorMessage, loadSemesterAgenda } from "../../lib/instructorAgenda";
 import { nextDate, resultMessage } from "../../lib/utils";
 import type { AgendaOccupation, Booking, ScheduleDetails, Semester, User } from "../../types";
+import { bookingLabels } from "../../lib/bookingDisplay";
 
 export type PlanningTab = "overview" | "reservations" | "grade";
 export type PlanningTarget = "academic" | "teachers" | "rooms" | "pedagogical-catalog" | "bookings";
@@ -15,8 +16,8 @@ export const weekdayShort = (date: string) => ["Dom", "Seg", "Ter", "Qua", "Qui"
 export const mondayOf = (date: string) => nextDate(date, -((new Date(`${date}T12:00:00`).getDay() + 6) % 7));
 export const formatNumber = (value: number) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value);
 
-export const bookingStatus = (status: string) => status === "Aprovada" ? { label: "Confirmada", tone: "is-confirmed" }
-  : status === "Pendente" ? { label: "Aguardando sala", tone: "is-pending" } : { label: "Descartada", tone: "is-warning" };
+export const bookingStatus = (status: string) => ({ label: bookingLabels[status],
+  tone: status === "Aprovada" ? "is-confirmed" : status === "Pendente" ? "is-pending" : "is-warning" });
 export const proposalStatus = (status: string) => ({ label: status,
   tone: status === "Aprovada" || status === "Publicada" ? "is-confirmed" : status === "Rejeitada" ? "is-warning" : "is-pending" });
 export const isEad = (item: AgendaOccupation) => item.dayStatus === "Ead" || item.calendarKind === "Ead";
