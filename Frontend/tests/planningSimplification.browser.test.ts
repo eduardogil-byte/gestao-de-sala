@@ -5,6 +5,53 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromePath, openAdminFixture } from "./helpers/browser.ts";
 
+test("publicação agrupa datas por par de propostas e preserva a seleção ao consultar uma capacidade", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, command, close } = await openAdminFixture();
+  const reply = async (path: string, body: unknown) => {
+    await waitFor(`adminTest.pending.some(r => r.path === ${JSON.stringify(path)})`);
+    await evaluate(`adminTest.reply(${JSON.stringify(path)}, ${JSON.stringify(body)})`);
+  };
+  const first = { id: 10, assignmentId: 30, teacherId: "t0", classGroupId: 20, curricularUnitId: 40,
+    capabilityName: "Interpretar circuitos", roomId: 10, roomName: "Laboratório B", shiftId: 1, shiftName: "Manhã",
+    startDate: "2027-02-01", endDate: "2027-02-08", status: "Aprovada" };
+  const second = { ...first, id: 11, teacherId: "t1", capabilityName: "Executar instalações", roomId: 12, roomName: "Laboratório A" };
+  const path = "/api/semester-plans/1/publish-preview";
+  const section = "document.querySelector('[aria-label=\"Bloqueios\"]')";
+  try {
+    await reply('/api/semester-plans?semesterId=1', [{ id: 1 }]);
+    await reply('/api/semester-plans/1', { id: 1, semesterId: 1, revision: 1, published: false, proposals: [first, second] });
+    await reply('/api/semester-plans/1/history', []);
+    await waitFor("[...document.querySelectorAll('button')].some(b => b.textContent === 'Conferir publicação' && !b.disabled)");
+    await evaluate("adminTest.click('Conferir publicação')");
+    const preview = { allowed: false, revision: 1, proposalCount: 2, approved: 2, toCreate: 7, existing: 0,
+      blocks: ["Conflito entre propostas do planejamento"], warnings: [], checks: [], signature: "atual" };
+    await reply(path, { ...preview, blockDetails: ["01", "02", "03"].map(day =>
+      ({ proposalId: 11, otherProposalId: 10, kind: "class", date: `2027-02-${day}` })) });
+    await waitFor(`!!${section}?.querySelector('article')`);
+    assert.equal(await evaluate(`${section}.querySelectorAll('article').length`), 1);
+    const content = await evaluate<string>(`${section}.innerText`);
+    assert.match(content, /A turma Turma sintética tem duas aulas no mesmo horário/);
+    assert.match(content, /01, 02 e 03\/02\/2027 · 08h00–12h00/);
+    assert.match(content, /Interpretar circuitos/);
+    assert.match(content, /Executar instalações/);
+    for (const width of [375, 1280]) for (const theme of ["light", "dark"]) {
+      await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 375 });
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      assert.equal(await evaluate(`${section}.scrollWidth <= ${section}.clientWidth + 1`), true);
+    }
+    await evaluate(`${section}.querySelector('button').click()`);
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 2");
+    assert.equal(await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('h2').textContent"), first.capabilityName);
+    await evaluate("[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('button[aria-label=Fechar]').click()");
+    await waitFor("document.querySelectorAll('[role=dialog]').length === 1");
+    assert.equal(await evaluate("document.querySelectorAll('.planning-publication-preview input:checked').length"), 2);
+    await evaluate("document.querySelector('.planning-publication-preview input').click()");
+    await reply(path, { ...preview, approved: 1, blocks: [], allowed: true, blockDetails: [] });
+    await waitFor(`!${section}`);
+    assert.equal(await evaluate("adminTest.calls.some(r => r.path.endsWith('/publish'))"), false);
+  } finally { await close(); }
+});
+
 test("planejamento reúne revisão e publicação sem agenda duplicada", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture();
   const captures = await mkdtemp(join(tmpdir(), "salagest-planning-simple-"));

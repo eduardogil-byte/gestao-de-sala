@@ -7,6 +7,7 @@ import { dateLabel, formatNumber, useSemesterAgenda, type PlanningTarget } from 
 import { ReservationsTab } from "../components/planning/ReservationsTab";
 import { usePlanningFilters } from "../components/planning/usePlanningFilters";
 import { PlanningMessages } from "../components/planning/PlanningMessages";
+import { PublicationBlocks, type PublicationBlock } from "../components/planning/PublicationBlocks";
 import { PlanningRoomDetails, type PlanningRoom, type PlanningRoomInventory } from "../components/planning/PlanningRoomPicker";
 import { PlanningComposer, ProposalRejectionReason, type PersonalPlanningDraft, type PlanningCloseGuard, type PlanningEdit } from "../components/planning/PlanningComposer";
 import { Badge, Field, Modal, SearchableSelect, Title, useConfirmation } from "../components/UI";
@@ -14,7 +15,7 @@ import type { Semester, User } from "../types";
 import "../components/planning/origin.css";
 import "../components/planning/planning.css";
 
-type Proposal = Pick<PlanningEdit, "students" | "needsStudentComputers" | "studentsPerComputer" | "minTier" | "minRamGb" | "softwareIds" | "requirementOverrides"> & {
+export type Proposal = Pick<PlanningEdit, "students" | "needsStudentComputers" | "studentsPerComputer" | "minTier" | "minRamGb" | "softwareIds" | "requirementOverrides"> & {
   id: number; assignmentId: number; teacherId: string; classGroupId: number;
   curricularUnitId: number | null; curricularCapabilityId: number | null;
   roomId: number | null; roomName: string; shiftId: number; shiftName: string;
@@ -36,7 +37,7 @@ type PublicationTechnicalWarning = { proposalId: number; reasons: string[] };
 type Preview = { allowed: boolean; revision: number; proposalCount: number; approved: number;
   toCreate: number; existing: number; blocks: string[]; warnings: string[]; checks: Check[]; signature: string;
   onlineMeetings?: number; technicalReasons?: string[]; workloadWarnings?: PublicationWorkload[];
-  technicalWarnings?: PublicationTechnicalWarning[] };
+  technicalWarnings?: PublicationTechnicalWarning[]; blockDetails?: PublicationBlock[] };
 type History = { id: number; action: string; actorId: string; createdAtUtc: string;
   actorName: string; reason: string | null; entityType: string; entityId: string; afterJson: string | null };
 const statusLabel: Record<string, string> = {
@@ -769,9 +770,10 @@ function SemesterPlan({ semester, user, reloadAgenda, onOpen, semesterSelector, 
         <p><span className={`planning-reference-status ${preview.allowed ? "is-confirmed" : "is-warning"}`}>{preview.allowed ? "Pronto para publicar" : "Publicação bloqueada"}</span></p>
         {preview.blocks.length > 0 && <section aria-label="Bloqueios" className="space-y-2">
           <h3 className="text-sm font-semibold text-ink">Bloqueios</h3>
-          <div className="course-error" role="alert"><PlanningMessages messages={preview.blocks.map(block =>
+          {preview.blockDetails?.length ? <PublicationBlocks blocks={preview.blockDetails} proposals={approvedProposals}
+            renderTitle={publicationTitle} unitName={unitName} /> : <div className="course-error" role="alert"><PlanningMessages messages={preview.blocks.map(block =>
             block.replace(/^Proposta (\d+)/, (_, id) => capabilityTitle(proposals.find(item => item.id === Number(id))))
-          )} /></div>
+          )} /></div>}
         </section>}
         {(pending > 0 || (preview.workloadWarnings?.length ?? preview.warnings.length) > 0 || !!preview.technicalReasons?.length) &&
           <details open className="group rounded-panel border border-line bg-surface px-4">

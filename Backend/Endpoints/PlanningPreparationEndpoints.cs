@@ -256,7 +256,7 @@ public static partial class ApiEndpoints
             : null;
 
     private static async Task<PreparationResult> PreparePlanning(AppDbContext db, SemesterPlan plan,
-        PlanningPreparation input, bool rooms)
+        PlanningPreparation input, bool rooms, PlanProposal? reviewing = null, List<PublicationBlock>? publicationBlocks = null)
     {
         var blocks = new List<string>(); var warnings = new List<string>(); var lines = new List<PreparedLine>();
         var assignment = await db.Assignments.AsNoTracking().Include(a => a.ClassGroup).Include(a => a.Software)
@@ -283,6 +283,8 @@ public static partial class ApiEndpoints
             o.ClassGroupId == assignment.ClassGroupId && o.CurricularUnitId == assignment.CurricularUnitId);
         var ead = offer?.DeliveryMode == UnitDeliveryMode.Ead;
         var flexible = ead && offer?.EadScheduleMode == EadScheduleMode.SemHorarioFixo;
+        if (reviewing != null && (reviewing.IsEad != ead || reviewing.FlexibleEad != flexible))
+            publicationBlocks?.Add(new(reviewing.Id, ead && !reviewing.IsEad ? "toEad" : "modality"));
         var capabilities = await db.CurricularCapabilities.AsNoTracking().Where(c => c.CurricularUnitId == assignment.CurricularUnitId).ToListAsync();
         if (input.Lines.Any(l => l is null) || input.Lines.Select(l => l.CapabilityId).Distinct().Count() != input.Lines.Count || input.Lines.Any(l =>
             l.CapabilityId == 0 || (l.CapabilityId > 0
@@ -327,7 +329,7 @@ public static partial class ApiEndpoints
         var calendar = AcademicCalendarRules.Preview(plan.Semester, input.StartDate, plan.Semester.EndDate,
             62, assignment.ClassGroup, events, exceptions).Dates;
         var dates = calendar.Where(d => ead ? d.Kind is AcademicDayKind.Ead or AcademicDayKind.Presential : d.CountsAsPresential).Select(d => d.Date).ToList();
-        var conflicts = flexible ? new Dictionary<DateOnly, string>() : await ReservationRules.AssignmentConflictsAsync(db,
+        var conflicts = flexible ? new Dictionary<DateOnly, ReservationRules.AssignmentConflict>() : await ReservationRules.AssignmentConflictDetailsAsync(db,
             assignment.TeacherId, assignment.ClassGroupId, input.StartDate, plan.Semester.EndDate, shift.StartsAt, shift.EndsAt);
         var manuallySelectedDates = input.Lines.SelectMany(line => line.Dates ?? [])
             .GroupBy(date => date).ToDictionary(group => group.Key, group => group.Count());
@@ -339,9 +341,17 @@ public static partial class ApiEndpoints
             var needed = flexible ? 0 : (int)decimal.Ceiling(line.Hours / shift.PedagogicalHours.Value);
             var mask = line.WeekdaysMask ?? input.WeekdaysMask;
             var selected = line.Dates?.Order().ToList();
+            if (reviewing != null && selected != null && selected.Count != needed)
+                publicationBlocks?.Add(new(reviewing.Id, "duration"));
             if (selected is not null && selected.Any(conflicts.ContainsKey))
             {
-                blocks.AddRange(selected.Where(conflicts.ContainsKey).Select(date => $"{date:dd/MM}: {conflicts[date]}"));
+                foreach (var date in selected.Where(conflicts.ContainsKey))
+                {
+                    var conflict = conflicts[date];
+                    blocks.Add($"{date:dd/MM}: {conflict.Message}");
+                    if (reviewing != null) publicationBlocks?.Add(new(reviewing.Id, conflict.Kind, date,
+                        TeacherId: conflict.TeacherId, ClassGroupId: conflict.ClassId, UnitName: conflict.UnitName, RoomId: conflict.RoomId));
+                }
                 continue;
             }
             if (selected is not null && selected.Count != needed)
@@ -352,6 +362,9 @@ public static partial class ApiEndpoints
             if (selected is not null && selected.Any(date => date < first ||
                 !dates.Contains(date) || (mask & (1 << (int)date.DayOfWeek)) == 0))
             {
+                if (reviewing != null && publicationBlocks != null)
+                    foreach (var date in selected.Where(date => !dates.Contains(date)))
+                        publicationBlocks.Add(new(reviewing.Id, "calendar", date));
                 blocks.Add($"{description}: escolha datas letivas a partir de {first:dd/MM}, nos dias permitidos.");
                 continue;
             }
@@ -514,10 +527,11 @@ public static partial class ApiEndpoints
             unitResources: requested, additional: need, additionalSoftwareNames: software, requireConfiguredCriteria: false);
     }
 
-    private static async Task<string?> SavedProposalError(AppDbContext db, SemesterPlan plan, PlanProposal proposal, ClaimsPrincipal current)
+    private static async Task<string?> SavedProposalError(AppDbContext db, SemesterPlan plan, PlanProposal proposal,
+        ClaimsPrincipal current, List<PublicationBlock>? publicationBlocks = null)
     {
         if (proposal.WorkloadHours is null) return await ProposalInputError(db, plan, new ProposalInput(proposal.AssignmentId,
-            proposal.CurricularCapabilityId, proposal.RoomId ?? 0, proposal.ShiftId, proposal.StartDate, proposal.EndDate), current);
+            proposal.CurricularCapabilityId, proposal.RoomId ?? 0, proposal.ShiftId, proposal.StartDate, proposal.EndDate), current, publicationBlocks, proposal.Id);
         var resources = await db.Set<PlanProposalResource>().AsNoTracking().Where(r => r.PlanProposalId == proposal.Id).ToListAsync();
         var softwareIds = await db.Set<PlanProposalSoftware>().AsNoTracking().Where(s => s.PlanProposalId == proposal.Id)
             .Select(s => s.SoftwareId).ToListAsync();
@@ -528,17 +542,33 @@ public static partial class ApiEndpoints
                 UseResourceOverrides: proposal.UseResourceOverrides, LocalCapabilityDescription: proposal.LocalCapabilityDescription,
                 Dates: meetings.Count > 0 && !proposal.FlexibleEad ? meetings.Where(m => m.Date != null).Select(m => m.Date!.Value).ToList() : null,
                 StudentsPerComputer: proposal.StudentsPerComputer, MinTier: proposal.MinTier, MinRamGb: proposal.MinRamGb,
-                SoftwareIds: softwareIds, RequirementOverrides: proposal.RequirementOverrides)], proposal.Id, Students: proposal.PlannedStudents), false);
+                SoftwareIds: softwareIds, RequirementOverrides: proposal.RequirementOverrides)], proposal.Id, Students: proposal.PlannedStudents),
+            false, proposal, publicationBlocks);
         if (prepared.Shift is not null && prepared.Shift.Id != proposal.ShiftId)
+        {
+            publicationBlocks?.Clear();
+            publicationBlocks?.Add(new(proposal.Id, "shift", Message: prepared.Shift.Name));
             return "O turno da proposta difere do turno atual da turma. Refaça a proposta no turno da turma.";
+        }
+        if (prepared.Assignment?.EndedAtUtc != null)
+            publicationBlocks?.Add(new(proposal.Id, "assignment"));
         if (prepared.Blocks.Count > 0) return string.Join("\n", prepared.Blocks.Distinct());
         var line = prepared.Lines.Single();
         if (meetings.Count > 0 && !proposal.FlexibleEad && !line.Dates.Select(d => (Date: (DateOnly?)d.Date, d.Hours))
             .SequenceEqual(meetings.Select(m => (m.Date, m.Hours))))
+        {
+            publicationBlocks?.Add(new(proposal.Id, "duration"));
             return "As horas por encontro mudaram. Refaça a proposta antes de enviar.";
+        }
         if (line.IsEad != proposal.IsEad || line.FlexibleEad != proposal.FlexibleEad)
+        {
             return "A modalidade mudou. Refaça a proposta antes de enviar.";
-        if (line.EndDate != proposal.EndDate) return "O calendário mudou e alterou o término. Refaça a proposta.";
+        }
+        if (line.EndDate != proposal.EndDate)
+        {
+            publicationBlocks?.Add(new(proposal.Id, "calendar"));
+            return "O calendário mudou e alterou o término. Refaça a proposta.";
+        }
         return null;
     }
 }

@@ -275,6 +275,10 @@ public sealed class SemesterPlanningTests
         var occupation = Assert.Single(await db.Occupations.AsNoTracking().ToListAsync());
         Assert.Null(occupation.PlanProposalId);
         Assert.Equal(booking.Id, occupation.BookingRequestId);
+        var conflict = (await host.Preview(planId)).GetProperty("blockDetails")[0];
+        Assert.Equal("booking", conflict.GetProperty("kind").GetString());
+        Assert.Equal("other", conflict.GetProperty("teacherId").GetString());
+        Assert.Equal("2027-03-01", conflict.GetProperty("date").GetString());
         Assert.False((await db.SemesterPlans.AsNoTracking().SingleAsync()).Published);
         Assert.False(await db.Notifications.AnyAsync(n => n.RelatedType == "SemesterPlan"));
     }
@@ -368,6 +372,7 @@ public sealed class SemesterPlanningTests
         var calendar = await host.Preview(planId);
         Assert.False(calendar.GetProperty("allowed").GetBoolean());
         Assert.Contains("calendário", calendar.GetProperty("blocks").ToString());
+        Assert.Equal("calendar", calendar.GetProperty("blockDetails")[0].GetProperty("kind").GetString());
         db.AcademicCalendarEvents.RemoveRange(db.AcademicCalendarEvents);
         var room = await db.Rooms.SingleAsync(); room.Seats = 5;
         await db.SaveChangesAsync();
@@ -381,6 +386,7 @@ public sealed class SemesterPlanningTests
         var ended = await host.Preview(planId);
         Assert.False(ended.GetProperty("allowed").GetBoolean());
         Assert.Contains("Atribuição", ended.GetProperty("blocks").ToString());
+        Assert.Equal("assignment", ended.GetProperty("blockDetails")[0].GetProperty("kind").GetString());
         Assert.Empty(await db.Occupations.ToListAsync());
     }
 
@@ -397,6 +403,11 @@ public sealed class SemesterPlanningTests
         var preview = await host.Preview(planId);
         Assert.False(preview.GetProperty("allowed").GetBoolean());
         Assert.Contains("Conflito entre propostas", preview.GetProperty("blocks").ToString());
+        var detail = preview.GetProperty("blockDetails")[0];
+        Assert.Equal("class", detail.GetProperty("kind").GetString());
+        Assert.Equal(second, detail.GetProperty("proposalId").GetInt32());
+        Assert.NotEqual(second, detail.GetProperty("otherProposalId").GetInt32());
+        Assert.Equal("2027-03-01", detail.GetProperty("date").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(planId, preview)).StatusCode);
         using var scope = host.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -767,7 +778,11 @@ public sealed class SemesterPlanningTests
         db.AcademicCalendarEvents.Add(new AcademicCalendarEvent { SemesterId = host.SemesterId,
             StartDate = new(2027, 3, 3), EndDate = new(2027, 3, 3), Kind = AcademicDayKind.Holiday, Description = "Novo feriado" });
         await db.SaveChangesAsync();
-        Assert.False((await host.Preview(plan)).GetProperty("allowed").GetBoolean());
+        var changed = await host.Preview(plan);
+        Assert.False(changed.GetProperty("allowed").GetBoolean());
+        var block = changed.GetProperty("blockDetails")[0];
+        Assert.Equal("calendar", block.GetProperty("kind").GetString());
+        Assert.Equal("2027-03-03", block.GetProperty("date").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await host.Publish(plan, before)).StatusCode);
         Assert.Empty(await db.Occupations.ToListAsync());
         Assert.Equal(meetingsBefore, await db.Set<PlanProposalMeeting>().OrderBy(m => m.Id).Select(m => new { m.Id, m.Date, m.Hours }).ToArrayAsync());

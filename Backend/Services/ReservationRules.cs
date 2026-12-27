@@ -11,7 +11,15 @@ public static class ReservationRules
         requestedClass.HasValue && classId == requestedClass && teacherId == requestedTeacher &&
         kind != OccupationKind.Bloqueio && start == requestedStart && end == requestedEnd;
 
+    internal sealed record AssignmentConflict(string Message, string Kind, string? TeacherId, int? ClassId,
+        string? UnitName = null, int? RoomId = null);
+
     public static async Task<IReadOnlyDictionary<DateOnly, string>> AssignmentConflictsAsync(AppDbContext db,
+        string teacherId, int classId, DateOnly from, DateOnly to, TimeOnly startsAt, TimeOnly endsAt) =>
+        (await AssignmentConflictDetailsAsync(db, teacherId, classId, from, to, startsAt, endsAt))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Message);
+
+    internal static async Task<IReadOnlyDictionary<DateOnly, AssignmentConflict>> AssignmentConflictDetailsAsync(AppDbContext db,
         string teacherId, int classId, DateOnly from, DateOnly to, TimeOnly startsAt, TimeOnly endsAt)
     {
         if (from > to || to.DayNumber - from.DayNumber > 370 || endsAt <= startsAt)
@@ -22,13 +30,14 @@ public static class ReservationRules
                 (o.TeacherId == teacherId || o.ClassGroupId == classId || db.Loans.Any(l =>
                     l.RoomOccupationId == o.Id && l.Status == LoanStatus.Aprovado &&
                     (l.BorrowerId == teacherId || l.BookingRequest.ClassGroupId == classId))))
-            .Select(o => new { o.Id, o.StartsAt, o.EndsAt, o.TeacherId, o.ClassGroupId }).ToListAsync();
+            .Select(o => new { o.Id, o.StartsAt, o.EndsAt, o.TeacherId, o.ClassGroupId, o.RoomId, o.BookingRequestId }).ToListAsync();
         var ids = occupations.Select(o => o.Id).ToArray();
         var loans = await db.Loans.AsNoTracking().Where(l => l.Status == LoanStatus.Aprovado && ids.Contains(l.RoomOccupationId))
             .Select(l => new { l.RoomOccupationId, l.BorrowerId, l.BookingRequest.ClassGroupId }).ToListAsync();
         var effective = occupations.Select(o => {
             var loan = loans.FirstOrDefault(l => l.RoomOccupationId == o.Id);
-            return new { o.StartsAt, o.EndsAt, TeacherId = loan?.BorrowerId ?? o.TeacherId,
+            return new { o.StartsAt, o.EndsAt, o.RoomId, IsBooking = o.BookingRequestId != null || loan != null,
+                TeacherId = loan?.BorrowerId ?? o.TeacherId,
                 ClassGroupId = loan is null ? o.ClassGroupId : loan.ClassGroupId };
         }).ToArray();
         var online = await db.Set<PlanProposalMeeting>().AsNoTracking()
@@ -36,24 +45,35 @@ public static class ReservationRules
                 m.Proposal.Status == PlanProposalStatus.Publicada &&
                 (m.Proposal.Assignment.TeacherId == teacherId || m.Proposal.Assignment.ClassGroupId == classId))
             .Select(m => new { Date = m.Date!.Value, TeacherId = (string?)m.Proposal.Assignment.TeacherId, m.Proposal.Assignment.ClassGroupId,
-                m.Proposal.Shift.StartsAt, m.Proposal.Shift.EndsAt }).ToListAsync();
+                m.Proposal.Shift.StartsAt, m.Proposal.Shift.EndsAt, UnitName = m.Proposal.Assignment.DisciplineName }).ToListAsync();
         var legacyOnline = await db.ScheduleUnitMeetings.AsNoTracking()
             .Where(m => m.RoomId == null && m.Date != null && m.Date >= from && m.Date <= to &&
                 m.Plan.Schedule.Status == ScheduleStatus.Publicada &&
                 (m.Plan.TeacherId == teacherId || m.Plan.ClassGroupId == classId))
             .Select(m => new { Date = m.Date!.Value, m.Plan.TeacherId, m.Plan.ClassGroupId,
-                m.Shift!.StartsAt, m.Shift.EndsAt }).ToListAsync();
+                m.Shift!.StartsAt, m.Shift.EndsAt, UnitName = m.Plan.Offering.CurricularUnit.Name }).ToListAsync();
         online.AddRange(legacyOnline);
-        var conflicts = new Dictionary<DateOnly, string>();
+        var conflicts = new Dictionary<DateOnly, AssignmentConflict>();
         for (var date = from; ; date = date.AddDays(1))
         {
             var dayStart = date.ToDateTime(startsAt); var dayEnd = date.ToDateTime(endsAt);
             var daily = effective.Where(o => o.StartsAt < dayEnd && dayStart < o.EndsAt).ToArray();
             var dailyOnline = online.Where(o => o.Date == date && ScheduleGenerator.Intersects(o.StartsAt, o.EndsAt, startsAt, endsAt)).ToArray();
-            if (daily.Any(o => o.TeacherId == teacherId)) conflicts[date] = "O instrutor já possui uma aula ou reserva nesse horário";
-            else if (dailyOnline.Any(o => o.TeacherId == teacherId)) conflicts[date] = "O instrutor já possui encontro EAD nesse horário";
-            else if (daily.Any(o => o.ClassGroupId == classId)) conflicts[date] = "A turma já possui uma aula ou reserva nesse horário";
-            else if (dailyOnline.Any(o => o.ClassGroupId == classId)) conflicts[date] = "A turma já possui encontro EAD nesse horário";
+            var physical = daily.FirstOrDefault(o => o.TeacherId == teacherId);
+            var remote = dailyOnline.FirstOrDefault(o => o.TeacherId == teacherId);
+            var byTeacher = physical != null || remote != null;
+            if (!byTeacher)
+            {
+                physical = daily.FirstOrDefault(o => o.ClassGroupId == classId);
+                remote = dailyOnline.FirstOrDefault(o => o.ClassGroupId == classId);
+            }
+            var subject = byTeacher ? "O instrutor" : "A turma";
+            if (physical != null)
+                conflicts[date] = new($"{subject} já possui uma aula ou reserva nesse horário",
+                    physical.IsBooking ? "booking" : "occupation", physical.TeacherId, physical.ClassGroupId, RoomId: physical.RoomId);
+            else if (remote != null)
+                conflicts[date] = new($"{subject} já possui encontro EAD nesse horário", "ead",
+                    remote.TeacherId, remote.ClassGroupId, remote.UnitName);
             if (date == to) break;
         }
         return conflicts;
