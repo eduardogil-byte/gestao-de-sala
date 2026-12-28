@@ -138,3 +138,24 @@ Antes de produção, definir host/domínio/TLS/proxy, banco e identidade SQL, CO
 ## Homologação pendente
 
 Usar [checklist.md](checklist.md) e [Etapa 13](etapa13.md) como roteiro de instalação e homologação. A auditoria da Etapa 11 aprovou testes automatizados, mas não confirmou conectividade ponta a ponta em SQL Server isolado, estado real das migrations, backup/restore, concorrência ou desempenho. Esta preparação não equivale à homologação nem autoriza produção.
+
+## Implantação na VPS com Docker e primeiro acesso
+
+O Docker é a opção prevista para a VPS. Ainda faltam os arquivos para construir as imagens e iniciar os serviços. O frontend deve servir os arquivos de `Frontend/dist` e encaminhar as requisições de `/api` à API pela rede interna. O endereço público deve usar HTTPS.
+
+O comando de instalação da API deve ser executado no contêiner com acesso ao SQL Server. O banco precisa existir e o nome informado deve coincidir com o da conexão.
+
+```bash
+dotnet SalaGest.Api.dll install --database NOME_DO_BANCO
+```
+
+O comando aplica as migrations pendentes. Se o banco estiver sem usuários, cria o primeiro administrador. Se já houver usuários, preserva as contas e exige pelo menos um administrador ativo.
+
+| Variável de ambiente | Uso |
+| --- | --- |
+| `ASPNETCORE_ENVIRONMENT` | `Production` na VPS de produção |
+| `ConnectionStrings__DefaultConnection` | Conexão com o SQL Server durante a instalação e a execução da API |
+| `Seed__AdminEmail` | E-mail do primeiro administrador, usado apenas na instalação inicial |
+| `Seed__AdminPassword` | Senha do primeiro administrador, usada apenas na instalação inicial |
+
+Mantenha os segredos no servidor, fora do repositório e das imagens Docker. Após a instalação, retire as variáveis de criação do administrador do ambiente da API. O primeiro acesso ao site usa o e-mail e a senha definidos na instalação.

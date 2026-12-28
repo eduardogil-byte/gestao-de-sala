@@ -1,46 +1,28 @@
-# SalaGest
+# Gestão de salas e planejamento acadêmico
 
-O SalaGest apoia a coordenação e os professores na organização de ambientes pedagógicos, turmas, aulas e reservas por dia e turno. A instituição define a programação acadêmica; o sistema ajuda a cadastrar recursos, avaliar compatibilidade, planejar ocupações, confirmar reservas e acompanhar o uso dos ambientes. Ele não gera automaticamente a grade escolar completa.
+O sistema ajuda instrutores e coordenação a encontrar salas livres com os recursos necessários para cada aula. A escolha considera o horário, a quantidade de alunos, os computadores disponíveis, os equipamentos e os softwares instalados.
 
-## Estado do projeto
+## Funcionalidades
 
-O código contém fluxos de Admin e Professor, catálogo Curso → Módulo → UC → Capacidade, docentes e habilitações, ambientes e inventário, reservas simples e recorrentes, empréstimos, agenda, cronograma, planejamento semestral, indicadores, importação e exportação XLSX. A interface usa o redesign azul-marinho das Etapas 1–10.
+- **Instrutores** podem planejar aulas, salvar rascunhos, enviar propostas para revisão, reservar salas e acompanhar a própria agenda.
+- **Coordenação** pode cadastrar turmas e ambientes, atribuir unidades curriculares aos instrutores, revisar propostas e publicar o planejamento.
+- **Gestão de salas** inclui reservas recorrentes, verificação de conflitos, liberação de datas e troca de sala com histórico de alterações.
+- **Relatórios** permitem consultar a ocupação dos ambientes, comparar semestres e exportar dados para Excel.
 
-Esses fluxos têm testes automatizados, mas **não houve homologação integrada com SQL Server isolado** na Etapa 11. Funcionalidades parciais, decisões institucionais e requisitos planejados constam na [matriz de pendências](docs/deployment/pendencias-etapa12.md). Não use o resultado das suítes como autorização para operar com dados reais.
+## Como funciona
 
-## Arquitetura e leitura inicial
+Uma turma de 20 alunos precisa de um laboratório com 20 computadores e um software específico. O instrutor pode buscar pelo software, consultar as salas livres no turno da aula e conferir quantos computadores estão em funcionamento.
 
-`Frontend/` contém React 18, TypeScript, Vite e Tailwind CSS; `Backend/` contém ASP.NET Core 10 Minimal APIs, Identity, serviços, EF Core e migrations para SQL Server. O frontend chama caminhos relativos `/api`; a API valida autenticação, autorização e regras antes de persistir. Leia [arquitetura](docs/ARQUITETURA.md), [fluxo do sistema](docs/FLUXO_DO_SISTEMA.md), [regras de negócio](docs/REGRAS_NEGOCIO.md) e [decisões em aberto](docs/DECISOES.md).
+Se o laboratório tiver apenas 15 computadores disponíveis, o sistema sinaliza a diferença antes da confirmação. O instrutor pode comparar outras salas sem sair da reserva.
 
-## Validar sem acessar o banco
+## Reservas e planejamento
 
-Pré-requisitos: .NET SDK 10, Node.js 20+ e npm. Com dependências já instaladas/restauradas, na raiz:
+**Reservas** atendem aulas avulsas ou recorrentes. O instrutor escolhe as datas e confirma a sala após verificar a disponibilidade e os avisos.
 
-```powershell
-dotnet build Backend/SalaGest.Api.csproj --no-restore
-dotnet test Backend/SalaGest.Backend.Tests/SalaGest.Backend.Tests.csproj --no-restore
-cd Frontend
-npx tsc -b
-npm run build
-npm test
-```
+**Planejamento semestral** organiza as aulas de uma unidade curricular. A coordenação revisa as propostas e publica as aprovadas. A publicação registra as aulas nas agendas dos ambientes e dos instrutores.
 
-Se as dependências não estiverem disponíveis, restaure `Backend/SalaGest.Api.csproj` **e** `Backend/SalaGest.Backend.Tests/SalaGest.Backend.Tests.csproj` com `dotnet restore`, e use `npm ci` em `Frontend/` antes dos comandos acima. Os testes atuais usam SQLite em memória e fixtures HTTP sintéticas; não comprovam comunicação com o SQL Server.
+## Tecnologias
 
-## Execução local
+A interface usa React, TypeScript, Vite e Tailwind CSS. A API usa ASP.NET Core 10, Identity e Entity Framework Core com SQL Server.
 
-**Não inicie a API com a configuração padrão sem verificar o destino:** `Backend/appsettings.json` pode apontar para `SalaGestDb`. O nome de um banco alternativo, por si só, não comprova isolamento. Para usar dados sintéticos, siga primeiro o [procedimento de homologação protegida](docs/tasks/SG-etapa6B.md); ele exige instância reservada, identidade restrita, TLS confiável, manifesto externo e autorizações distintas para criação, migrations e provisionamento. Não use `dotnet ef database update` como atalho nesse ambiente.
-
-Depois de um backend autorizado estar em execução, abra outro terminal em `Frontend/`:
-
-```powershell
-npm ci
-$env:VITE_API_TARGET = 'http://127.0.0.1:5118' # ajuste à URL aprovada da API local
-npm run dev -- --host 127.0.0.1
-```
-
-Abra a URL exibida pelo Vite. `VITE_API_TARGET` configura somente o proxy de desenvolvimento; não é conexão SQL e não deve conter segredos. Para o modo `Homologation`, use exclusivamente `tools/homologacao/Start-Homologation.ps1` após os checks e autorizações descritos na documentação da Etapa 6. O guia do [Backend](Backend/README.md) e o do [Frontend](Frontend/README.md) detalham comandos e limitações.
-
-## Implantação futura
-
-A [Etapa 13](docs/deployment/etapa13.md) reúne infraestrutura, sequência de implantação, testes ponta a ponta e retorno de versão. Nenhuma instalação, migration, seed ou teste com escrita foi executado nesta documentação. Backup e restauração exigem procedimento e aprovação próprios: [guia operacional](docs/operations/sqlserver-backup-restore.md).
+[Arquitetura](docs/ARQUITETURA.md) · [Regras de negócio](docs/REGRAS_NEGOCIO.md) · [Guia de implantação](docs/deployment/README.md)
