@@ -35,7 +35,9 @@ function TemporaryPasswordDelivery({ password, onClose }: { password: string; on
   </>;
 }
 
-export function Teachers({ user, onAgenda }: { user: User; onAgenda?: (teacherId: string) => void }) {
+export function Teachers({ user, onAgenda, onOwnEmailChanged }: {
+  user: User; onAgenda?: (teacherId: string) => void; onOwnEmailChanged?: () => void;
+}) {
   const admin = user.roles.includes("Admin");
   const { data, reload, loading, revision } = useData();
   const [accounts, setAccounts] = useState<Teacher[]>([]);
@@ -118,6 +120,10 @@ export function Teachers({ user, onAgenda }: { user: User; onAgenda?: (teacherId
         ...(account.role === "Professor" ? { workloadLimits: { weeklyHours: account.weeklyHours === "" ? null : Number(account.weeklyHours),
           semesterHours: account.semesterHours === "" ? null : Number(account.semesterHours) } } : {}),
       });
+      if (teacherId === user.id && account.email.trim() !== selected?.email && onOwnEmailChanged) {
+        onOwnEmailChanged();
+        return;
+      }
       if (account.role === "Admin") setProfileState({ busy: false, dirty: false });
       await reload();
       setAccount(null);

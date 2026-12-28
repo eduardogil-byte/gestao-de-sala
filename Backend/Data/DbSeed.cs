@@ -30,7 +30,7 @@ public static class DbSeed
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         if (await db.Users.AnyAsync())
         {
-            if (!await db.UserRoles.AnyAsync(link => db.Roles.Any(role => role.Id == link.RoleId && role.NormalizedName == "ADMIN")))
+            if (!await HasActiveAdminAsync(db))
                 throw new InstallationException("O banco já possui usuários, mas nenhum administrador. Revise as contas existentes.");
             return false;
         }
@@ -40,6 +40,10 @@ public static class DbSeed
         await transaction.CommitAsync();
         return true;
     }
+
+    private static Task<bool> HasActiveAdminAsync(AppDbContext db) =>
+        db.Users.AnyAsync(user => !user.IsArchived && db.UserRoles.Any(link => link.UserId == user.Id &&
+            db.Roles.Any(role => role.Id == link.RoleId && role.NormalizedName == "ADMIN")));
 
     public static bool ShouldRunAtStartup(IConfiguration config, IHostEnvironment environment)
     {
@@ -84,6 +88,8 @@ public static class DbSeed
         var adminPassword = config["Seed:AdminPassword"];
         if (!string.IsNullOrWhiteSpace(adminEmail) && !string.IsNullOrWhiteSpace(adminPassword))
         {
+            // O e-mail de instalação pode ter sido alterado ou a conta pode ter mudado de perfil.
+            if (await HasActiveAdminAsync(db)) return;
             var admin = await users.FindByEmailAsync(adminEmail);
             var newlyCreated = admin is null;
             if (admin is null)

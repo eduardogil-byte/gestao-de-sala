@@ -224,16 +224,16 @@ public static partial class ApiEndpoints
             SaveAccount(teacherId, input.Name, input.Email, input.RegistrationNumber, null, manager, db, current))
             .RequireAuthorization("Admin").WithTags("Instrutores");
         app.MapPut("/api/accounts/{id}", (string id, UpdateAccount input,
-            UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current, IConfiguration config) =>
+            UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current) =>
         {
             if (input.Role is not ("Professor" or "Admin"))
                 return Task.FromResult(Error("Selecione um perfil de acesso válido."));
             return SaveAccount(id, input.Name, input.Email, input.RegistrationNumber, input.Role, manager, db, current,
-                config["Seed:AdminEmail"]?.Trim(), input.WorkloadLimits);
+                input.WorkloadLimits);
         }).RequireAuthorization("Admin").WithTags("Contas");
 
         static async Task<IResult> SaveAccount(string id, string? name, string? email, string? registration,
-            string? role, UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current, string? seedEmail = null,
+            string? role, UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current,
             TeacherWorkloadLimitsInput? workloadLimits = null)
         {
             name = name?.Trim() ?? "";
@@ -263,13 +263,10 @@ public static partial class ApiEndpoints
                 if (role is not null)
                 {
                     var actor = await manager.FindByIdAsync(UserId(current));
-                    if (actor is null || !await manager.IsInRoleAsync(actor, "Admin"))
+                    if (actor is null || actor.IsArchived || !await manager.IsInRoleAsync(actor, "Admin"))
                         return Results.StatusCode(StatusCodes.Status403Forbidden);
                     if (roleChanged && user.Id == actor.Id)
                         return Results.Conflict(new ApiError("Peça a outro administrador para alterar seu perfil de acesso."));
-                    if (isAdmin && seedEmail is not null && string.Equals(user.Email, seedEmail, StringComparison.OrdinalIgnoreCase)
-                        && (roleChanged || emailChanged))
-                        return Results.Conflict(new ApiError("O perfil de acesso e o e-mail da conta de inicialização são definidos na configuração."));
                     // As telas acadêmicas usam o diretório de instrutores para identificar responsáveis, inclusive no histórico.
                     if (roleChanged && isTeacher && role == "Admin" &&
                         (await db.Assignments.AnyAsync(x => x.TeacherId == id) ||

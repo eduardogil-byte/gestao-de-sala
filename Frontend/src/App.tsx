@@ -76,7 +76,7 @@ const navIcons = {
   course: CalendarDays,
 } satisfies Record<NavigationItem["icon"], typeof LayoutDashboard>;
 
-function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: () => void; onPasswordChanged: () => void; institutionalNotice?: string; institutionalError?: string }) {
+function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = "", institutionalError = "" }: { user: User; onLogout: (message?: string) => void; onPasswordChanged: () => void; institutionalNotice?: string; institutionalError?: string }) {
   const { data, loading, error, refresh, refreshRevision } = useData();
   const [page, setPage] = useState<Page>(() => new URLSearchParams(window.location.search).has("catalog") ? "pedagogical-catalog" : "dashboard");
   const planningCloseGuard = useRef<(() => Promise<boolean>) | null>(null);
@@ -584,7 +584,8 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
           ) : page === "pedagogical-catalog" ? (
             <PedagogicalCatalog user={user} />
           ) : page === "teachers" ? (
-            <Teachers user={user} onAgenda={openInstructorAgenda} />
+            <Teachers user={user} onAgenda={openInstructorAgenda}
+              onOwnEmailChanged={() => onLogout("E-mail atualizado. Entre com o novo e-mail e a mesma senha.")} />
           ) : page === "schedules" && admin ? (
             <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
@@ -614,9 +615,10 @@ export default function App() {
   const [starting, setStarting] = useState(true);
   const [authMessage, setAuthMessage] = useState("");
   const [institutionalNotice, setInstitutionalNotice] = useState("");
-  const logout = useCallback(() => {
+  const logout = useCallback((message = "") => {
     tokenStore.clear();
     setUser(null);
+    setAuthMessage(message);
   }, []);
   const acceptLogin = useCallback((profile: User) => {
     setAuthMessage("");

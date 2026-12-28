@@ -348,7 +348,7 @@ public sealed class AuthenticationPermissionTests
     [Fact]
     public async Task DevelopmentBootstrapCreatesAdminButNeverPromotesExistingProfessor()
     {
-        await using var host = await Host.Create();
+        await using var host = await Host.Create(empty: true);
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Seed:AdminEmail"] = "bootstrap@example.test",
@@ -358,12 +358,64 @@ public sealed class AuthenticationPermissionTests
         await DbSeed.InitializeAsync(host.App.Services, config);
         await host.Login("bootstrap");
         Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync("/api/auth/register",
-            new { name = "Professor", email = "bootstrap-created@example.test", password = "SalaGest123!" })).StatusCode);
+            new { name = "Professor", email = "teacher@example.test", password = "SalaGest123!" })).StatusCode);
         config["Seed:AdminEmail"] = "teacher@example.test";
-        await Assert.ThrowsAsync<InvalidOperationException>(() => DbSeed.InitializeAsync(host.App.Services, config));
+        await DbSeed.InitializeAsync(host.App.Services, config);
         using var scope = host.App.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         Assert.False(await users.IsInRoleAsync((await users.FindByEmailAsync("teacher@example.test"))!, "Admin"));
+    }
+
+    [Fact]
+    public async Task InitialAdminCanChangeEmailWithoutRecreatingTheOldLogin()
+    {
+        await using var host = await Host.Create(empty: true);
+        var config = host.App.Configuration;
+        config["Seed:AdminEmail"] = "initial@example.test";
+        config["Seed:AdminPassword"] = "SalaGest123!";
+        await DbSeed.InitializeAsync(host.App.Services, config);
+        await host.Login("initial");
+        var id = (await host.Client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("id").GetString();
+        var path = $"/api/accounts/{id}";
+        var updated = new UpdateAccount("Administrador", "updated@example.test", null, "Admin");
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync(path, updated with { Role = "Professor" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path, updated)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+        await DbSeed.InitializeAsync(host.App.Services, config);
+        host.Client.DefaultRequestHeaders.Authorization = null;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest("initial@example.test", "SalaGest123!"))).StatusCode);
+        await host.Login("updated");
+        var accounts = await host.Client.GetFromJsonAsync<JsonElement>("/api/accounts");
+        Assert.Equal(id, accounts.EnumerateArray().Single().GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task OnlyAnotherActiveAdminCanChangeTheInitialAdminProfile()
+    {
+        await using var host = await Host.Create();
+        host.App.Configuration["Seed:AdminEmail"] = "admin@example.test";
+        host.App.Configuration["Seed:AdminPassword"] = "SalaGest123!";
+        await host.Login("admin");
+        var id = (await host.Client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("id").GetString();
+        var path = $"/api/accounts/{id}";
+        var change = new UpdateAccount("Administrador", "admin@example.test", null, "Professor");
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync(path, change)).StatusCode);
+        await host.Login("teacher");
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(path, change)).StatusCode);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var other = (await users.FindByEmailAsync("teacher@example.test"))!;
+            Assert.True((await users.AddToRoleAsync(other, "Admin")).Succeeded);
+        }
+        await host.Login("teacher");
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path, change)).StatusCode);
+        await DbSeed.InitializeAsync(host.App.Services, host.App.Configuration);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/accounts")).StatusCode);
+        await host.Login("admin");
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync("/api/accounts")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/api/teachers")).StatusCode);
     }
 
     [Fact]
