@@ -42,13 +42,30 @@ public sealed class ExcelReportService(AppDbContext db, IConfiguration configura
         {
             if (sheet.AutoFilter.Range is { } headers)
                 sheet.Range(4, 1, sheet.LastRowUsed()!.RowNumber(), headers.ColumnCount()).SetAutoFilter();
-            sheet.Columns().AdjustToContents(8, 50);
+            AdjustColumnWidths(sheet);
         }
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         var stamp = filters.SemesterId is int sem ? $"_semestre-{sem}" : "";
         var safeName = $"ConectaSENAI_{report.ToString().ToLowerInvariant()}{stamp}.xlsx";
         return new GeneratedReport(stream.ToArray(), safeName);
+    }
+
+    private static void AdjustColumnWidths(IXLWorksheet sheet)
+    {
+        const double maxWidth = 72;
+        foreach (var column in sheet.ColumnsUsed())
+        {
+            var widthWithPadding = column.AdjustToContents().Width + 3;
+            column.Width = Math.Clamp(widthWithPadding, 12, maxWidth);
+
+            foreach (var cell in column.CellsUsed())
+            {
+                if (cell.DataType == XLDataType.Text &&
+                    (widthWithPadding > maxWidth || cell.GetString().Contains('\n')))
+                    cell.Style.Alignment.WrapText = true;
+            }
+        }
     }
 
     private async Task<bool> Rooms(XLWorkbook book, ReportFilters filters, CancellationToken ct)

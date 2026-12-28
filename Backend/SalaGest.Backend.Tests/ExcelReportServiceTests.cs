@@ -283,6 +283,8 @@ public sealed class ExcelReportServiceTests
     [Fact]
     public async Task RoomReportWritesUserTextAsTextAndIncludesInventorySheets()
     {
+        var location = "Bloco de desenvolvimento de sistemas e manutenção industrial";
+        var purpose = "Aulas práticas de desenvolvimento de software, administração de redes e manutenção de computadores.";
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
@@ -290,7 +292,7 @@ public sealed class ExcelReportServiceTests
         {
             await db.Database.EnsureCreatedAsync();
             db.Rooms.Add(new Room { Code = "LAB1", NormalizedCode = "LAB1", Name = "=1+1",
-                Kind = RoomKind.Laboratorio, Seats = 20, Desks = 20 });
+                Kind = RoomKind.Laboratorio, Seats = 20, Desks = 20, Location = location, Purpose = purpose });
             await db.SaveChangesAsync();
         }
         await using var reportDb = new AppDbContext(options);
@@ -300,9 +302,22 @@ public sealed class ExcelReportServiceTests
         using var workbook = new XLWorkbook(new MemoryStream(generated.Content));
         Assert.Contains("Ambientes", workbook.Worksheets.Select(x => x.Name));
         Assert.Contains("Recursos", workbook.Worksheets.Select(x => x.Name));
-        var name = workbook.Worksheet("Ambientes").Cell(5, 2);
+        var sheet = workbook.Worksheet("Ambientes");
+        var name = sheet.Cell(5, 2);
         Assert.Equal("=1+1", name.GetString());
         Assert.Equal(XLDataType.Text, name.DataType);
         Assert.Null(name.FormulaA1?.Length > 0 ? name.FormulaA1 : null);
+
+        Assert.Equal(location, sheet.Cell(5, 4).GetString());
+        Assert.True(sheet.Column(4).Width > 50);
+        Assert.False(sheet.Cell(5, 4).Style.Alignment.WrapText);
+        foreach (var column in new[] { sheet.Column(4), sheet.Column(5) })
+        {
+            var exportedWidth = column.Width;
+            Assert.True(exportedWidth >= column.AdjustToContents().Width + 2);
+        }
+        Assert.Equal(purpose, sheet.Cell(5, 7).GetString());
+        Assert.True(sheet.Cell(5, 7).Style.Alignment.WrapText);
+        Assert.InRange(sheet.Column(7).Width, 71.9, 72.1);
     }
 }
