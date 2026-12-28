@@ -411,7 +411,7 @@ export function BookingForm({ onCreated, onSaved, onCancel, onStateChange, editi
       <section aria-label="Turma e atividade" className="rounded-panel border border-line p-3 sm:p-4 space-y-3">
       <h3 className="font-semibold text-ink">Aula</h3>
       {admin && <InstructorSearch label="Buscar instrutor responsável" value={teacherId} showAllOnFocus
-        teachers={data.teachers}
+        teachers={data.teachers.filter(item => !item.isArchived)}
         onChange={(value) => {
           if (value === teacherId) return;
           setDirty(true); filledActivity.current = "";

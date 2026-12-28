@@ -61,6 +61,7 @@ public static partial class ApiEndpoints
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var offerings = await db.ClassUnitOfferings.Include(o => o.ClassGroup)
                 .Where(o => o.ClassGroup.SemesterId == semesterId && o.TeacherId != null &&
+                    db.Users.Any(u => u.Id == o.TeacherId && !u.IsArchived) &&
                     (current.IsInRole("Admin") || o.TeacherId == UserId(current)) &&
                     o.CurricularUnit.CourseModuleId == o.ClassGroup.CourseModuleId &&
                     !db.Assignments.Any(a => a.ClassGroupId == o.ClassGroupId && a.CurricularUnitId == o.CurricularUnitId && a.EndedAtUtc == null)).ToListAsync();

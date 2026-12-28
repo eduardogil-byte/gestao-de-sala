@@ -35,8 +35,7 @@ public static partial class ApiEndpoints
                 return Error("Selecione um módulo do curso da turma.");
             var units = await db.CurricularUnits.AsNoTracking().Where(x => x.CourseModuleId == moduleId && !x.IsDeleted)
                 .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToListAsync();
-            var teachers = await db.Users.AsNoTracking().Where(x => db.UserRoles.Any(r => r.UserId == x.Id &&
-                db.Roles.Any(role => role.Id == r.RoleId && role.Name == "Professor")))
+            var teachers = await ActiveTeachers(db).AsNoTracking()
                 .OrderBy(x => x.DisplayName).Select(x => new { TeacherId = x.Id, x.DisplayName }).ToListAsync();
             var qualifications = await db.TeacherUnitQualifications.AsNoTracking()
                 .Select(q => new { q.TeacherId, q.CurricularUnitId }).ToListAsync();
@@ -73,8 +72,7 @@ public static partial class ApiEndpoints
                 return Error("Selecione no máximo um instrutor por UC do módulo escolhido.");
             foreach (var teacher in teachers)
             {
-                if (!await db.UserRoles.AnyAsync(x => x.UserId == teacher.TeacherId &&
-                        db.Roles.Any(r => r.Id == x.RoleId && r.Name == "Professor")))
+                if (!await ActiveTeachers(db).AnyAsync(x => x.Id == teacher.TeacherId))
                     return Error("Instrutor não encontrado.");
             }
             var previousOffers = await db.ClassUnitOfferings.AsNoTracking().Where(x =>

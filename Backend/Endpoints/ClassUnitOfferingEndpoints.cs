@@ -122,9 +122,7 @@ public static partial class ApiEndpoints
                 .Select(x => new { CourseId = x.ClassGroup.CourseId,
                     UnitCourseId = x.CurricularUnit.CourseModule.CourseId }).FirstOrDefaultAsync();
             if (offering is null || offering.CourseId != offering.UnitCourseId) return Results.NotFound();
-            var teachers = await db.Users.AsNoTracking()
-                .Where(x => db.UserRoles.Any(role => role.UserId == x.Id &&
-                    db.Roles.Any(r => r.Id == role.RoleId && r.Name == "Professor")))
+            var teachers = await ActiveTeachers(db).AsNoTracking()
                 .OrderBy(x => x.DisplayName)
                 .Select(x => new { TeacherId = x.Id, x.DisplayName,
                     QualificationWarning = !db.TeacherUnitQualifications.Any(q => q.TeacherId == x.Id && q.CurricularUnitId == unitId) })
@@ -145,7 +143,7 @@ public static partial class ApiEndpoints
             if (offering.ClassGroup.CourseModuleId != offering.CurricularUnit.CourseModuleId ||
                 offering.ClassGroup.CourseId != offering.CurricularUnit.CourseModule.CourseId)
                 return Error("A UC não pertence ao curso e módulo da turma");
-            if (await FindTeacher(users, input.TeacherId) is null) return Error("Instrutor não encontrado");
+            if (await FindTeacher(users, input.TeacherId) is not { IsArchived: false }) return Error("Instrutor não encontrado");
             await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var previous = offering.TeacherId;
             await SetOfferingTeacher(db, offering, input.TeacherId);
@@ -162,7 +160,7 @@ public static partial class ApiEndpoints
             if (input.UnitIds is null || input.UnitIds.Length == 0 || input.UnitIds.Distinct().Count() != input.UnitIds.Length ||
                 string.IsNullOrWhiteSpace(input.TeacherId)) return Error("Selecione as UCs e o instrutor.");
             await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-            if (await FindTeacher(users, input.TeacherId) is null) return Error("Instrutor não encontrado");
+            if (await FindTeacher(users, input.TeacherId) is not { IsArchived: false }) return Error("Instrutor não encontrado");
             var offerings = await db.ClassUnitOfferings.Include(x => x.ClassGroup).Include(x => x.CurricularUnit).ThenInclude(x => x.CourseModule)
                 .Where(x => x.ClassGroupId == id && input.UnitIds.Contains(x.CurricularUnitId)).ToListAsync();
             if (offerings.Count != input.UnitIds.Length || offerings.Any(x => x.ClassGroup.CourseModuleId != x.CurricularUnit.CourseModuleId ||

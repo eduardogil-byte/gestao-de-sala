@@ -775,7 +775,7 @@ export function Academic({ user, onPlanning, onAgenda }: { user: User; onPlannin
           <SubmitButton form="bulk-instructor-form" busy={action === "bulk-instructor"} disabled={!bulkTeacherId}>Confirmar atribuição</SubmitButton></>}>
         <form id="bulk-instructor-form" className="space-y-4" onSubmit={event => { event.preventDefault(); void assignSelectedUnits(); }}>
           <p className="text-sm text-muted-ink">{selectedClass.name} · {unitSelection.length} UC(s) selecionada(s)</p>
-          <InstructorSearch label="Instrutor responsável" teachers={data.teachers} value={bulkTeacherId} onChange={setBulkTeacherId} showAllOnFocus inlineResults disabled={!!action} />
+          <InstructorSearch label="Instrutor responsável" teachers={data.teachers.filter(item => !item.isArchived)} value={bulkTeacherId} onChange={setBulkTeacherId} showAllOnFocus inlineResults disabled={!!action} />
           {bulkTeacherId && classUnits?.units.some(unit => unitSelection.includes(unit.curricularUnitId) && unit.teacherId && unit.teacherId !== bulkTeacherId) &&
             <Notice type="info" message="As UCs que já possuem responsável passarão a usar o instrutor escolhido nas próximas aulas. O histórico será preservado." />}
           {bulkError && <Notice message={bulkError} />}

@@ -86,6 +86,7 @@ namespace SalaGest.Api.Endpoints
             await using var transaction = await db.Database.BeginTransactionAsync();
             var account = await manager.FindByIdAsync(id);
             if (account is null) return Results.NotFound();
+            if (account.IsArchived) return Results.Conflict(new ApiError("Reative a conta antes de redefinir a senha."));
 
             var isAdministrator = await manager.IsInRoleAsync(account, "Admin");
             var isInstructor = await manager.IsInRoleAsync(account, "Professor");

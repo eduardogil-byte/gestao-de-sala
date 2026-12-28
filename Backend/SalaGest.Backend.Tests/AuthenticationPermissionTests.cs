@@ -262,6 +262,61 @@ public sealed class AuthenticationPermissionTests
             booking with { TeacherId = adminId })).StatusCode);
     }
     [Fact]
+    public async Task ArchiveRevokesAccessAndKeepsFutureClassesUntilReactivation()
+    {
+        await using var host = await Host.Create();
+        await host.Login("teacher");
+        var session = host.Client.DefaultRequestHeaders.Authorization;
+        var teacherId = (await host.Client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("id").GetString()!;
+        var path = $"/api/accounts/{teacherId}/archive";
+        var archive = new AccountArchiveInput(true);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync(path, archive)).StatusCode);
+        var start = DateTime.Today.AddDays(10).AddHours(8);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Occupations.Add(new RoomOccupation
+            {
+                TeacherId = teacherId, Kind = OccupationKind.Aula, StartsAt = start, EndsAt = start.AddHours(4),
+                Room = new Room { Code = "LAB", NormalizedCode = "LAB", Name = "Laboratório", Seats = 30, Desks = 30 }
+            });
+            await db.SaveChangesAsync();
+        }
+        await host.Login("admin");
+        var adminId = (await host.Client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync($"/api/accounts/{adminId}/archive", archive)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync(path, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path, archive)).StatusCode);
+        var accounts = await host.Client.GetFromJsonAsync<JsonElement>("/api/accounts");
+        Assert.True(accounts.EnumerateArray().Single(a => a.GetProperty("id").GetString() == teacherId).GetProperty("isArchived").GetBoolean());
+        var teachers = await host.Client.GetFromJsonAsync<JsonElement>("/api/teachers");
+        Assert.Contains(teachers.EnumerateArray(), t => t.GetProperty("id").GetString() == teacherId);
+        using (var scope = host.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var lesson = await db.Occupations.SingleAsync();
+            Assert.Equal(teacherId, lesson.TeacherId);
+            Assert.Equal(start, lesson.StartsAt);
+            Assert.Null(lesson.CancelledAtUtc);
+        }
+        host.Client.DefaultRequestHeaders.Authorization = session;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+        host.Client.DefaultRequestHeaders.Authorization = null;
+        var wrong = await host.Client.PostAsJsonAsync("/api/auth/login", new { email = "teacher@example.test", password = "wrong" });
+        Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+        var blocked = await host.Client.PostAsJsonAsync("/api/auth/login", new { email = "teacher@example.test", password = "SalaGest123!" });
+        Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+        var warning = await blocked.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Sua conta foi arquivada. Procure a administração.", warning.GetProperty("error").GetString());
+        Assert.False(warning.TryGetProperty("accessToken", out _));
+        await host.Login("admin");
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync(path, new AccountArchiveInput(false))).StatusCode);
+        host.Client.DefaultRequestHeaders.Authorization = session;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("/api/me")).StatusCode);
+        await host.Login("teacher");
+    }
+
+    [Fact]
     public async Task FirstAdminInstallationRollsBackInvalidCredentialsAndPreservesLoginOnRetry()
     {
         await using var host = await Host.Create(empty: true);

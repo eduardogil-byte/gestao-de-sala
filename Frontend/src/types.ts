@@ -6,6 +6,7 @@ export type User = {
   requiresPasswordChange?: boolean;
 };
 export type Teacher = { id: string; displayName: string; email: string | null; registrationNumber?: string | null; role?: "Professor" | "Admin";
+  isArchived?: boolean;
   weeklyWorkloadLimitHours?: number | null; semesterWorkloadLimitHours?: number | null };
 export type Shift = {
   id: number;

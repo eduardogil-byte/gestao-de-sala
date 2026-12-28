@@ -50,6 +50,10 @@ public static partial class ApiEndpoints
 
     private static IResult Error(string message) => Results.BadRequest(new ApiError(message));
 
+    private static IQueryable<AppUser> ActiveTeachers(AppDbContext db) =>
+        db.Users.Where(user => !user.IsArchived && db.UserRoles.Any(link => link.UserId == user.Id &&
+            db.Roles.Any(role => role.Id == link.RoleId && role.Name == "Professor")));
+
     private static bool IsSqlWriteConflict(Exception error)
     {
         for (Exception? cause = error; cause is not null; cause = cause.InnerException)
@@ -145,8 +149,13 @@ public static partial class ApiEndpoints
         api.MapPost("/login", async (LoginRequest input, SignInManager<AppUser> signIn) =>
         {
             signIn.AuthenticationScheme = IdentityConstants.BearerScheme;
-            var result = await signIn.PasswordSignInAsync(input.Email, input.Password,
-                isPersistent: false, lockoutOnFailure: true);
+            var user = await signIn.UserManager.FindByNameAsync(input.Email);
+            if (user is null) return Results.Json(new ApiError("E-mail ou senha incorretos."), statusCode: 401);
+            var result = user.IsArchived
+                ? await signIn.CheckPasswordSignInAsync(user, input.Password, lockoutOnFailure: true)
+                : await signIn.PasswordSignInAsync(user, input.Password, isPersistent: false, lockoutOnFailure: true);
+            if (result.Succeeded && user.IsArchived)
+                return Results.Json(new ApiError("Sua conta foi arquivada. Procure a administração."), statusCode: 403);
             if (result.IsLockedOut)
                 return Results.Json(new ApiError("Muitas tentativas incorretas. Aguarde até 1 minuto e tente novamente."), statusCode: 429);
             return result.Succeeded ? Results.Empty : Results.Json(new ApiError("E-mail ou senha incorretos."), statusCode: 401);
@@ -169,12 +178,32 @@ public static partial class ApiEndpoints
                 .Where(u => db.UserRoles.Any(ur => ur.UserId == u.Id &&
                     db.Roles.Any(r => r.Id == ur.RoleId && (r.Name == "Admin" || r.Name == "Professor"))))
                 .OrderBy(u => u.DisplayName)
-                .Select(u => new { u.Id, u.DisplayName, u.Email, u.RegistrationNumber,
+                .Select(u => new { u.Id, u.DisplayName, u.Email, u.RegistrationNumber, u.IsArchived,
                     WeeklyWorkloadLimitHours = u.WeeklyWorkloadLimitHours ?? AppUser.DefaultWeeklyWorkloadLimitHours,
                     SemesterWorkloadLimitHours = u.SemesterWorkloadLimitHours ?? AppUser.DefaultSemesterWorkloadLimitHours,
                     Role = db.UserRoles.Any(ur => ur.UserId == u.Id &&
                         db.Roles.Any(r => r.Id == ur.RoleId && r.Name == "Admin")) ? "Admin" : "Professor" })
                 .ToListAsync())).RequireAuthorization("Admin").WithTags("Instrutores");
+        app.MapPut("/api/accounts/{id}/archive", async (string id, AccountArchiveInput input,
+            UserManager<AppUser> manager, AppDbContext db, ClaimsPrincipal current) =>
+        {
+            if (id == UserId(current)) return Results.Forbid();
+            if (input.IsArchived is not bool archived) return Error("Informe a situação da conta.");
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var user = await manager.FindByIdAsync(id);
+            if (user is null || !(await manager.IsInRoleAsync(user, "Professor") || await manager.IsInRoleAsync(user, "Admin")))
+                return Results.NotFound();
+            if (user.IsArchived == archived) return Results.NoContent();
+
+            user.IsArchived = archived;
+            if (!(await manager.UpdateSecurityStampAsync(user)).Succeeded)
+                return Results.Conflict(new ApiError("Não foi possível atualizar a conta. Reabra e tente novamente."));
+            AuditTrail.Add(db, "Account", id, archived ? "Conta arquivada" : "Conta reativada",
+                UserId(current), new { IsArchived = !archived }, new { IsArchived = archived });
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return Results.NoContent();
+        }).RequireAuthorization("Admin").WithTags("Contas");
         app.MapGet("/api/teachers", async (ClaimsPrincipal current, UserManager<AppUser> manager) =>
         {
             var teachers = await manager.GetUsersInRoleAsync("Professor");
@@ -183,6 +212,7 @@ public static partial class ApiEndpoints
             {
                 u.Id,
                 u.DisplayName,
+                IsArchived = isAdmin && u.IsArchived,
                 Email = isAdmin ? u.Email : null,
                 RegistrationNumber = isAdmin ? u.RegistrationNumber : null,
                 WeeklyWorkloadLimitHours = isAdmin || u.Id == UserId(current) ? (u.WeeklyWorkloadLimitHours ?? AppUser.DefaultWeeklyWorkloadLimitHours) : (decimal?)null,
@@ -221,6 +251,7 @@ public static partial class ApiEndpoints
                     ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable) : null;
                 var user = await manager.FindByIdAsync(id);
                 if (user is null) return Results.NotFound();
+                if (user.IsArchived) return Results.Conflict(new ApiError("Reative a conta antes de editar os dados."));
                 var isTeacher = await manager.IsInRoleAsync(user, "Professor");
                 var isAdmin = await manager.IsInRoleAsync(user, "Admin");
                 if (!isTeacher && (role is null || !isAdmin)) return Results.NotFound();

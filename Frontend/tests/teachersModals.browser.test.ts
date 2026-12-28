@@ -119,6 +119,60 @@ test("instrutores abrem perfil e cadastro em modais com permissões preservadas"
   } finally { console.log(`Capturas do perfil: ${captures}`); await close(); }
 });
 
+test("administrador consulta e reativa contas arquivadas fora da lista de usuários ativos", { skip: !chromePath, timeout: 60000 }, async () => {
+  const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
+  const profile = 'document.querySelector(\'button[aria-label="Abrir perfil de Docente 0"]\')';
+  const path = "/api/accounts/t0/archive";
+  try {
+    await evaluate("adminTest.reset('teachers')");
+    await waitFor("document.querySelector('h1')?.textContent==='Usuários' && document.querySelector('table tbody')?.children.length===15");
+    await evaluate(`${profile}.click()`);
+    await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Arquivar conta')");
+    await evaluate("adminTest.click('Arquivar conta')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+    assert.equal(await evaluate("document.querySelectorAll('[role=dialog]')[1].innerText.includes('As aulas, reservas e o histórico serão mantidos')"), true);
+    await evaluate("adminTest.click('Cancelar')");
+    await waitFor("document.querySelectorAll('[role=dialog]').length===1");
+    assert.equal(await evaluate("adminTest.pending.length"), 0);
+    for (const archived of [true, false]) {
+      const action = archived ? "Arquivar conta" : "Reativar conta";
+      if (archived) await evaluate(`adminTest.click('${action}')`);
+      else await evaluate("document.querySelector('button[aria-label=\"Reativar Docente 0\"]').click()");
+      await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+      await evaluate(`[...document.querySelectorAll('[role=dialog]')].at(-1).querySelector('button.btn-${archived ? "danger" : "primary"}').click()`);
+      await waitFor(`adminTest.pending.some(item => item.path === '${path}' && item.method === 'PUT')`);
+      assert.deepEqual(await evaluate(`adminTest.pending.find(item => item.path === '${path}').body`), { isArchived: archived });
+      await evaluate(`adminTest.catalog['/api/accounts'][0].isArchived = ${archived}; adminTest.reply('${path}', null, 204)`);
+      await waitFor(`document.querySelector('table tbody')?.children.length === ${archived ? 14 : 15}`);
+      assert.equal(await evaluate(`!!${profile}`), !archived);
+      if (!archived) {
+        await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Nenhum usuário arquivado')");
+        continue;
+      }
+      await evaluate("adminTest.click('Ver arquivados')");
+      await waitFor("!!document.querySelector('button[aria-label=\"Reativar Docente 0\"]')");
+      await evaluate("adminTest.input('Buscar nos arquivados', 'MAT-1')");
+      await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('Nenhum resultado')");
+      await evaluate("adminTest.input('Buscar nos arquivados', 'MAT-0')");
+      await waitFor("!!document.querySelector('button[aria-label=\"Reativar Docente 0\"]')");
+      await evaluate("document.querySelector('[role=dialog] li button').click()");
+      await waitFor("document.querySelectorAll('[role=dialog]').length===2");
+      const archivedProfile = "document.querySelectorAll('[role=dialog]')[1]";
+      await waitFor(`!!${archivedProfile}.querySelector('[aria-label="Informações profissionais"]')`);
+      assert.deepEqual(await evaluate(`[...${archivedProfile}.querySelectorAll('[aria-label="Informações profissionais"] dd')].map(el => el.textContent)`),
+        ["Formação registrada", "Habilidade registrada", "Conhecimento registrado"]);
+      assert.doesNotMatch(await evaluate<string>(`${archivedProfile}.innerText`), /Editar informações|Gerenciar habilitações|Redefinir senha/);
+      await evaluate("document.querySelectorAll('[role=dialog]')[1].querySelector('button[aria-label=Fechar]').click()");
+      await waitFor("document.querySelectorAll('[role=dialog]').length===1");
+      for (const theme of ["light", "dark"]) for (const width of [360, 1366]) {
+        await command("Emulation.setDeviceMetricsOverride", { width, height: 850, deviceScaleFactor: 1, mobile: width === 360 });
+        await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+        assert.equal(await evaluate("document.querySelector('[role=dialog]').scrollWidth <= document.querySelector('[role=dialog]').clientWidth + 1"), true);
+      }
+    }
+  } finally { await close(); }
+});
+
 test("cadastro entrega senha temporária e a própria conta não pode ser redefinida", { skip: !chromePath, timeout: 60000 }, async () => {
   const { evaluate, waitFor, command, close } = await openAdminFixture("adminIntegrations");
   try {
@@ -127,7 +181,9 @@ test("cadastro entrega senha temporária e a própria conta não pode ser redefi
     await evaluate("document.querySelector('button[aria-label=\"Abrir perfil de Administrador de teste\"]').click()");
     await waitFor("!!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Redefinir senha')"), false);
-    await evaluate("adminTest.click('Fechar')");
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').textContent.includes('Arquivar conta')"), false);
+    assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('Fechar')"), false);
+    await evaluate("document.querySelector('[role=dialog] button[aria-label=Fechar]').click()");
     await waitFor("!document.querySelector('[role=dialog]')");
 
     for (const [role, action, name, email, registrationNumber, password] of [

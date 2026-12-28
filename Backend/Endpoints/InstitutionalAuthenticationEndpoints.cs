@@ -140,6 +140,8 @@ public static partial class ApiEndpoints
                 return Results.Redirect(CallbackUrl(options, "ssoError", "identity"));
 
             var localUser = await users.FindByLoginAsync(provider, providerSubject);
+            if (localUser?.IsArchived == true)
+                return Results.Redirect(CallbackUrl(options, "ssoError", "archived"));
             if (localUser is null || !await CanAccessAsync(localUser, users, signIn))
                 return Results.Redirect(CallbackUrl(options, "ssoError", "unlinked"));
             var code = tickets.Create(localUser.Id, forLink: false);
@@ -154,7 +156,7 @@ public static partial class ApiEndpoints
     private static async Task<bool> CanAccessAsync(AppUser user, UserManager<AppUser> users,
         SignInManager<AppUser> signIn)
     {
-        if (!await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user)) return false;
+        if (user.IsArchived || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user)) return false;
         var lockoutEnd = await users.GetLockoutEndDateAsync(user);
         return lockoutEnd is null || lockoutEnd <= DateTimeOffset.UtcNow;
     }

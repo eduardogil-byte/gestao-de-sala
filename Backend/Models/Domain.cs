@@ -4,6 +4,7 @@ namespace SalaGest.Api.Models;
 
 public sealed class AppUser : IdentityUser
 {
+    public bool IsArchived { get; set; }
     public const decimal DefaultWeeklyWorkloadLimitHours = 40m;
     public const decimal DefaultSemesterWorkloadLimitHours = 800m;
     public string? RegistrationNumber { get; set; }

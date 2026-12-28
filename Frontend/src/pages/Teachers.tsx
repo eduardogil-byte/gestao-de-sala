@@ -1,6 +1,6 @@
 import { InfoTooltip } from "../components/InfoTooltip";
 import { useEffect, useState, type FormEvent } from "react";
-import { Copy, KeyRound, Plus, Search } from "lucide-react";
+import { Archive, ChevronRight, Copy, KeyRound, Plus, RotateCcw, Search } from "lucide-react";
 import { useData } from "../lib/data";
 import { post, put, read, register } from "../lib/api";
 import { resultMessage } from "../lib/utils";
@@ -35,7 +35,7 @@ function TemporaryPasswordDelivery({ password, onClose }: { password: string; on
   </>;
 }
 
-export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: () => void; onAgenda?: (teacherId: string) => void }) {
+export function Teachers({ user, onAgenda }: { user: User; onAgenda?: (teacherId: string) => void }) {
   const admin = user.roles.includes("Admin");
   const { data, reload, loading, revision } = useData();
   const [accounts, setAccounts] = useState<Teacher[]>([]);
@@ -43,6 +43,8 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
   const directory = admin ? accounts : data.teachers;
   const [teacherId, setTeacherId] = useState(admin ? "" : user.id);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [archivesOpen, setArchivesOpen] = useState(false);
+  const [archiveSearch, setArchiveSearch] = useState("");
   const [profileState, setProfileState] = useState({ busy: false, dirty: false });
   const confirm = useConfirmation();
   const [account, setAccount] = useState<{ name: string; email: string; registrationNumber: string; role: AccountRole; weeklyHours: string; semesterHours: string } | null>(null);
@@ -86,6 +88,25 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
       setTemporaryPassword(result.temporaryPassword);
     } catch (cause) { setResetError(resultMessage(cause)); }
     finally { setResetBusy(false); }
+  }
+  async function changeArchiveStatus(item: Teacher) {
+    const isArchived = !item.isArchived;
+    const action = isArchived ? "Arquivar conta" : "Reativar conta";
+    if (!await confirm({
+      title: action,
+      message: isArchived
+        ? `${item.displayName} perderá o acesso. As aulas, reservas e o histórico serão mantidos.`
+        : `${item.displayName} poderá acessar o sistema novamente.`,
+      confirmLabel: action, danger: isArchived,
+    })) return;
+    setAccountBusy(true); setError("");
+    try {
+      await put(`/accounts/${encodeURIComponent(item.id)}/archive`, { isArchived });
+      await reload();
+      setProfileOpen(false);
+      setSuccess(isArchived ? "Conta arquivada." : "Conta reativada.");
+    } catch (cause) { setError(resultMessage(cause)); }
+    finally { setAccountBusy(false); }
   }
   async function saveAccount(event: FormEvent) {
     event.preventDefault();
@@ -137,8 +158,13 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
     } catch (cause) { setError(resultMessage(cause)); }
     finally { setBusy(false); }
   }
-  const shown = directory.filter((item) => (admin || item.id === user.id) && `${item.displayName} ${admin ? `${item.email ?? ""} ${item.registrationNumber ?? ""} ${roleLabel(item.role)}` : ""}`
-    .toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR")));
+  const activeAccounts = accounts.filter(item => !item.isArchived);
+  const archivedAccounts = accounts.filter(item => item.isArchived);
+  const matches = (item: Teacher, search: string) =>
+    `${item.displayName} ${item.email ?? ""} ${item.registrationNumber ?? ""} ${roleLabel(item.role)}`
+      .toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR"));
+  const shown = activeAccounts.filter(item => matches(item, query));
+  const matchingArchives = archivedAccounts.filter(item => matches(item, archiveSearch));
   const selected = directory.find((item) => item.id === teacherId);
   const showProfile = (id: string) => { setTeacherId(id); setProfileOpen(true); setError(""); setSuccess(""); };
   const teacherName = (item: typeof data.teachers[number]) => <button type="button" aria-label={`Abrir perfil de ${item.displayName}`} onClick={() => showProfile(item.id)}
@@ -148,10 +174,13 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
   </Card></div>;
   return <div className="space-y-5">
     <Title title="Usuários"
-      action={admin && onImport ? <button type="button" className="btn-secondary" onClick={onImport}>Importar docentes</button> : undefined} />
-    {error && !createOpen && !profileOpen && <Notice message={error} onClose={() => setError("")} />}
-    {success && <Notice type="success" message={success} onClose={() => setSuccess("")} />}
-    {admin && <div className="grid gap-3 sm:grid-cols-2"><MetricCard label="Contas cadastradas" value={directory.length} detail="Instrutores e administradores" />
+      action={<button type="button" className="btn-secondary min-h-11" aria-haspopup="dialog" disabled={accountsLoading}
+        onClick={() => { setArchiveSearch(""); setError(""); setSuccess(""); setArchivesOpen(true); }}>
+        <Archive size={18} aria-hidden="true" />Ver arquivados
+      </button>} />
+    {error && !createOpen && !profileOpen && !archivesOpen && <Notice message={error} onClose={() => setError("")} />}
+    {success && !archivesOpen && <Notice type="success" message={success} onClose={() => setSuccess("")} />}
+    {admin && <div className="grid gap-3 sm:grid-cols-2"><MetricCard label="Contas cadastradas" value={activeAccounts.length} detail="Instrutores e administradores ativos" />
       <MetricCard label="Contas exibidas" value={shown.length} detail="Resultado da busca atual" tone="slate" /></div>}
     <Card className="p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -163,7 +192,7 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
           <button type="button" className="btn-primary shrink-0" onClick={() => { setError(""); setSuccess(""); setCreateOpen(true); }}><Plus size={17} aria-hidden="true" />Cadastrar usuário</button>
         </div>}
       </div>
-      {loading || accountsLoading ? <Busy /> : directory.length === 0 ? <Empty text="Ainda não existem contas cadastradas." /> : shown.length === 0 ?
+      {loading || accountsLoading ? <Busy /> : activeAccounts.length === 0 ? <Empty text="Nenhuma conta ativa." /> : shown.length === 0 ?
         <Empty title="Nenhuma conta encontrada" text="Tente outro termo de busca." /> : <>
           <div role="region" aria-label="Lista de contas cadastradas" tabIndex={0} className="hidden md:block data-table-wrap max-h-[min(60dvh,28rem)] !overflow-auto overscroll-contain focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500"><table className="w-full text-left text-sm"><thead><tr>
             <th scope="col" className="table-head sticky top-0 z-10 p-3">Nome</th><th scope="col" className="table-head sticky top-0 z-10 p-3">E-mail</th>
@@ -179,6 +208,34 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
           </div>)}</div>
         </>}
     </Card>
+    {archivesOpen && <Modal title="Usuários arquivados"
+      onClose={() => { if (!accountBusy) setArchivesOpen(false); }}
+      footer={<button type="button" className="btn-secondary" disabled={accountBusy} onClick={() => setArchivesOpen(false)}>Fechar</button>}>
+      {error && <div className="mb-4"><Notice message={error} onClose={() => setError("")} /></div>}
+      {success && <div className="mb-4"><Notice type="success" message={success} onClose={() => setSuccess("")} /></div>}
+      <Field label="Buscar nos arquivados">
+        <input type="search" className="field" value={archiveSearch} placeholder="Nome, e-mail, matrícula ou perfil"
+          onChange={event => setArchiveSearch(event.target.value)} />
+      </Field>
+      {accountsLoading ? <Busy /> : !archivedAccounts.length ? <Empty title="Nenhum usuário arquivado" /> :
+        !matchingArchives.length ? <Empty title="Nenhum resultado para a busca" text="Tente outro termo." /> :
+        <ul className="mt-3 divide-y divide-line">
+          {matchingArchives.map(item => <li key={item.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
+            <button type="button" className="btn-quiet min-w-0 flex-1 min-h-11 py-3 text-left justify-between gap-3"
+              disabled={accountBusy} onClick={() => showProfile(item.id)}>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-ink break-words">{item.displayName}</span>
+                <span className="block text-sm text-muted-ink break-words">{[roleLabel(item.role), item.email, item.registrationNumber].filter(Boolean).join(" · ")}</span>
+              </span>
+              <ChevronRight size={18} aria-hidden="true" className="shrink-0" />
+            </button>
+            <button type="button" className="btn-secondary" disabled={accountBusy} aria-label={`Reativar ${item.displayName}`}
+              onClick={() => void changeArchiveStatus(item)}>
+              <RotateCcw size={18} aria-hidden="true" />Reativar
+            </button>
+          </li>)}
+        </ul>}
+    </Modal>}
     {profileOpen && teacherId && (selected || !admin) && <Modal title={selected?.displayName ?? user.displayName} width="max-w-2xl" onClose={() => void closeProfile()}><div className="space-y-4">
       {admin && selected && <div className="space-y-1 break-words text-sm text-muted-ink">
         {selected.email && <p>{selected.email}</p>}
@@ -203,13 +260,17 @@ export function Teachers({ user, onImport, onAgenda }: { user: User; onImport?: 
         </>}
         <div className="flex flex-wrap justify-end gap-2 sm:col-span-2"><button type="button" className="btn-secondary" onClick={() => void cancelAccount()}>Cancelar</button><SubmitButton busy={accountBusy}>Salvar dados</SubmitButton></div>
       </fieldset></form></Modal>}
-      {selected?.role !== "Admin" && <TeacherProfile key={`${teacherId}|${selected?.displayName ?? ""}`} teacherId={teacherId} admin={admin} onStateChange={setProfileState} />}
+      {selected?.role !== "Admin" && <TeacherProfile key={`${teacherId}|${selected?.displayName ?? ""}`} teacherId={teacherId}
+        admin={admin} readOnly={selected?.isArchived} onStateChange={setProfileState} />}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
         {admin && selected?.role !== "Admin" && onAgenda && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={async () => { if (await closeProfile()) onAgenda(teacherId); }}>Ver agenda</button>}
-        {admin && selected && teacherId !== user.id && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} aria-haspopup="dialog" onClick={() => setResetOpen(true)}><KeyRound size={16} aria-hidden="true" />Redefinir senha</button>}
-        {admin && selected && <button type="button" className="btn-secondary" disabled={profileState.busy} aria-haspopup="dialog"
+        {admin && selected && teacherId !== user.id && <button type="button" className="btn-secondary" aria-haspopup="dialog"
+          disabled={profileState.busy || profileState.dirty || accountBusy} onClick={() => void changeArchiveStatus(selected)}>
+          {selected.isArchived ? "Reativar conta" : "Arquivar conta"}
+        </button>}
+        {admin && selected && !selected.isArchived && teacherId !== user.id && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} aria-haspopup="dialog" onClick={() => setResetOpen(true)}><KeyRound size={16} aria-hidden="true" />Redefinir senha</button>}
+        {admin && selected && !selected.isArchived && <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} aria-haspopup="dialog"
           onClick={() => { setError(""); setSuccess(""); setAccount({ name: selected.displayName, email: selected.email ?? "", registrationNumber: selected.registrationNumber ?? "", role: selected.role ?? "Professor", weeklyHours: String(selected.weeklyWorkloadLimitHours ?? ""), semesterHours: String(selected.semesterWorkloadLimitHours ?? "") }); }}>Editar</button>}
-        <button type="button" className="btn-secondary" disabled={profileState.busy || accountBusy} onClick={() => void closeProfile()}>Fechar</button>
       </div>
     </div></Modal>}
     {resetOpen && selected && teacherId !== user.id && <Modal title="Redefinir senha" width="max-w-md" onClose={closeReset}>

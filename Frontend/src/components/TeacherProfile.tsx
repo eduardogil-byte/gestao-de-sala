@@ -29,9 +29,10 @@ function QualificationOption({ label, description, checked, disabled, onChange }
   </label>;
 }
 
-export function TeacherProfile({ teacherId, admin, onStateChange }: {
-  teacherId: string; admin: boolean; onStateChange?: (state: { busy: boolean; dirty: boolean }) => void;
+export function TeacherProfile({ teacherId, admin, readOnly = false, onStateChange }: {
+  teacherId: string; admin: boolean; readOnly?: boolean; onStateChange?: (state: { busy: boolean; dirty: boolean }) => void;
 }) {
+  const canEdit = admin && !readOnly;
   const confirm = useConfirmation();
   const { refreshRevision } = useData();
   const managerId = useId();
@@ -146,10 +147,10 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
       {admin && <section className="space-y-4" aria-label="Informações profissionais">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-semibold text-ink">Informações profissionais</h3>
-          {!editing && <button ref={editButton} type="button" className="btn-secondary" disabled={busy} aria-haspopup="dialog"
+          {canEdit && !editing && <button ref={editButton} type="button" className="btn-secondary" disabled={busy} aria-haspopup="dialog"
             onClick={() => { setError(""); setSuccess(""); setEditing(true); }}>Editar informações</button>}
         </div>
-      {editing && <Modal title="Editar informações profissionais" width="max-w-xl" onClose={() => void cancelEditing()}>
+      {canEdit && editing && <Modal title="Editar informações profissionais" width="max-w-xl" onClose={() => void cancelEditing()}>
         <p className="mb-4 text-sm text-muted-ink">{profile.displayName}</p>
         {error && <div className="mb-4"><Notice message={error} /></div>}
         <form onSubmit={(event) => void save(event)} className="space-y-4">
@@ -178,7 +179,7 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
           <div className="flex items-center gap-2"><h3 className="font-semibold text-ink">Habilitações</h3>
             <InfoTooltip label="Sobre habilitações">Habilitações registram cursos e UCs do perfil. O Admin pode atribuir uma UC mesmo quando a habilitação ainda não foi cadastrada.</InfoTooltip>
           </div>
-          {admin && <button type="button" className="btn-secondary" disabled={busy} aria-haspopup="dialog"
+          {canEdit && <button type="button" className="btn-secondary" disabled={busy} aria-haspopup="dialog"
             onClick={() => { setError(""); setSuccess(""); setManaging(true); }}>Gerenciar habilitações</button>}
         </div>
         {profile.courses.length ? <div role="region" aria-label="Cursos habilitados" tabIndex={0}
@@ -198,7 +199,7 @@ export function TeacherProfile({ teacherId, admin, onStateChange }: {
             className="mt-2 max-h-48 space-y-2 break-words rounded-xl border border-line p-3 text-ink overflow-y-auto overscroll-contain [scrollbar-gutter:stable] focus-visible:outline focus-visible:outline-2 focus-visible:outline-skybrand-500">{profile.capabilities.map((item) => <li key={item.curricularCapabilityId}>{item.description}</li>)}</ul>
             : <p className="text-muted-ink">Nenhuma capacidade registrada.</p>}
         </details>
-      {admin && managing && <Modal title="Gerenciar habilitações" onClose={() => { if (!busy) { setManaging(false); setError(""); } }}>
+      {canEdit && managing && <Modal title="Gerenciar habilitações" onClose={() => { if (!busy) { setManaging(false); setError(""); } }}>
       <section id={managerId} className="space-y-4" aria-label="Gerenciar habilitações">
         <p className="font-medium text-ink">{profile.displayName}</p>
         {error && <Notice message={error} />}{success && <Notice type="success" message={success} />}

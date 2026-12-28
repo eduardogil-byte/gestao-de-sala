@@ -59,7 +59,7 @@ public static partial class ApiEndpoints
         {
             if (string.IsNullOrWhiteSpace(input.TeacherId)) return Error("Instrutor não encontrado");
             var teacher = await FindTeacher(users, input.TeacherId);
-            if (teacher is null) return Error("Instrutor não encontrado");
+            if (teacher is null || teacher.IsArchived) return Error("Instrutor não encontrado");
             var classGroup = await db.Classes.FirstOrDefaultAsync(c => c.Id == input.ClassGroupId);
             if (classGroup is null) return Error("Turma não encontrada");
             var softwareIds = input.SoftwareIds?.Distinct().ToArray() ?? [];
@@ -134,7 +134,7 @@ public static partial class ApiEndpoints
             if (await db.WeeklyClasses.AnyAsync(w => w.AssignmentId == id))
                 return CatalogConflict("Atribuição utilizada por uma grade não pode ser alterada");
             if (string.IsNullOrWhiteSpace(input.TeacherId)) return Error("Instrutor não encontrado");
-            if (await FindTeacher(users, input.TeacherId) is null) return Error("Instrutor não encontrado");
+            if (await FindTeacher(users, input.TeacherId) is not { IsArchived: false }) return Error("Instrutor não encontrado");
             var validation = await ValidatePedagogicalAssignment(db, item.ClassGroup, input.TeacherId,
                 input.CurricularUnitId, input.Weekday, input.ShiftId, id);
             if (validation.Error is not null) return validation.Error;

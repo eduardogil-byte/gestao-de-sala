@@ -21,14 +21,15 @@ test("cadastro de professor aparece somente para Admin", async () => {
     const { Teachers } = await server.ssrLoadModule("/src/pages/Teachers.tsx");
     const { ConfirmationProvider } = await server.ssrLoadModule("/src/components/UI.tsx");
     const profile = { id: "account", email: "account@example.test", displayName: "Conta" };
-    const admin = renderToStaticMarkup(createElement(ConfirmationProvider, null, createElement(Teachers, { user: { ...profile, roles: ["Admin"] }, onImport: () => {} })));
-    const professor = renderToStaticMarkup(createElement(ConfirmationProvider, null, createElement(Teachers, { user: { ...profile, roles: ["Professor"] }, onImport: () => {} })));
+    const admin = renderToStaticMarkup(createElement(ConfirmationProvider, null, createElement(Teachers, { user: { ...profile, roles: ["Admin"] } })));
+    const professor = renderToStaticMarkup(createElement(ConfirmationProvider, null, createElement(Teachers, { user: { ...profile, roles: ["Professor"] } })));
     assert.doesNotMatch(admin, /<form/);
     assert.match(admin, /Cadastrar usuário/i);
     assert.doesNotMatch(admin, /type="password"/);
-    assert.match(admin, /Importar docentes/);
+    assert.match(admin, /Ver arquivados/);
+    assert.doesNotMatch(admin, /Importar docentes/);
     assert.doesNotMatch(professor, /<form|Cadastrar usuário/i);
-    assert.doesNotMatch(professor, /Importar docentes/);
+    assert.doesNotMatch(professor, /Importar docentes|Ver arquivados/);
   } finally { await server.close(); }
 });
 

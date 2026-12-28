@@ -71,4 +71,5 @@ public record LoanAccept(int? ClassGroupId, int Students, int StudentsPerCompute
     bool NeedsProjector, bool NeedsTeacherComputer, bool NeedsStudentComputers,
     HardwareTier MinTier, List<int> SoftwareIds, int MinRamGb = 0, bool NeedsDedicatedGpu = false);
 public record ReleaseOccupation(bool Confirm);
+public record AccountArchiveInput(bool? IsArchived);
 public record ReleaseMultiple(List<int> OccupationIds, bool Confirm);

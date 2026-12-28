@@ -34,7 +34,7 @@ public sealed class BearerSessionValidationMiddleware(RequestDelegate next,
             var principal = authentication.Principal;
             var stamp = principal.FindFirst(options.Value.ClaimsIdentity.SecurityStampClaimType)?.Value;
             var user = string.IsNullOrEmpty(stamp) ? null : await signIn.ValidateSecurityStampAsync(principal);
-            valid = user is not null && await signIn.CanSignInAsync(user) &&
+            valid = user is { IsArchived: false } && await signIn.CanSignInAsync(user) &&
                 !await users.IsLockedOutAsync(user) &&
                 (user.LockoutEnd is null || user.LockoutEnd <= DateTimeOffset.UtcNow);
             if (valid)

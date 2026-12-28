@@ -584,7 +584,7 @@ function Workspace({ user, onLogout, onPasswordChanged, institutionalNotice = ""
           ) : page === "pedagogical-catalog" ? (
             <PedagogicalCatalog user={user} />
           ) : page === "teachers" ? (
-            <Teachers user={user} onAgenda={openInstructorAgenda} onImport={admin ? () => { setImportKind("Docentes"); setPage("imports"); scrollToTop(); } : undefined} />
+            <Teachers user={user} onAgenda={openInstructorAgenda} />
           ) : page === "schedules" && admin ? (
             <Schedules user={user} reloadAgenda={reloadAgenda} onOpenPlanning={() => open("semester-planning")} />
           ) : page === "semester-planning" ? (
@@ -644,6 +644,7 @@ export default function App() {
     if (ssoError) {
       setAuthMessage(({ provider: "O provedor institucional não concluiu a autenticação.",
         identity: "O provedor não retornou uma identidade válida.",
+        archived: "Sua conta foi arquivada. Procure a administração.",
         unlinked: "A identidade foi autenticada, mas não está vinculada a uma conta autorizada do ConectaSENAI. Procure a administração.",
         link: "Não foi possível vincular a identidade. Ela pode já estar associada a outra conta; procure a administração." } as Record<string, string>)[ssoError] ?? "Não foi possível concluir a autenticação institucional.");
     }
