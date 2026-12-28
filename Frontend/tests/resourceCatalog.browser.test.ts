@@ -9,7 +9,8 @@ test("Admin gerencia catálogo e associa recurso ao ambiente sem campos fixos", 
     await waitFor("document.body.textContent.includes('Catálogo de recursos')");
     await evaluate("adminTest.click('Novo tipo de recurso')");
     await waitFor("!!document.querySelector('[role=dialog]')");
-    await evaluate("adminTest.input('Nome', 'Projetor'); adminTest.input('Categoria', 'Audiovisual'); adminTest.input('Descrição', 'Projeção'); adminTest.click('Adicionar recurso')");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('[role=dialog] input:required')].map(input => input.closest('label').innerText)"), ["Nome"]);
+    await evaluate("adminTest.input('Nome', 'Projetor'); adminTest.input('Categoria (opcional)', 'Audiovisual'); adminTest.input('Descrição (opcional)', 'Projeção'); adminTest.click('Adicionar recurso')");
     await waitFor("adminTest.pending.some(r => r.path === '/api/resource-catalog')");
     assert.deepEqual(await evaluate("adminTest.pending.find(r => r.path === '/api/resource-catalog').body"),
       { name: "Projetor", category: "Audiovisual", description: "Projeção", active: true });
@@ -24,7 +25,7 @@ test("Admin gerencia catálogo e associa recurso ao ambiente sem campos fixos", 
       await command('Emulation.setDeviceMetricsOverride', { width, height: 850, deviceScaleFactor: 1, mobile: width === 360 });
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
     }
-    await evaluate("adminTest.input('Descrição', 'Descrição revisada'); adminTest.click('Salvar alterações')");
+    await evaluate("adminTest.input('Descrição (opcional)', 'Descrição revisada'); adminTest.click('Salvar alterações')");
     await waitFor("adminTest.pending.some(item => item.path === '/api/resource-catalog/5')");
     assert.equal(await evaluate("adminTest.pending.find(item => item.path === '/api/resource-catalog/5').body.description"), 'Descrição revisada');
     await evaluate("adminTest.reply('/api/resource-catalog/5', null, 204)");

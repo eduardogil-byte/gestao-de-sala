@@ -85,8 +85,8 @@ export function ResourceCatalogManager({ catalog, onChanged }: {
     <form onSubmit={(event) => void save(event)}><fieldset disabled={busy} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Nome"><input className="field" required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
-        <Field label="Categoria"><input className="field" required maxLength={80} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} /></Field>
-        <Field label="Descrição"><input className="field" maxLength={500} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></Field>
+        <Field label="Categoria (opcional)"><input className="field" maxLength={80} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} /></Field>
+        <Field label="Descrição (opcional)"><input className="field" maxLength={500} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></Field>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
         {editingId !== null && !draft.active && <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
